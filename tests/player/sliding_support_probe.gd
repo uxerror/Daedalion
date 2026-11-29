@@ -1,5 +1,5 @@
 extends Node
-## Compare the deterministic segment to the physical RID of two authored idle tweens.
+## Compare the segment to the offline collision RID with either authored physics sync setting.
 ## The calling test runs idle and physics at a fixed 60 Hz.
 
 const Door := preload("res://addons/cogito/CogitoObjects/cogito_door.gd")

@@ -30,7 +30,7 @@ static func accepts(node: CogitoDoor) -> bool:
 	return true
 
 
-func _init(node: CogitoDoor, identity: int) -> void:
+func _init(node: CogitoDoor, identity: int, local_visuals := false) -> void:
 	door = node
 	body = (node as Node3D) as AnimatableBody3D
 	key = identity
@@ -41,6 +41,7 @@ func _init(node: CogitoDoor, identity: int) -> void:
 	_server = body.multiplayer.is_server()
 	if not _server:
 		PhysicsServer3D.body_set_mode(body.get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
+	if not _server or local_visuals:
 		_meshes = body.find_children("*", "VisualInstance3D", true, false)
 	hold()
 

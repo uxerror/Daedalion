@@ -121,6 +121,22 @@ var interaction_nodes : Array[Node]
 var cogito_properties : CogitoProperties = null
 var player_interaction_component : PlayerInteractionComponent
 var net_support: SupportMotion
+## Discarding the offline segment restores the authored physics sync and render pose.
+var solo_slide: SupportMotion:
+	set(value):
+		if solo_slide and solo_slide != value:
+			solo_slide.close()
+			process_priority = _usual_priority.x
+			process_physics_priority = _usual_priority.y
+		solo_slide = value
+		set_process(value != null)
+var slide_displacement: Vector3:
+	get:
+		return solo_slide.displacement(_slide_tick, Vector3.ZERO) if solo_slide else Vector3.ZERO
+var _slide_tick := 0
+var _slide_frame := -1
+var _slide_start_fraction := 0.0
+var _usual_priority: Vector2i
 var _net_motion: NET_MOTION
 #endregion
 
@@ -137,6 +153,7 @@ func _validate_property(property: Dictionary):
 
 
 func _ready():
+	set_process(false)
 	if !audio_player:
 		var players: Array[Node] = find_children("", "AudioStreamPlayer3D")
 		if len(players): audio_player = players[0]
@@ -192,6 +209,11 @@ func get_prompt_marker_pos() -> Vector3:
 
 
 func _physics_process(_delta):
+	if solo_slide:
+		if Engine.get_physics_frames() != _slide_frame:
+			_slide_tick += 1
+		_slide_frame = Engine.get_physics_frames()
+		solo_slide.drive(_slide_tick)
 	if door_type == DoorType.ROTATING:
 		if is_moving:
 			match forced_rotation_axis:
@@ -213,6 +235,37 @@ func _physics_process(_delta):
 					rotation.x = lerp_angle( deg_to_rad(rotation_degrees.z), deg_to_rad(target_rotation_vector.z), clampf(_delta * door_speed,0.0,1.0) )
 					if rotation_degrees.z == target_rotation_vector.z:
 						is_moving = false
+
+
+func _slide_to(target: Vector3) -> void:
+	if not SupportMotion.accepts(self):
+		create_tween().tween_property(self, "position", target, door_speed)
+		return
+	if not solo_slide:
+		solo_slide = SupportMotion.new(self, 0, true)
+		_slide_tick = 0
+		_slide_frame = Engine.get_physics_frames()
+		_usual_priority = Vector2i(process_priority, process_physics_priority)
+		process_priority = -100
+		process_physics_priority = -100
+	_slide_start_fraction = (
+		0.0 if Engine.is_in_physics_frame() else Engine.get_physics_interpolation_fraction()
+	)
+	solo_slide.start(_slide_tick, target, door_speed)
+	solo_slide.follow_segment(true)
+
+
+func _process(delta: float) -> void:
+	if not solo_slide:
+		return
+	# The kinematic target leads Jolt by one tick. Present the same segment
+	# from the fractional frame where the player activated the door.
+	var phase := Engine.get_physics_interpolation_fraction() - _slide_start_fraction
+	var tick := _slide_tick + 1.0 + phase
+	solo_slide.present(solo_slide.world_pose(tick), delta)
+	var row := solo_slide.latest()
+	if _slide_tick > row.tick + row.duration + 2:
+		solo_slide = null
 
 
 func vectors_approx_equal( v1 : Vector3, v2 : Vector3, epsilon : float ) -> bool:
@@ -315,8 +368,7 @@ func open_door(interactor: Node3D):
 		target_rotation_vector = open_rotation * swing_direction
 		is_moving = true
 	else:
-		var tween_door = get_tree().create_tween()
-		tween_door.tween_property(self,"position", open_position, door_speed)
+		_slide_to(open_position)
 		
 	for nodepath in doors_to_sync_with:
 		if nodepath != null:
@@ -372,8 +424,7 @@ func close_door(_interactor: Node3D):
 		is_moving = true
 	else:
 		# Sliding door close
-		var tween_door = get_tree().create_tween()
-		tween_door.tween_property(self,"position", closed_position, door_speed)
+		_slide_to(closed_position)
 		
 	for nodepath in doors_to_sync_with:
 		if nodepath != null:
@@ -389,6 +440,7 @@ func close_door(_interactor: Node3D):
 
 
 func set_state():
+	solo_slide = null
 	if is_open:
 		if auto_close_time > 0:
 			set_to_closed_position()

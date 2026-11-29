@@ -175,7 +175,7 @@ func test_rotating_segment_follows_authored_physics_callback(
 	assert_float(worst).is_less(0.0002)
 
 
-func test_sliding_segment_matches_the_authored_idle_tween_on_both_physics_sync_modes() -> void:
+func test_sliding_segment_matches_offline_collision_on_both_physics_sync_modes() -> void:
 	var output := []
 	var args := [
 		"--headless",
@@ -189,4 +189,23 @@ func test_sliding_segment_matches_the_authored_idle_tween_on_both_physics_sync_m
 	var log_text := "\n".join(output)
 	assert_int(status).override_failure_message(log_text).is_zero()
 	assert_bool("PR8 SLIDING RID" in log_text).is_true()
+	assert_bool("SCRIPT ERROR" in log_text).is_false()
+
+
+func test_offline_lift_and_rider_at_fixed_render_rate(
+	fps: int, _test_parameters := [[30], [60], [144]]
+) -> void:
+	var output := []
+	var args := [
+		"--headless",
+		"--path",
+		ProjectSettings.globalize_path("res://"),
+		"--fixed-fps",
+		str(fps),
+		"res://tests/player/offline_lift_runner.tscn",
+	]
+	var status := OS.execute(OS.get_executable_path(), args, output, true)
+	var log_text := "\n".join(output)
+	assert_int(status).override_failure_message(log_text).is_zero()
+	assert_int(log_text.count("SOLO LIFT")).is_equal(2)
 	assert_bool("SCRIPT ERROR" in log_text).is_false()

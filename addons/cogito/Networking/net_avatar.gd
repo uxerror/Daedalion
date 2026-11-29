@@ -266,6 +266,26 @@ func apply_pose(frame: Dictionary, weight: float, force_look: bool) -> void:
 		tree.standing_up()
 
 
+## Temporarily give the mannequin to its authored reload clip. A seat or roll
+## takes over immediately through present_mode().
+func present_reload() -> void:
+	if _pose_clip != &"" or wield.profile.kind not in [&"pistol", &"rifle"]:
+		return
+	var animator := actor.get_node("AnimationPlayer") as AnimationPlayer
+	var tree := actor.get_node("PlayerAnimationTree") as AnimationTree
+	tree.active = false
+	var seconds: float = animator.get_animation(&"Pistol_Reload").length
+	if not animator.animation_finished.is_connected(_finish_reload):
+		animator.animation_finished.connect(_finish_reload)
+	animator.stop(true)
+	animator.play(&"Pistol_Reload", -1, seconds / wield.profile.reload_seconds)
+
+
+func _finish_reload(clip: StringName) -> void:
+	if clip == &"Pistol_Reload" and _pose_clip == &"":
+		actor.get_node("PlayerAnimationTree").active = true
+
+
 ## The observer selects the clip at the discrete mode boundary on its render timeline.
 func present_mode(seated: bool, roll_phase := -1.0) -> void:
 	var clip := &"Sitting_Idle" if seated else &""

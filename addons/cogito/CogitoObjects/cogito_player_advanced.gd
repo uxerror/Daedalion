@@ -213,6 +213,9 @@ var ledge_climbing_shapecast_initial_position : Vector3
 
 #var external_gravity_force : Vector3 = Vector3.ZERO
 
+var _slide_floor: CogitoDoor
+var _slide_eye_offset := Vector3.ZERO
+
 # Node caching
 @onready var neck: Node3D = $Body/Neck
 @onready var eyes: Node3D = $Body/Neck/Head/Eyes
@@ -776,6 +779,15 @@ func _stair_handling(delta):
 		is_in_air = true
 
 
+# move_and_slide carries the rider through this displacement. Probe for stairs
+# from the carried position so the floor itself never lowers or raises the head.
+func _stair_origin() -> Transform3D:
+	var origin := global_transform
+	if is_instance_valid(_slide_floor) and _slide_floor.solo_slide and is_on_floor():
+		origin.origin += _slide_floor.slide_displacement
+	return origin
+
+
 func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult):
 	var is_step: bool = false
 	
@@ -788,7 +800,7 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 			var test_motion_result: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
 			
 			var step_height: Vector3 = Movement.Stairs.candidate(step_height_main, i, STEP_CHECK_COUNT)
-			var transform3d: Transform3D = global_transform
+			var transform3d: Transform3D = _stair_origin()
 			var motion: Vector3 = step_height
 			var test_motion_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
 			test_motion_params.from = transform3d
@@ -857,7 +869,7 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 	if not is_jumping_started_ and not is_step and movement_grounded():
 		step_result.is_step_up = false
 		var test_motion_result: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-		var transform3d: Transform3D = global_transform
+		var transform3d: Transform3D = _stair_origin()
 		var motion: Vector3 = main_velocity * delta
 		var test_motion_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
 		test_motion_params.from = transform3d
@@ -945,6 +957,37 @@ func _move_body() -> void:
 				authority_movement.handoff_support = false
 				return
 	move_and_slide()
+	if not network_movement_only:
+		_track_slide_floor()
+
+
+func _track_slide_floor() -> void:
+	if not is_on_floor():
+		_slide_floor = null
+		return
+	for index in get_slide_collision_count():
+		var hit := get_slide_collision(index)
+		if hit.get_normal().dot(up_direction) > cos(floor_max_angle):
+			var door := hit.get_collider() as CogitoDoor
+			_slide_floor = door if door and door.door_type == CogitoDoor.DoorType.SLIDING else null
+			return
+
+
+func _clear_slide_eye_offset() -> void:
+	if _slide_eye_offset != Vector3.ZERO:
+		eyes.position -= _slide_eye_offset
+		_slide_eye_offset = Vector3.ZERO
+
+
+## Only a rider on a sliding door works here; subclasses may extend _process freely.
+func _process(_delta: float) -> void:
+	if _slide_eye_offset == Vector3.ZERO and not _slide_floor:
+		return
+	_clear_slide_eye_offset()
+	if is_instance_valid(_slide_floor) and _slide_floor.solo_slide:
+		var visual := _slide_floor.solo_slide.shown.origin - _slide_floor.global_position
+		_slide_eye_offset = head.global_basis.inverse() * visual
+		eyes.position += _slide_eye_offset
 
 
 func apply_external_force(force_vector: Vector3):
@@ -979,6 +1022,7 @@ func _on_player_state_loaded():
 
 
 func _physics_process(delta):
+	_clear_slide_eye_offset()
 	if owner_prediction and not is_dead:
 		owner_prediction.begin_tick()
 	var next_sequence := last_consumed_sequence + 1

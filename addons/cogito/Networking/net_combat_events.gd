@@ -37,6 +37,32 @@ func hit(target: Node, amount: float, actor: Node3D, dir: Vector3, pos: Vector3)
 		target.receive_elemental_damage(amount, CogitoProperties.Element.PHYSICAL, actor, dir, pos)
 
 
+## Reloads share the reliable equip channel: a wheel selection can equip and
+## reload a holstered pistol in the same request. Include the owner on both transports.
+func reload_started(id: String, life: int, item: String, point: Vector3) -> void:
+	var players := get_parent()
+	var epoch: int = players.world.entities.epoch
+	for peer: int in players.observers():
+		_reload.rpc_id(peer, epoch, id, life, item, point)
+	if players.local_actor:
+		_reload(epoch, id, life, item, point)
+
+
+@rpc("authority", "call_remote", "reliable", 0)
+func _reload(epoch: int, id: String, life: int, item: String, point: Vector3) -> void:
+	var players := get_parent()
+	var avatar: Variant = players.avatar_for(id)
+	if not avatar or avatar.lifetime != life or players.world.entities.epoch != epoch:
+		return
+	if avatar.wield.public_item != item or not avatar.wield.profile:
+		return
+	if avatar.actor.is_local_presentation:
+		avatar.wield.present_reload()
+	else:
+		avatar.present_reload()
+	present(avatar.actor, avatar.wield.profile, &"reload", point, Vector3.ZERO)
+
+
 ## Broadcast the accepted event to live observers. Only impact confirmation returns to the owner.
 ## A hitscan fire event carries the beam end in [param end].
 func broadcast(

@@ -19,6 +19,7 @@ var _cutscene_starts := 0
 var _wheel_start := {}
 var _pickup_request := {}
 var _fires := 0
+var _reloads := 0
 var _launches := 0
 var _impacts := 0
 var _respawn_error := ""
@@ -149,6 +150,7 @@ class Driver:
 	var trigger_ticks := 0
 	var aim_pitch := 0.0
 	var throwing := false
+	var wield_edge := -1
 	var crouch_tap := false
 	var probe: PredictionProbe
 
@@ -162,6 +164,9 @@ class Driver:
 			command.toggle_crouch = false
 			probe.begin("crouch")
 			return command
+		if wield_edge >= 0:
+			command.add_edge(wield_edge)
+			wield_edge = -1
 		if throwing:
 			throwing = false
 			command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
@@ -509,6 +514,11 @@ func _inventory_order(order: Dictionary) -> void:
 		return
 	var slot := slots[0]
 	var args := [slot.origin_index, model.id_of(slot)]
+	if order.action == "ammo":
+		var item := slot.inventory_item as WieldableItemPD
+		var actor := CogitoNet.local_player()
+		item.get_quickslot_set(actor.player_interaction_component).activate(order.index, actor)
+		return
 	if order.action == "use":
 		api.submit("use", args)
 		return
@@ -524,17 +534,22 @@ func _inventory_order(order: Dictionary) -> void:
 
 func _combat_event(_actor: CogitoPlayerAdvanced, event: StringName, _point: Vector3) -> void:
 	_fires += int(event == &"fire")
+	_reloads += int(event == &"reload")
 
 
 func _combat_sample() -> Dictionary:
 	var wielded := {}
 	var ammo := {}
+	var pistol_ammo := {}
 	var players := CogitoNet.player_world
 	for record in CogitoNet.players():
 		var avatar := players.avatar_for(record.player_id)
 		if not avatar:
 			continue
 		wielded[record.display_name] = [avatar.wield.public_item.get_file(), avatar.wield.light_on]
+		var pistols := avatar.actor.inventory_data.find_slots("Foam Pistol")
+		if not pistols.is_empty():
+			pistol_ammo[record.display_name] = pistols[0].inventory_item.charge_current
 		var guns := avatar.actor.inventory_data.find_slots("Laser Rifle")
 		if not guns.is_empty():
 			ammo[record.display_name] = guns[0].inventory_item.charge_current
@@ -542,6 +557,8 @@ func _combat_sample() -> Dictionary:
 		"wield": wielded,
 		"ammo": ammo,
 		"shots": _fires,
+		"reloads": _reloads,
+		"pistol_ammo": pistol_ammo,
 		"flights": _launches,
 		"impacts": _impacts,
 		"west": $West/Health.value_current,
@@ -557,12 +574,12 @@ func _combat_stage(first: String) -> void:
 		actor.position = Vector3(-24 if record.display_name == first else -19, 0.1, 0)
 		actor.velocity = Vector3.ZERO
 		players.mark_teleport(record.player_id)
-		for asset: String in ["LaserRifle", "Flashlight", "Dart"]:
+		for asset: String in ["LaserRifle", "Flashlight", "Dart", "Pistol", "StoneBullets"]:
 			var stack := InventorySlotPD.new()
 			stack.inventory_item = load(
 				"res://addons/cogito/InventoryPD/Items/Cogito_%s.tres" % asset
 			)
-			if asset == "Dart" and record.display_name != first:
+			if asset in ["Dart", "Pistol", "StoneBullets"] and record.display_name != first:
 				continue
 			GRID.insert(actor.inventory_data, stack, 1, false)
 		actor.inventory_data.find_slots("Laser Rifle")[0].inventory_item.charge_current = 2
@@ -749,6 +766,10 @@ func _execute(order: Dictionary) -> void:
 			_driver.trigger_ticks = order.ticks
 			if _loss:
 				_loss.muted = false
+		"reload":
+			_driver.wield_edge = CogitoPlayerCommand.Action.RELOAD
+		"change_ammo":
+			_driver.wield_edge = CogitoPlayerCommand.Action.CHANGE_AMMO
 		"near_dart":
 			var players := CogitoNet.player_world
 			var dart := DemoPickups.runtime_pickup(players, "pickup_dart.tscn") as Node3D

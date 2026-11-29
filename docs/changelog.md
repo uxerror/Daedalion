@@ -20,6 +20,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Fixed
 
+- Replacing the flashlight battery now plays its latch sound.
+- Sliding platforms carry the single-player camera smoothly at different frame rates, including when the Lobby lift starts and stops.
 - A prediction-enabled client follows server poses when the host disables the movement kernel. Reconnects and forced pose changes clear stale movement history. See [Networking](networking.md#owner-checkpoint-protocol-20).
 
 # Daedalion 1.3.1

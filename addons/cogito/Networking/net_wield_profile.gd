@@ -112,6 +112,20 @@ func read_authored(node: Node) -> void:
 		fire_sound = node.get("sound_primary_use")
 	if "sound_reload" in node:
 		reload_sound = node.get("sound_reload")
+	if not reload_sound and player and player.has_animation(reload_clip):
+		reload_sound = _reload_cue(player.get_animation(reload_clip))
+
+
+## The viewmodel strips audio tracks. Use the first authored magazine cue for
+## the spatial one-shot when the weapon has no explicit reload sound.
+static func _reload_cue(clip: Animation) -> AudioStream:
+	for track in clip.get_track_count():
+		if clip.track_is_enabled(track) and clip.track_get_type(track) == Animation.TYPE_AUDIO:
+			for key in clip.track_get_key_count(track):
+				var stream := clip.audio_track_get_key_stream(track, key)
+				if stream:
+					return stream
+	return null
 
 
 static func _muzzle_basis(node: Node3D) -> Basis:

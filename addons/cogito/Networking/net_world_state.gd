@@ -177,6 +177,8 @@ func bind(root: Node, key: String) -> void:
 	var enabled := multiplayer.is_server() and Config.movement_enabled("COGITO_AUTHORITY_MOVEMENT")
 	for id in entities.objects:
 		var node := entities.objects[id]
+		if node is CogitoDoor:
+			node.solo_slide = null
 		node.set_meta(&"cogito_net_world", self)
 		# A room-mounted, unanimated switch (e.g. a Laboratory lamp) only
 		# changes lights/meshes. A child of a moving mechanism has no such contract.

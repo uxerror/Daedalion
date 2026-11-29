@@ -267,10 +267,7 @@ func start_reload() -> void:
 	if ammo_needed(ammo) <= 0 or actor.inventory_data.find_slots(ammo.name).is_empty():
 		return
 	reload_left = profile.reload_seconds
-	accepted_sequence = actor.current_command.sequence
-	players.combat.broadcast(
-		player_id, life, public_item, &"reload", actor.get_aim_transform().origin
-	)
+	players.combat.reload_started(player_id, life, public_item, actor.get_aim_transform().origin)
 	players.inventory.flush_actor(actor)
 
 
@@ -350,17 +347,21 @@ func predict(command: CogitoPlayerCommand, delta: float) -> void:
 	firing = firing or (fresh and ACTION.PRIMARY in command.edges)
 	if has_sights and owner_item.charge_current < 1:
 		firing = false
-	var reloading := fresh and ACTION.RELOAD in command.edges
-	if firing or reloading:
+	# Only authority can accept a reload: the reserve, cooldown or equip generation
+	# may already differ from the owner's snapshot.
+	if firing:
 		_pending_sequence = command.sequence
-		_prediction_delay = profile.interval if firing else profile.reload_seconds
-		_view.play(profile.fire_clip if firing else profile.reload_clip)
+		_prediction_delay = profile.interval
+		_view.play(profile.fire_clip)
 		var eye := actor.get_aim_transform().origin
-		_predicted_sound = players.combat.present(
-			actor, profile, &"fire" if firing else &"reload", eye, Vector3.ZERO
-		)
-		if firing:
-			_predicted_beam = _predict_beam(owner_item)
+		_predicted_sound = players.combat.present(actor, profile, &"fire", eye, Vector3.ZERO)
+		_predicted_beam = _predict_beam(owner_item)
+
+
+## A live accepted reload may originate from input, a pickup or the ammo wheel.
+func present_reload() -> void:
+	cancel_prediction()
+	_view.play(profile.reload_clip)
 
 
 ## The owner's ray runs from the viewmodel muzzle to its own camera hit, like offline.

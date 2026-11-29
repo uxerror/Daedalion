@@ -678,6 +678,22 @@ class Scenario:
             self.order(b, op="fire", ticks=1)
             self.sample(self.server, lambda s: s["east"] == 99 and s["ammo"][second] == 1)
             self.sample(b, lambda s: s["ammo"][second] == 1)
+        self.pose(self.server, (first, second), self.server.samples[-1]["tick"] + 36)
+        a.events = deque(line for line in a.events if not line.startswith("NET INVENTORY "))
+        self.order(a, op="inventory", action="ammo", item="Foam Pistol", index=1)
+        line = self.wait_line(a, lambda event: event.startswith("NET INVENTORY "))
+        reply = json.loads(line.removeprefix("NET INVENTORY "))
+        if not reply["ok"]:
+            raise CheckFailed(f"pistol ammo selection failed: {reply}")
+        for role in (a, b):
+            self.sample(role, lambda s: s["reloads"] == 1)
+        self.sample(a, lambda s: s["pistol_ammo"].get(first) == 1)
+        self.order(a, op="reload")
+        self.pose(a, (first, second), a.samples[-1]["tick"] + 12)
+        self.order(a, op="change_ammo")
+        self.sample(a, lambda s: s["pistol_ammo"].get(first) == 10)
+        for role in (a, b):
+            self.sample(role, lambda s: s["reloads"] == 2)
         equip(a, first, "Dart", "Dart")
         self.order(a, op="fire", ticks=1)
         self.sample(b, lambda s: s["flights"] == 1 and s["impacts"] == 1 and s["dart"])

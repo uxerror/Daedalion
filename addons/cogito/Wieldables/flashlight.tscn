@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" uid="uid://grn3cqd1mx86" path="res://addons/cogito/Wieldables/wieldable_flashlight.gd" id="1_pak3j"]
 [ext_resource type="AudioStream" uid="uid://dsp8iwkwq2rlu" path="res://addons/cogito/Assets/Audio/Kenney/UiAudio/switch1.ogg" id="2_dm0bj"]
+[ext_resource type="AudioStream" path="res://addons/cogito/Assets/Audio/Kenney/metalClick.ogg" id="reload_click"]
 [ext_resource type="AnimationLibrary" uid="uid://dtnyvbl2d4lxg" path="res://addons/cogito/Wieldables/Animations/Wieldable_Flashlight.res" id="3_cahdi"]
 
 [sub_resource type="Animation" id="Animation_41nt0"]
@@ -104,6 +105,7 @@ transform = Transform3D(-3.61999e-06, 0, 1, 0, 1, 0, -1, 0, -3.61999e-06, 0.3258
 script = ExtResource("1_pak3j")
 drain_rate = 4.0
 switch_sound = ExtResource("2_dm0bj")
+sound_reload = ExtResource("reload_click")
 wieldable_mesh = NodePath("Flashlight_Mesh")
 anim_equip = "Wieldable_Flashlight/equip"
 anim_unequip = "Wieldable_Flashlight/unequip"

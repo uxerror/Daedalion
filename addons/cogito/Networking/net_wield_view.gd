@@ -10,6 +10,7 @@ var light: SpotLight3D
 var muzzle: Node3D
 var camera: Camera3D
 var _normal_fov := 75.0
+var _equip_clip: StringName
 
 
 ## Release the view and its aim override during a switch or despawn.
@@ -44,7 +45,8 @@ func equip(actor: CogitoPlayerAdvanced, item: WieldableItemPD, profile: PROFILE)
 		camera = actor.camera
 		if camera:
 			_normal_fov = camera.fov
-		play(profile.equip_clip)
+		_equip_clip = profile.equip_clip
+		play(_equip_clip)
 		light = model.get_node_or_null("SpotLight3D")
 		muzzle = model.find_child("Bullet_Point", true, false) as Node3D
 	elif profile.kind == &"light":
@@ -69,6 +71,9 @@ func _strip_scripts(node: Node) -> void:
 ## Play the authored clip with its gameplay and nested playback tracks removed.
 func play(clip: StringName) -> void:
 	if animation and clip and animation.has_animation(clip):
+		# A quickslot can reload before the equip clip reaches its mesh-visible key.
+		if animation.current_animation == _equip_clip and clip != _equip_clip:
+			animation.seek(animation.current_animation_length, true)
 		# stop() without keep_state rewinds the last clip visually: the equip clip starts
 		# with the mesh hidden, and a shoot clip without a visibility track kept it hidden.
 		animation.stop(true)

@@ -10,11 +10,29 @@ var _other: Facade
 var _actor: CogitoPlayerAdvanced
 var _sequence := 1000
 
+var _previous: Node
+var _level_root: Node3D
 
-func _open() -> void:
-	_server = _branch(1)
-	_server.start_server({"save_dir": create_temp_dir("wield-%d" % Time.get_ticks_usec())})
-	_arena(_server)
+
+func before_test() -> void:
+	_previous = get_tree().current_scene
+	_level_root = preload("process_arena.tscn").instantiate()
+	get_tree().root.add_child(_level_root)
+	get_tree().current_scene = _level_root
+
+
+func after_test() -> void:
+	super.after_test()
+	get_tree().current_scene = _previous
+	_level_root.free()
+
+
+func _open(listen := false) -> void:
+	_server = _branch(1, _level_root)
+	var config := {"save_dir": create_temp_dir("wield-%d" % Time.get_ticks_usec())}
+	assert_int(_server.host(config) if listen else _server.start_server(config)).is_equal(OK)
+	var start := Transform3D(Basis.IDENTITY, Vector3(5.3, 0.1, -12.6))
+	_server.player_world.bind_level(_level_root, start, "arena")
 	_owner = _observer(2)
 	_other = _observer(3)
 	_actor = _server.player_world.avatar_for(_owner.local_player_id()).actor
@@ -338,3 +356,120 @@ func test_rifle_draws_laser_ray_for_owner_and_observers(_timeout := 15000) -> vo
 	# The shooter keeps its predicted ray and gets no second one from the server.
 	assert_int(_rays(_owner).size()).is_equal(1)
 	assert_float(rifle.inventory_item.charge_current).is_equal(99.0)
+
+
+func test_accepted_top_up_plays_spatial_sound_once(
+	asset: String,
+	reserve: String,
+	listen: bool,
+	_test_parameters := [
+		["Pistol", "FoamBullets", false],
+		["Pistol", "FoamBullets", true],
+		["LaserRifle", "LaserAmmo", true],
+		["Flashlight", "Battery", false]
+	]
+) -> void:
+	_open(listen)
+	var slot := _grant(asset)
+	slot.inventory_item.charge_current = 2
+	_grant(reserve, 1)
+	_equip(slot)
+	var sounds: Array = []
+	var viewers: Array[Facade] = [_owner, _other]
+	if listen:
+		viewers.append(_server)
+	for branch: Facade in viewers:
+		var level := branch.player_world.active_level()
+		level.child_entered_tree.connect(
+			func(node: Node):
+				if node is AudioStreamPlayer3D:
+					sounds.append([level.get_instance_id(), node.stream.resource_path.get_file()])
+		)
+	var remote := _owner.player_world.avatar_for(_owner.local_player_id()).wield
+	var command := CogitoPlayerCommand.new()
+	command.sequence = _sequence + 1
+	command.add_edge(ACTION.RELOAD)
+	remote.predict(command, 1.0)
+	_tick(ACTION.RELOAD)
+	remote.predict(command, 1.0)
+	var expected := []
+	for branch: Facade in viewers:
+		expected.append([branch.player_world.active_level().get_instance_id(), "metalClick.ogg"])
+	assert_array(sounds).contains_exactly_in_any_order(expected)
+
+
+func test_stone_switch_presents_one_live_reload_to_both_views() -> void:
+	_open()
+	var pistol := _grant("Pistol")
+	_grant("StoneBullets", 3)
+	var id := _owner.local_player_id()
+	var local := _owner.player_world.inventory.local
+	var item := local.data.inventory_slots[pistol.origin_index].inventory_item as WieldableItemPD
+	var actor := _owner.local_player()
+	var own_events: Array = []
+	var other_events: Array = []
+	_owner.player_world.combat.presented.connect(func(_a, event, _p): own_events.append(event))
+	_other.player_world.combat.presented.connect(func(_a, event, _p): other_events.append(event))
+	var observer := _other.player_world.avatar_for(id).actor
+	var animator := observer.get_node("AnimationPlayer") as AnimationPlayer
+	var clips: Array = []
+	animator.animation_started.connect(func(clip): clips.append(clip))
+	var submenu := item.get_quickslot_set(actor.player_interaction_component)
+	assert_bool(submenu.activate(1, actor)).is_true()
+	_pump()
+	var wield := _owner.player_world.avatar_for(id).wield
+	assert_str(wield._view.animation.current_animation).is_equal(wield.profile.reload_clip)
+	assert_float(item.charge_current).is_zero()
+	_tick(-1, wield.profile.reload_seconds / 2)
+	assert_float(item.charge_current).is_zero()
+	_tick(-1, wield.profile.reload_seconds)
+	assert_float(item.charge_current).is_equal(3.0)
+	assert_array(own_events).contains_exactly([&"reload"])
+	assert_array(other_events).contains_exactly([&"reload"])
+	assert_array(clips).contains_exactly([&"Pistol_Reload"])
+
+
+func test_rejected_reload_has_no_owner_feedback() -> void:
+	_open()
+	var pistol := _grant("Pistol")
+	_equip(pistol)
+	var id := _owner.local_player_id()
+	var remote := _owner.player_world.avatar_for(id).wield
+	var events: Array = []
+	_owner.player_world.combat.presented.connect(func(_a, event, _p): events.append(event))
+	# With an empty magazine only incompatible ammo is present. With a full
+	# magazine, or a server-only input block, compatible rounds are available.
+	_grant("StoneBullets", 2)
+	for attempt in 3:
+		if attempt == 1:
+			_grant("FoamBullets", 1)
+		_actor.network_input_blocked = attempt == 2
+		pistol.inventory_item.charge_current = 10.0 if attempt == 1 else 0.0
+		_server.player_world.inventory.flush_actor(_actor)
+		_pump()
+		var command := CogitoPlayerCommand.new()
+		command.sequence = _sequence + 1
+		command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
+		command.add_edge(ACTION.RELOAD)
+		remote.predict(command, 5.0)
+		assert_str(remote._view.animation.current_animation).is_not_equal(
+			remote.profile.reload_clip
+		)
+		_tick(ACTION.RELOAD)
+		assert_bool(_owner.player_world.inventory.local.snapshot.reloading).is_false()
+	assert_array(events).is_empty()
+
+
+func test_reload_interrupting_equip_shows_the_pistol_mesh() -> void:
+	_open()
+	var pistol := _grant("Pistol")
+	_grant("StoneBullets", 3)
+	_equip(pistol)
+	var wield := _owner.player_world.avatar_for(_owner.local_player_id()).wield
+	var mesh := wield._view.model.get_node("ToyPistol_mesh") as Node3D
+	wield._view.animation.advance(0.04)
+	assert_bool(mesh.visible).is_false()
+	_tick(ACTION.CHANGE_AMMO)
+	wield._view.animation.advance(0.01)
+	assert_str(wield._view.animation.current_animation).is_equal(wield.profile.reload_clip)
+	assert_bool(mesh.visible).is_true()
