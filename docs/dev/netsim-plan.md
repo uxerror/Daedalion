@@ -1,0 +1,592 @@
+
+# Daedalion 1.4 multiplayer simulation and reconciliation
+
+**Status — proposed implementation plan, 2026-11-29. The 1.4 tag is postponed.**
+The server decides every gameplay outcome, including movement, object motion, hits, inventory and grants.
+A client can simulate the consequences of its input immediately. The server confirms or corrects that simulation.
+A carry or driver grant permits an action. Physics and network authority stay with the server throughout.
+
+**Recommendation.** Keep the PR9 movement kernel. Extend its checkpoint and replay loop to the small set of
+entities that the owner directly controls or touches. Use swept, value-state physics for local prop prediction.
+Keep Jolt as the authority for free bodies, stacks and joints. Evaluate scripted colliders at a specified room tick.
+Use one confirmation mechanism for tentative feedback and one historical collision query for PvP.
+
+The installed Godot 4.7.2 build can run many collision sweeps in one physics callback. Its GDScript API cannot
+advance an isolated Jolt space by one tick on demand. In a headless test a restored free-falling box reproduced
+20/20 ticks exactly. Two boxes in contact each reproduced 0/20 exactly. Section 3 gives the setup, errors and costs.
+
+Paths beginning with `Networking/`, `CogitoObjects/`, `Components/`, `CogitoNPC/`, `DemoScenes/`, `Assets/`
+or `PackedScenes/` are relative to `addons/cogito/`. Other evidence paths are relative to the repository root.
+Numbers labelled **measured here**, **archived** and **target** have different meanings throughout this plan.
+
+## 0. Decisions and scope
+
+| Topic | Decision |
+|---|---|
+| Release | The uniform model and PvP gates below are required before tagging 1.4. A smoother held mesh by itself would leave the collision, contention and hit-registration problems open. |
+| Trust | Clients submit input and action requests. The server resolves the sender, accepted command, grant, aim origin, eligible target and result. This applies to the listen host through the same gameplay entry points. |
+| Existing baseline | Protocol 20, owner block v5, 60 Hz physics/input, 25 Hz avatar publication, 128-command history, 24-command replay limit. The two movement switches default on. `Networking/net_config.gd:5–7,32–36`, `Networking/net_owner_state.gd:5–12`, `Networking/net_prediction.gd:9–13`, `docs/networking.md:451–461,546–556`. |
+| PR7–PR9 | Retain the approved locomotion, ledge, roll, stair, ladder, water and support behavior. This plan supersedes the deferred carry display and the decisions to hand ordinary contacts and driving back to server-pose movement. `docs/dev/prediction-plan.md:27–37,523–529`. |
+| World | Keep independently occupied rooms, room epochs, empty-room freeze and transactional travel in 1.4. A room owns its clock, history and query geometry. A 2.0 sector can implement the same binding. `docs/dev/multiplayer-plan.md:21,28–37`, `docs/networking.md:350–356,378–391`. |
+| Extensibility | A capability declares its simulation class, state and collision participation. A game profile selects capabilities. Preserve the custom controller, interaction and scene-manager APIs. `docs/dev/multiplayer-plan.md:178–192`, `docs/player-controller.md:45–56`. |
+| Sign-off | NS0–NS9 are required. NS10 is a 2.0 option. Thresholds, set sizes and fairness windows below are recommended engineering defaults for review. |
+
+## 1. RC inventory and migration ledger
+
+**Count: 19 distinct special treatments.** A numbered row is a network-specific clock, prediction branch,
+surrogate, handoff or presentation path that the implementation must replace or absorb.
+Count a shared mechanism once across all prefabs. A three-crate stack does not add three cases.
+Ordinary server transactions, authoritative AI and the missing PvP rewind feature are listed separately.
+This is an inventory of behaviors, not a count of `if` statements.
+
+### Owner movement already working
+
+| Owner state or action | Current treatment and migration |
+|---|---|
+| Idle, walk, stop, sprint, sneak, standing and hold/toggle crouch | Owner-predicted. Keep direction and acceleration history, active hull, head height, clearance and crouch latch in the Input class. |
+| Static stairs, step down, slide, slide expiry and slide-jump | Owner-predicted. Keep sweep order, step offset, slide direction, timer phase and jump history. Replay consumes historical collision observations. |
+| Jump, airborne steering, ordinary landing | Owner-predicted in `JUMPING` and `AIR_CONTROL`. Landing damage commits on the server. The distinct `FREE_FALL` state is case 01. |
+| Ladder entry, climb, descent and jump-off | Owner-predicted. Retain the room-local ladder key, facing, cooldown and jump-off scale. |
+| Swim, surface, dive, rise, sink and exit posture | Owner-predicted. Retain head submersion and posture history. Oxygen and suffocation use the authority attribute path. |
+| Ledge rise, middle, crouching finish and release | Owner-predicted on eligible geometry. Retain target, attachment and stage. Moving unsupported lips are case 03. |
+| Hard-landing roll | Owner-predicted on eligible landings. The simulation duration and animation completion currently use different clocks, case 02. |
+| Riding or jumping from a platform | Owner-predicted for eligible segments. Retain the local support point, displacement and leave velocity. Cases 04 and 08 cover the boundaries. |
+| Look, free look and presentation | Mouse look is immediate. Aim, targeting and drop queries use the simulation eye. Camera and viewmodel may carry a reconciliation offset. Preserve this distinction for all attachments. |
+
+The exact solve list contains 11 leaf modes. `UNDEFINED`, `GROUNDED` and `AIRBORNE` are enum/chart
+states outside that list. `SITTING` and `FREE_FALL` also lie outside it. Advertising “all on-foot”
+does not make a sustained FreeFall tick replayable in this RC.
+`CogitoObjects/cogito_movement_state.gd:5–24`, `Networking/net_prediction_step.gd:9–21,57–99`,
+`CogitoObjects/cogito_movement_tick.gd:26–91,144–247,320–428`,
+`docs/player-controller.md:13–43,59–80`, `docs/networking.md:684–729`.
+
+### The 19 special treatments
+
+The last column names the replacement class defined in section 2 and the behavior to retire.
+The offline paths mentioned in this table remain covered by the RC goldens.
+
+| # | Current network treatment and evidence | Migration |
+|---|---|---|
+| 01 | **Free fall and locomotion eligibility.** The shared step can enter `FREE_FALL`, then eligibility fails. Advanced handles the lethal threshold. Non-down gravity and tweening also exclude a solve. `CogitoObjects/cogito_movement_tick.gd:406–428`, `CogitoObjects/cogito_player_advanced.gd:2190–2201`, `Networking/net_authority_movement.gd:188–220`. | Input owns falling and the configured gravity vector. Commit owns death. A scripted displacement declares a motion provider. Remove the shipped movement-mode handback. |
+| 02 | **Roll clock.** Online roll duration comes from the authored clip converted to ticks. Offline exits on `animation_finished`. `CogitoObjects/cogito_movement_profile.gd:30–36`, `docs/player-controller.md:35–43`. | Keep the Input module's tick duration. Present the animation from phase. Preserve the offline callback. |
+| 03 | **Moving ledge.** An unresolved or moving unsupported lip returns `moving_ledge` and the authority can import the target back from Advanced when it settles. `Networking/net_prediction_step.gd:83–95`, `Networking/net_authority_movement.gd:280–284,329–351`, `CogitoObjects/cogito_movement_collision.gd:267–313`. | Input stores a point in the contacted entity's frame. Resolve it through Scripted, Contact or an Observed proxy on every tick. Remove the moving-ledge transition between controllers. |
+| 04 | **Door/lift segments.** Sliding and rotating CogitoDoors with eligible parents have tick-evaluated motion. Animated doors use a different clip path. Sliding supports also have a presentation speed limit and a rider-specific correction. `Networking/net_support_motion.gd:22–33,129–158,203–226`, `Networking/net_support_rotation.gd:19–57`, `Networking/net_door_motion.gd:56–96`, `Networking/net_prediction.gd:472–483`. | Move segment and rotation evaluators to Scripted. Register door transforms and authored clips through the same interface. Replace the sliding-door render branch with attachment-relative presentation. |
+| 05 | **Unsegmented AnimatableBody.** A stationary animatable can cause `unsupported_contact`. An unanimated switch has a special bind-pose and tiny-velocity test. Lobby `loungeDesignSofa2` has a concave collider on an AnimatableBody root and a separate seat child. `CogitoObjects/cogito_movement_collision.gd:390–435`, `docs/networking.md:617–628`, `DemoScenes/COGITO_3_Lobby.tscn:95,7494`, `DemoScenes/DemoPrefabs/lounge_design_sofa.tscn:72–84`. | Give the sofa a constant Scripted pose and the seat its own capability. Register moving geometry explicitly. Delete `_fixed_switch` and the class-name suspension. |
+| 06 | **Rigid observation and collision.** Replicas freeze rigid bodies, disable contacts and snap colliders to the last accepted sample. Meshes interpolate separately. First observation and rest snap reliably. `Networking/net_bodies.gd:65–79,166–196,228–266`, `Networking/net_body_timeline.gd:14–33,42–62`. | Observed owns remote meshes. Tick-indexed query proxies supply collision. Contact owns the local participating body. Remove the latest-packet collider as the owner's replay world. |
+| 07 | **Push and brush.** Only the committed authority kernel calls `push_rigid_prop`. It caps normal target speed at 5% of walking speed times squared approach fraction. The chart uses `PLAYER_PUSH_FORCE` per slide contact. The owner tightens its position tolerance from 2 cm to 1 mm on rigid contact. `Networking/net_authority_movement.gd:341–359`, `CogitoObjects/cogito_player_advanced.gd:2570–2592`, `Networking/net_prediction.gd:351–356`. | Extract the bounded online contact law into Contact. Apply it once per actor/body pair on authority and privately on replay. Remove the online controller method, chart double-push guard when obsolete, and rigid-only comparison threshold. |
+| 08 | **Footing and stacks.** Resting rigid footing is predictable. A moving floor above 0.01 m/s or 0.01 rad/s causes `dynamic_support`. Stacked props have individual MP4 samples and no joint checkpoint with the rider. `CogitoObjects/cogito_movement_collision.gd:397–421,571–579,600–616`, `Networking/net_prediction_step.gd:66–68,92–96`, `Networking/net_bodies.gd:166–196`. | Promote the supporting body and bounded contacting neighbors to Contact. Keep the rider's local point. Replace the threshold and `dynamic_support` with set reconciliation. |
+| 09 | **Rigid correction and handoff.** A rigid restore or resume may keep an offset beyond 0.25 m, then approach at half walking speed. Ordinary corrections clip and decay. Failed resumes can wait an extra input horizon. `Networking/net_prediction.gd:448–463,521–553,633–665`, `tests/net/net_prediction_handoff_test.gd:44–82,135–214`. | One visual offset rule and one dependency recovery rule. Delete the rigid-history flag, rigid-specific visual branch and contact-specific acknowledgement wait. |
+| 10 | **Pressure plate.** Online authority counts occupants and freezes the tread at loaded height. The cap shows switch state. The stairs helper recognizes the plate's rounded lip. Offline loading applies force against the slider. `CogitoObjects/cogito_pressure_plate.gd:52–76,123–133,164–215,235–255`. | Commit decides load from eligible occupants. Scripted moves the online collider and cap together. Describe walkable faces and ascending step policy in contact geometry. Delete the online frozen-tread/mesh split. |
+| 11 | **Held/carried object.** Exclusive server grant, private token, server-eye ray clamp and velocity toward the marker. The owner sees delayed body playback while its view turns immediately. About one RTT of visible trail is the maintainer's GUI observation. `Networking/net_carry.gd:15–53,67–80,208–214`, `Components/PlayerInteraction/CarryHandler.gd:25–55`, `Components/Interactions/CarryableComponent.gd:80–90`, `docs/dev/prediction-plan.md:33`. | Keep the validated grant. Replace the server-only carry calculation with a shared Contact grip target and swept constraint. Display the locally solved grip. The server still computes and validates its own anchor. |
+| 12 | **Thrown/dropped body.** Rotation, throw and drop use a token-bound reliable path. Carry consumes the primary trigger before weapon prediction. Server computes mass, impulse, stamina and release. The body then interpolates. `Networking/net_carry.gd:130–169,179–204`, `Components/PlayerInteraction/CarryHandler.gd:59–85`, `Components/Interactions/CarryableComponent.gd:178–189`. | Record command-scoped rotate/release intent and input consumption once. Contact predicts release and short flight. Commit grants or rejects the action and spends stamina once. |
+| 13 | **Fire and sights.** Owner ADS, muzzle, sound and beam can start locally. Fire uses a private cooldown and pending sequence. A later acceptance watermark can cancel feedback. Ammo, authoritative melee and hitscan already execute on the server. `Networking/net_wield.gd:149–190,193–248,332–358,368–397`, `Networking/net_wield_view.gd:60–91`. | Input owns predicted wield phase. Commit resolves fire and ammo. Replace `_pending_sequence` and weapon-specific cancellation with the tentative-effect ledger. |
+| 14 | **Reload and ammo switch.** The current predictor reads confirmed `reloading`. A reliable accepted reload starts the clip and sound, including top-up and ammo-wheel origins. Reserve transfer and unloading are server operations. `Networking/net_wield.gd:262–327,343–364`, `Networking/net_combat_events.gd:40–63`, `tests/net/net_wield_test.gd:361–463`. | Predict eligible owner reload start, selected type, timer and private displayed counters. Confirm or cancel by action ID. A server-originated reload enters the same presenter with a confirmed ID. |
+| 15 | **Seats and vehicles.** Seat grant teleports the actor to a marker, disables movement collision, clamps local look and invalidates pose revision. Driver axes move the server vehicle, whose motion is streamed. `Networking/net_seats.gd:14–56,79–123,135–145`, `CogitoObjects/cogito_vehicle.gd:23–37,66–83`, `Networking/net_bodies.gd:147–151`. | Commit owns occupancy and exit validation. Input predicts the shipped chair's drive after attachment. A passenger follows a seat-local transform. Replace the seat-specific prediction shutdown. |
+| 16 | **Explosions and external impulses.** The explosion area applies player force and health damage. Advanced queues force for the online adapter, which takes a separate authoritative move tick. `Assets/VFX/Explosion_01/explosion.gd:35–52,68–89`, `CogitoObjects/cogito_player_advanced.gd:996–1017`, `Networking/net_authority_movement.gd:263–275`. | Commit records a server-timed impulse or modifier. Input/Contact incorporate it at its effective tick or restore the post-impulse checkpoint. Remove the special one-tick solver takeover. Bind damaging overlaps on authority only. |
+| 17 | **Corpse and bone grip.** The server simulates the full 40-body ragdoll. Replicas interpolate packed joint poses, reposition grip colliders and snap at baseline/rest. One grant covers hip and neck. `Networking/net_npc_corpse.gd:38–84,107–124`, `Networking/net_body_timeline.gd:29–51`, `docs/networking.md:1266–1305`. | Keep full authority bones and Observed joint playback. Contact predicts a reduced hull and selected grip. Compose the skin relative to the corrected grip. Remove the owner's forced wait for joint playback. |
+| 18 | **Other actors as obstacles.** Replica avatar roots and NPC roots lose layer/mask. Advanced is layer 16, mask 33, so shipped avatars pass through one another in locomotion. The authority NPC is layer 32, mask 49, so player/NPC contact is materially different. `Networking/net_avatar.gd:113–132`, `Networking/net_npc_state.gd:37–55`, `PackedScenes/cogito_player_advanced.tscn:17753–17754`, `CogitoNPC/cogito_npc.tscn:17626–17627`, `project.godot:279–284`. | Declare movement masks and hit shapes independently. Preserve player/player pass-through by default. Use historical one-way hulls for blocking NPCs or a profile with solid players. Remove blanket replica masking as the source of prediction policy. |
+| 19 | **Ballistic projectiles.** Authority mints a flight ID, integrates gravity, sweeps and ends on first hit. Replicas integrate a mesh from launch until the reliable end and can overshoot. Recovery spawns a separate pickup. `Networking/net_projectiles.gd:76–99,184–217,220–269`, `docs/networking.md:1082–1097,1455–1458`. | Scripted evaluates the published free-flight trajectory. A tentative owner launch binds to the authoritative flight ID. Commit owns impact, lifetime and recovery. Retire arrival-relative mesh integration. |
+
+The networking guide's general statement about immediate reload feedback at `docs/networking.md:1099–1105`
+is older than the explicit reload guard and tests in case 14. Use the code behavior for the migration baseline.
+
+### Already-authoritative gameplay
+
+| Entity or capability | Current wire treatment | Destination |
+|---|---|---|
+| Static shell, stairs, water and ladder volumes | Locally authored geometry and room queries. The owner tests its active hull and head against the same content. `CogitoObjects/cogito_movement_collision.gd:87–125,219–236`, `docs/networking.md:700–716`. | Constant query geometry. Changes to a blocking shape must declare an effective tick. |
+| Buttons, switches, levers, locks, keypads and linked doors | Server validates action, reach, LOS, posture and revision. Replicas install durable state and play a live presentation event. A lever authored as a switch uses the switch adapter. `Networking/net_interactions.gd:210–280,327–392`, `CogitoObjects/cogito_button.gd:215–230`, `CogitoObjects/cogito_switch.gd:265–291`, `docs/networking.md:832–856,908–929`. | Commit for use, keys, lock and linkage. Scripted for any moving collider. |
+| Spinners, turnwheels, lockpicks, readables and cutscenes | Exclusive device or viewer, server-observed hold, bounded steps or tension. Wheel/spinner visuals interpolate confirmed progress. Baselines install silently. `Networking/net_devices.gd:34–92,143–195`, `CogitoObjects/cogito_turnwheel.gd:98–129`, `docs/networking.md:862–905`. | Commit for the grant, test and result. Scripted for geometry. Tentative presentation for buttons, hold progress and reversible cues. |
+| Pickups, drops, dispenser, vendor, loot, containers and snap slots | Server validates collection, spends stock, creates or removes one runtime object. Vendor produces a shared pickup at its spawn point after `spawn_delay`. Runtime bodies subsequently use MP4. Snap slots grant and freeze on authority. `Networking/net_spawner.gd:51–101,127–157,353–370,514–573`, `Networking/net_vendor.gd:9–44`, `CogitoObjects/cogito_vendor.gd:94–107`, `docs/networking.md:1179–1189`. | Commit owns identity, placement, transfer and occupancy. A created body declares Contact capability. A preview has no collectible ID. |
+| Inventory, wallet, quickslots, light and consumables | Private revisioned model, authorized container views, immediate drag preview. Charges, equip generation, drain and consumption are authoritative. `docs/networking.md:946–981,1045–1071`, `Networking/net_wield.gd:161–180,234–248`. | Commit owns all balances. Input may project the wielder's next phase from confirmed private values. |
+| Damage, health, hazards, stamina, death and respawn | Authority ticks meters, zones and damage policy. Owner receives exact private attributes, observers receive health fraction/dead. Movement already mirrors private stamina for eligibility. `docs/networking.md:1203–1217`, `Networking/net_authority_movement.gd:235–255`, `Networking/net_prediction_step.gd:96–111`. | Commit owns all writes. Input restores stamina and confirmed movement modifiers. New life invalidates previous speculation. |
+| Fire, fuel, freeze, wetness, conduction, poison, fluid and buoyancy | Authority runs reactions and damage. Flag changes wake replication. Quantized continuous element state samples at 10 Hz in interest. Client installs effects silently on entry. Buoyant props follow the body stream. `Networking/net_elements.gd:75–109,123–141`, `docs/networking.md:1315–1349`, `tests/net/net_bodies_test.gd:43–61`. | Commit for reactions, locks, attribution and destruction. Contact can use the declared gravity/fluid field for a local approximation. |
+| Living NPC motion, perception, attacks and loot | Server chart, navigation, LOS, hearing, panic, targeting and attacks. Motion interpolates via MP4. Reliable state drives animation and per-listener indicators. Death publishes once before spawning remains. `Networking/net_bodies.gd:141–146`, `Networking/net_perception.gd:20–42`, `Networking/net_npc_listeners.gd:74–104`, `Networking/net_npc_state.gd:37–74,113–170`, `docs/networking.md:1237–1264`. | Observed motion and read-only contact hull. Commit owns decisions, damage and loot. |
+| Remote players and riders | Same-room avatar pose batches at 25 Hz. Position, velocity, angles and compatible support-local points interpolate. Remote extrapolation caps at 50 ms. `Networking/net_players.gd:739–773`, `Networking/net_snapshot.gd:103–142`. | Observed on the room clock, with a separately declared hit shape. |
+| Quest flags, shared and personal objectives, save, travel and room residency | Authority owns ledgers, rewards, spawn identities, room transfer and persistence. Late join restores durable state without playing the original event. `docs/networking.md:194–212,247–263,350–356,1366–1377,1433–1448`. | Commit. Presentation consumes confirmed changes. Predictors cannot write a save, complete a quest or wake a room. |
+
+**PvP gap.** Rifle and pickaxe currently raycast from the accepted server actor into the current live space.
+Player damage and friendly-fire policy already exist. Historical hit registration does not.
+`Networking/net_wield.gd:193–235`, `Networking/net_combat_events.gd:15–37`,
+`docs/dev/multiplayer-plan.md:9–19`, `docs/networking.md:1454–1458`.
+
+## 2. Simulation contract
+
+Declare a class **per capability**. One entity may have a transform, a use action and a health component.
+Each field has one writer per role and tick. For example, a crate declares Contact for motion and Commit
+for its pickup transaction. A door declares Scripted for its collider and Commit for its lock.
+
+| Class | One rule | Shipped examples |
+|---|---|---|
+| **Input** | Advance explicit state from fixed-tick commands on the server and the controlling client's private copy. Restore and replay outstanding commands after a correction. | Advanced movement, wield phase, driven chair. |
+| **Contact** | The server advances the physical object. A client in direct interaction advances a bounded, swept approximation from an authoritative seed inside its own replay set. Other clients observe it. | Carried or pushed crate, footing, released box, corpse grip. |
+| **Scripted** | Given the authoritative parameters, binding and tick, return the pose and point velocity without callbacks. | Constant sofa, lift, rotating door, plate, animated collider, free-flight projectile geometry. |
+| **Commit** | Validate and apply the state change once on the server. A client may preview an input through a keyed tentative effect and resolve it from the result. | Grants, fire acceptance, damage, AI, stock, spawns, linked switches, rewards. |
+| **Observed** | Sample timestamped authoritative state on the room's common observation clock. Publish movement-query and hit geometry according to the declared masks. | Remote players, NPCs, uninvolved props, ragdoll bones, passengers. |
+
+Observed is also the default viewing mode of another player's Input or Contact entity.
+Lag compensation is a **server query service** over these classes, not a sixth owner or simulation loop.
+
+A proposed `SimProfile` maps capability IDs to schema version, shape descriptor, movement/hit masks,
+state codec, step or pose evaluator, attachment points and presentation binding.
+A registry adapts the existing Advanced profile and shipped Cogito components at room bind.
+Author registration runs for runtime archetypes as well as authored scene nodes.
+Use compact server-issued handles scoped to room, generation and lifetime. Resolve a persistent ID once.
+The current door registry explicitly handles collisions in `id.hash()`. A hash alone is insufficient identity.
+`Networking/net_world_state.gd:41–59`, `docs/networking.md:817–825,919–929`.
+
+Every movable gameplay collider in the shipped rooms must resolve to one descriptor at bind.
+A static pose is a valid descriptor. A game-supplied procedural mover can explicitly declare Observed.
+Fail content validation for a shipped animated collider without a provider, naming its scene and node path.
+Custom offline controllers acquire no new abstract method. A custom online profile may select authoritative
+observation for an unsupported controller. The demo release gates exercise the fully predicted profile.
+
+### Prior art and the choice for this engine
+
+- Valve's Source SDK keeps player history, accounts for view interpolation and network latency, bounds the
+  rewind and rejects discontinuous history. Adopt the bounded historical query and extend its occluders to
+  the physical cover Daedalion lets players move. [Valve's lag-compensation implementation](https://github.com/ValveSoftware/source-sdk-2013/blob/master/src/game/server/player_lagcompensation.cpp)
+- Psyonix describes fixed ticks and input buffering for Rocket League. Blizzard describes deterministic
+  gameplay systems and composition in Overwatch. The transferable part is keeping input-driven rules,
+  timing and state explicit. Neither establishes determinism for Daedalion's Jolt scene.
+  [Psyonix's physics presentation](https://media.gdcvault.com/gdc2018/presentations/Cone_Jared_It_Is_Rocket.pdf) · [Blizzard's gameplay architecture talk](https://gdcvault.com/play/1024001/-Overwatch-Gameplay-Architecture-and)
+- Photon Fusion's physics add-on distinguishes forward simulation from resimulation and can invoke the
+  engine's physics simulator during replay. Unity Netcode for Entities supports per-client prediction
+  switching and documents inconsistent interactions when only part of a set rolls back. Send a coherent
+  seed for our small interacting set. [Fusion physics add-on](https://doc.photonengine.com/fusion/v2/addons/physics-addon-2.0) · [Unity prediction switching](https://docs.unity.cn/Packages/com.unity.netcode%401.4/manual/prediction.html) · [Unity partial-snapshot cases](https://docs.unity.cn/Packages/com.unity.netcode%401.3/manual/prediction-details.html)
+- netfox separates rollback ticks and event presentation. Its physics guide also makes manual engine
+  stepping an explicit dependency. Adopt the separation and verify the backend locally.
+  [netfox physics guide](https://github.com/foxssake/netfox/blob/main/docs/netfox.extras/guides/physics.md) · [netfox rewindable actions](https://foxssake.github.io/netfox/latest/netfox/nodes/rewindable-action/)
+
+## 3. Godot 4.7.2 / Jolt feasibility
+
+### What the installed binary actually did
+
+**Measured here.** `/usr/bin/godot`, `4.7.2.stable.arch_linux.ed1daf0bf`, headless, 60 Hz,
+Ryzen 7 5800X3D as reported by the binary. Probes used a minimal GDScript project in a memory-backed
+PCK with the same Jolt setting as `project.godot:286–288`. No project or scratch file was written.
+These were engine tests. They did not run the complete Daedalion scenes.
+
+1. Created two `World3D` instances. Both returned valid, distinct space RIDs.
+   Reflected `PhysicsServer3D`, `PhysicsServer3DManager`, `World3D` and the extension interface.
+   The actual singleton returned `false` for `has_method("space_step")`, `"step"` and `"_step"`.
+   `PhysicsServer3DExtension._step` is a backend implementation callback.
+   `space_create`, `space_set_active`, direct queries, `body_test_motion`, `body_get_state` and
+   `body_set_state` are available to GDScript.
+2. In physics frame 5, toggled a falling body's space inactive/active 24 times.
+   Y stayed **11.9728240967 m** through all toggles. At the next engine physics frame it was
+   **11.9592580795 m**. Space activation controls participation in scheduled physics.
+   The project already uses that property to freeze empty rooms. `docs/networking.md:378–387`.
+3. `Engine.physics_ticks_per_second` returned 60. `physics/common/physics_interpolation` was false
+   in the probe. Tick rate controls engine scheduling. Physics interpolation supplies rendered poses
+   between scheduled ticks. Neither supplies a private 3D step or solver-state restore.
+   [Godot physics interpolation](https://docs.godotengine.org/en/stable/tutorials/physics/interpolation/physics_interpolation_introduction.html)
+4. In one physics callback, moved a query box by 1 m three times and ray-tested the old and new
+   positions immediately. A `BODY_MODE_STATIC` RID missed at the old position and hit at the new
+   one on **3/3** moves. A `BODY_MODE_KINEMATIC` RID given three successive targets still read
+   its initial X = 5 m throughout the callback. Use instantly positioned static RIDs in the private
+   query space. PR8 already distinguishes an immediate pose from Jolt's next kinematic target.
+   `Networking/net_support_motion.gd:170–199`.
+5. The existing PR1 probe advanced a character sweep three times in one engine frame and observed a
+   stale floor flag after teleporting. Advance value-state contacts explicitly on every replay solve.
+   `docs/dev/prediction-plan.md:219–233`, `CogitoObjects/cogito_movement_collision.gd:111–145`.
+
+### Repeatability after a public-state restore
+
+Created a static floor, a free rigid box at Y = 12 m, and two touching 1 m boxes near X = 4 m.
+The upper stack box started 0.12 m off-center with angular velocity `(0.05, 0.2, 0.1)` rad/s.
+At frame 5 saved transform, linear velocity, angular velocity and sleeping for all three bodies.
+Recorded the next 20 ordinary engine ticks. Restored those four fields on the same RIDs at frame 25
+and compared the next 20 engine ticks at equal offsets using serialized state and position error.
+
+| Body | Bit-exact state ticks | Maximum position error | Position error after 20 ticks |
+|---|---:|---:|---:|
+| Free box | 20/20 | 0 m | 0 m |
+| Lower stack box | 0/20 | 0.130 mm | 0.121 mm |
+| Upper stack box | 0/20 | 0.287 mm | 0.231 mm |
+
+Three fresh processes produced the same original 20-tick trace hash,
+`58078733f5f532d1829943da14ae6a828b952b7616f8e5322d2054ddcd3a3759`, and the same restore results.
+The stack stayed within 0.3 mm in this fixture. Even immediate readback of the entire restored tuple
+differed at byte precision. The probe did not isolate rotation normalization, persistent contacts,
+constraint state or solver caches as the cause. It establishes repeatability for this scene on this
+machine and a concrete limit on restoring through the public body fields.
+The room save code restores the same kinds of public values. `Networking/net_bodies.gd:20–37,42–61`.
+
+### Replay cost
+
+**Native Jolt replay cost for 1, 5 and 20 bodies: unavailable for all three.**
+There is no public operation to time for N private native steps in a frame.
+Waiting N engine frames would also advance the rest of the simulation.
+
+**Measured fallback.** Timed 12 application-level ticks in a single engine physics callback.
+Each tick swept each box 3 cm downward onto a floor and 3 cm horizontally, accepted the travel,
+and published its transform to a static query RID. Boxes were spaced 1.5 m apart.
+Reused a motion-parameters object and result. For each K, reset the poses, warmed 32 batches,
+then timed 240 batches. Repeated in a fresh process. Timing excludes initial reset and scene creation.
+
+| Boxes K | 12 ticks p50, two runs | 12 ticks p95, two runs | Amortized µs per tick, p50 / p95 range |
+|---:|---:|---:|---:|
+| 1 | 100 / 99 µs | 108 / 103 µs | 8.25–8.33 / 8.58–9.00 |
+| 5 | 515 / 517 µs | 560 / 566 µs | 42.92–43.08 / 46.67–47.17 |
+| 20 | 2,129 / 2,126 µs | 2,192 / 2,470 µs | 177.17–177.42 / 182.67–205.83 |
+
+Each of the 272 repeats per size reproduced its final poses byte-for-byte within each run.
+Every downward sweep hit. The final engine physics-frame number was still 1.
+The last column divides batch percentiles by 12. It is not a distribution of individually timed ticks.
+This fixture excludes the avatar kernel, mutual box contacts, angular sweeps, checkpoint decode,
+history copies, animated geometry, rendering and the server. Twenty boxes alone exceeded the
+whole-owner 2 ms correction budget at p95. Five boxes fitting this fixture does not certify five in Lobby.
+
+### Implementation consequence
+
+Use an isolated **query** space with shared immutable shape resources and private RIDs.
+Mirror room collision geometry and volume descriptors at bind. Update moving proxies to tick T
+before querying T. Keep a map from proxy shape to stable entity, material, collision masks and attachment.
+A replay must never move a live door, notify an Area, wake a real body, advance an AnimationPlayer or
+change a ray used by another player. Dispose of RIDs and history on room retirement.
+
+For free Contact bodies, integrate gravity, bounded angular motion, damping and local contact intent at fixed dt.
+Sweep convex gameplay hulls, remove inward normal velocity, slide the remainder and cap iterations.
+Handle initial overlap and angular clearance explicitly. A translational sweep alone misses a rotating corner.
+Use conservative angular substeps or a swept enclosing hull followed by an overlap test.
+Retain the last unpenetrating pose when a sweep exhausts its budget.
+
+Server Jolt still integrates free bodies, restitution, buoyancy and coupled constraints once per authority tick.
+Use the same authored parameters and bounded player-contact law on both peers.
+Frictional stacks, impacts from unseen bodies, spinning concave objects and bone chains will diverge.
+Correct from the server's actual result. Predict the interaction point and support displacement that matter
+to the player. The accuracy and cost gates apply to those quantities as well as the object center.
+
+A living NPC or remote player supplies a time-indexed hull and point velocity. Advance it between samples
+for a bounded horizon and solve the owner against it one-way. Local contact cannot steer remote input,
+run AI or simulate its next attack. Player/player blocking remains a profile choice.
+
+## 4. Tick, interaction and reconciliation rules
+
+### Tick order and checkpoint
+
+1. The room assigns one **simulation tick T**. Advance scripted colliders, consume at most one fresh input
+   per actor, resolve attachments and contact intentions in stable order, and complete authority physics.
+   Seal poses, hit history and owner checkpoints at the same documented boundary.
+   Godot's physics callbacks and Jolt integration have distinct phases. If the completed dynamic-body state
+   is readable at the next synchronization boundary, publish the sealed previous tick with that tick's ack.
+   Test a falling crate and a moving avatar together to detect a one-tick skew.
+2. Preserve the current repeated-command and sequence contract. Held input advances time, a gap discards
+   obsolete commands, and neutral expiry releases controls. Edges execute once. A later tick can carry the
+   same ack and a different world. Retain `last_fresh_tick`, disposition, discontinuities and uint32 unwrap.
+   `Networking/net_input_source.gd:5–17,36–64,75–88`, `docs/dev/prediction-plan.md:297–331`.
+3. Freeze one canonical command before simulation, including aim, ordered edges, equip generation,
+   bounded grip rotation, action context and sampled observation tick. Give a discrete request its
+   originating sequence and ordinal. If it arrives on channel 2 before channel 1, queue it to the
+   corresponding accepted command within the receive window. Expire or reject an unrecovered dependency.
+   Keep server-timed minimum holds and revalidate reach, eligibility and revision at commit.
+4. Owner block **v6** carries binding, room epoch, actor life, pose revision, rate, tick, ack, last fresh tick,
+   disposition, discontinuities, profile/schema revision, set generation and authoritative event watermark.
+   Retain v5 movement fields at sufficient precision, including active shape, posture, support-local point,
+   velocity, mode timers, stamina and modifier generation. `Networking/net_owner_state.gd:5–84,136–197`.
+5. Include a sorted, bounded **set of records at T**. Each carries handle, lifetime, capability ID/version,
+   authoritative state and dependencies. A Contact record includes pose, linear/angular velocity, sleep/freeze,
+   current grip/ground parent, local attachment, last contact normal and any integrator memory needed by the next tick.
+   Include mass/hull/material profile revision, spring state where applicable and authoritative external impulses.
+6. Input records add private wield generation, cooldown, reload start/end, ammo type, projected magazine seed
+   and last resolved actions. Seated records carry seat/driver generation, local basis, velocity and turn momentum.
+   Scripted dependencies name segment or clip revision and effective tick. Explicitly encode removal, replacement,
+   attachment break and an empty set. Never encode RIDs, scene paths from a client, mutable inventories or a live chart.
+7. Reliable spawn/resync installs the handle dictionary and module manifest. Each ordinary private checkpoint
+   is independently decodable against that acknowledged manifest. Send the records that must roll back together
+   atomically. Split public pose traffic separately. If transport fragmentation is unavoidable, assemble by
+   tick/set generation and accept only complete checkpoints. Request a bounded resync for missing dependencies.
+8. At the next owner tick compare the acknowledged predicted post with the sealed post, including membership
+   and attachment. Restore the entire set on mismatch. Replay contiguous pending commands and intervening
+   confirmed inputs/events in effective-tick order. Only then sample/advance the next live command.
+   Retain 128 input/post slots and the 24-command cap. A room, incarnation or forced-pose change starts a new scope.
+   `Networking/net_prediction.gd:285–307,397–469,572–587`, `Networking/net_players.gd:758–773,796–811`.
+
+Compare discrete fields exactly. Start at 2 cm origin, 0.10 m/s velocity, 1 cm local grip/support point,
+and 1° body orientation, retaining PR9's tighter aim, stamina and timer comparisons.
+Also compare the displacement of the actual support/grip point under rotation and the side of a blocking plane.
+A contact, attachment or eligibility change corrects even below a distance tolerance.
+Compare every eligible ack and retain accumulated error across matches. `docs/networking.md:558–582`.
+
+### Selecting and transferring the contact set
+
+- Build a candidate set from a confirmed or pending grip, a support point, direct hull sweeps and touching
+  neighbors. Rank grip and load-bearing support first, then direct contacts, then one hop of stack neighbors.
+  Break ties by stable entity handle. Start with **four additional bodies per owner**, plus the Input actor.
+  The server derives its set from its own observations. A client's suggested handle can request a seed only
+  inside validated room interest and reach.
+- Enter from the newest valid **authoritative** sample at or before the replay tick. Walk the saved observations
+  forward to the predicted tick. A newly touched entity can enter locally before the server has observed contact.
+  Mark it provisional, retain its seed and membership changes in history, and reconcile the next confirmed set.
+  With no usable seed, collide against the observed conservative hull and request the dependency.
+- Retain contact for six clear ticks after separation. On a throw, keep the released body for up to 12 ticks,
+  ending earlier on a confirmed impact, loss of interest or higher-priority support. Continue collecting public
+  samples while predicting. Exit to the buffered observation trajectory using the normal visual correction.
+  A stale public row cannot overwrite an active predicted pose.
+- Overflow bodies are read-only moving obstacles. Keep the actor and its direct grip/support live.
+  Report overflow, missing seeds, proxy age, history loss and replays separately.
+  A settling stack may exceed the cap. Qualification fixtures for a held box, two-box stack, sofa, lift
+  and one blocking actor must meet the gates without overflow or an authority-following interval.
+- Two players may predict the same crate privately. For an exclusive grab, the server orders valid requests
+  by eligibility tick and deterministic tie-break within that tick, commits one holder and increments the grant
+  generation. The loser cancels the grip and replays from the common result. A late release from an earlier
+  generation has no effect. Recheck death, disconnect, travel, pickup, break distance and snap-slot release.
+- Pushing is nonexclusive. Collect both actors' horizontal contributions from the same pre-contact body state.
+  Sum in stable order, cap the net impulse, and apply once to Jolt. Opposing equal pushes cancel.
+  Tangential contact has zero normal contribution. A local copy knows its own push and the last confirmed
+  external motion. A second player's unseen input can cause a correction. It cannot cause two authoritative impulses.
+
+### Carry, footing, motion and seats
+
+Compute eye-to-marker distance, size offset and grip orientation from the simulated actor on both peers.
+For the online grip, carry the previous feasible target by the change in anchor pose, then sweep the object
+to the new target. Apply a bounded, damped correction to residual displacement. This feed-forward term
+lets an unobstructed held box follow a turn immediately without requiring an arbitrarily stiff spring.
+The collision query covers the object's hull and rotation. Keep the authored break distance, throw limits,
+self-exclusion and stamina policy. A wall can stop the box before the raw hand target.
+
+For display, compose the grip relative to the owner's presented hand, including unsampled local look where
+clearance permits. Use a conservative clearance bound from the latest solve between physics ticks.
+Collision, shield position, targeting and throw origin use the simulation pose.
+A dragging grip drives a reduced local hull and its attachment point. The observer and server retain the full skeleton.
+
+For a floor or ledge, store a local attachment and sweep the difference of its world positions at T−1 and T.
+Apply the existing jump/step-off point-velocity policy. A stack may move or turn under the player without
+changing the player's simulation class. A conflicting authoritative contact corrects both bodies together.
+`CogitoObjects/cogito_movement_collision.gd:472–501,616–631`, `docs/player-controller.md:70–80`.
+
+Scripted providers support constant pose, linear/eased segments, the existing sampled angular recurrence,
+and a baked transform/shape track. Store parent handle, clip/profile hash, start tick, phase, direction, speed,
+duration and revision. Compose ancestors at the same tick. An interruption samples the preceding curve at
+the boundary and starts a new segment there. Retain the full replay and hit-history interval on revisions.
+Bake only collision-relevant value tracks. Gameplay method tracks, sounds, links and arbitrary script code run
+through Commit. A procedural mover can publish authoritative samples with the Observed collision policy.
+Preserve the Lobby lift's authored delay, 2.614 m travel and three-second timing. `docs/networking.md:644–669`.
+
+Plate occupancy still counts eligible players and weights on the authority. A down/up transition starts a
+short collider track. Sweep rising motion against occupants and pause or limit it when blocked.
+Publish any changed phase. Test a foot on the rim, a weight remaining after a player leaves, an NPC passing,
+and an ascending jump. A silent baseline installs both tread and durable switch state.
+
+Seat assignment, swap and exit are validated transactions. An accepted seat binds the actor to its marker.
+Predict bounded seated look locally. The driver's Input module uses the existing axis, damping and momentum
+rules. Passengers render relative to the same vehicle pose. A physical vehicle supplied by a game uses a
+declared Contact adapter or Observed motion. The shipped movable chair must pass the predicted-driver gate.
+
+### Presentation and discrete events
+
+Use one monotonic room-clock estimate per connection. Fit offset and drift to server timestamps and
+round-trip samples. The default observation tick is estimated server time minus 100 ms, with at most
+50 ms extrapolation before holding. All observed avatars, bodies, bones, riders and effects sample this
+clock. The owner's predicted tick and the server's commit tick remain explicit. Current body and avatar
+timelines each derive playback from their own arrival time. `Networking/net_body_timeline.gd:24–45`,
+`Networking/net_snapshot.gd:102–112`, `Networking/net_world_state.gd:70–105`.
+
+For **every continuous correction or role change**, capture the last displayed transform, install the new
+simulation target immediately and express the remaining visual displacement in the attachment frame.
+Multiply translation by `2^(-render_dt / 0.050)` and slerp the residual rotation toward identity by the
+same half-life. Rebase a child once if its parent changes. Compose parent smoothing once for hand/box,
+platform/rider and vehicle/passenger. Live aim receives no rotational correction from this filter.
+
+Keep the previous display continuous where clearance allows. Limit an ordinary offset to 0.25 m by
+sweeping the displayed shape toward its safe target. For a larger continuous handoff, preserve the first
+frame and rate-limit the excess toward the 0.25 m envelope before normal decay. Apply this rule by error
+magnitude to all entities. Use a declared discontinuity or a genuine pre-replay root error over 1 m for
+a snap. Scope change, unsafe penetration and despawn clear the offset. Record the cause.
+The RC camera clearance sweep and 50 ms decay provide regression fixtures. `Networking/net_prediction.gd:521–553,633–657`.
+
+One tentative-effect ledger keys feedback by `(binding, actor life, command/request, capability, ordinal)`.
+Automatic fire also carries a cadence occurrence so two shots cannot alias a held sequence.
+It supports `start`, `confirm(authoritative_id, tick)` and `cancel(reason)`. A late confirm can bind a
+temporary visual to the official spawn. A rejected action stops its loop, removes its ghost and restores
+its displayed value. Audible sound already heard cannot be undone. Use short reversible cues or defer
+irreversible feedback such as a kill marker. Retries reuse the same key. Baseline installs are silent.
+
+Replay computes desired effect IDs without playing them. Diff once after the final live result.
+Confirmed IDs survive subsequent movement rollback until their scope expires. A movement ack alone is
+insufficient evidence that a reliable transaction failed. Use explicit results or a complete resolved-action
+watermark with outcomes. Preserve existing private recipient and revision checks.
+`Networking/net_interactions.gd:227–268,475–530`, `Networking/net_combat_events.gd:42–85`.
+
+## 5. PvP hit registration and cover
+
+Store a per-room ring of completed authority collision frames at 60 Hz.
+Start with **32 ticks of storage** and a **200 ms maximum rewind**. Retain extra frames to bracket interpolation
+and to diagnose clamped requests. Store living player/NPC hit shapes, stance, shape enable bits, parent/seat,
+solid moving props, held shields, door/plate revisions and blocker creation/removal.
+Share immutable shape definitions. Maintain lifetime intervals for objects removed during the history window.
+
+For each sampled fire command record the fractional **observation tick actually displayed**.
+The server derives the actor, legal aim and muzzle/eye from its accepted shooter command.
+Validate the reported observation tick against the connection's clock estimate, measured latency,
+accepted command age, configured interpolation delay and plausible snapshots sent to that peer.
+Use server-derived timing for an implausible hint. Clamp to the permitted history interval.
+For the new server-now clock, the expected age at consumption is approximately upstream transit
+plus server queue age plus negotiated observation delay. Do not subtract interpolation a second time
+from a tick that already denotes the rendered view.
+
+Evaluate the shot from the authoritative shooter's command pose against historical target and cover
+geometry in a read-only query space. Interpolate between valid neighboring records.
+Choose the first eligible solid intersection along the ray or bounded melee sweep.
+Check a muzzle embedded in cover. Apply current life, damage and friendly-fire policy before committing once.
+The target's own predicted pose is private to its client and has no standing in the hit decision.
+An automatic shot generated on held input gets its own server-derived event time.
+
+A carried box shields its holder if its **historical authoritative hull** intercepted that shot.
+Rewind box, holder and moving cover together. An actual wall stays solid.
+The shooter's unconfirmed grab, a victim's cosmetic hand offset and a present-day door pose cannot change that result.
+Keep the shipped carry restriction on wield use. `Networking/net_wield.gd:135–145`.
+For a missing blocker record, require a conservative current obstruction check or reject the historical query.
+Never interpolate across teleport, travel, respawn, shape replacement or a new lifetime.
+Record accepted view age, clamp reason, first blocker and outcome for test comparison.
+
+Apply rewind to player hitscan and bounded melee in 1.4. NPC decisions and attacks run at server time.
+Ballistic rounds launch from an accepted command and sweep forward through the authority world each tick.
+Use tentative owner muzzle/flight feedback. Never award a second historical hit for a projectile impact,
+an explosion overlap or a thrown rigid body's later collision. Preserve server attribution and the configurable
+element-contact policy. `Networking/net_projectiles.gd:220–269`, `docs/networking.md:1213–1217,1345–1352`.
+
+## 6. Baselines, budgets and offline compatibility
+
+**Archived measurements.** MP11's release-hardware sign-off table still says pending.
+The checkout contains earlier ENet and file-bus reports. These are real measurements of the listed
+fixtures, not acceptance of this design. The headless probes in section 3 are the only new engine timings here.
+`docs/dev/multiplayer-plan.md:280–291`, `docs/testing.md:347–387,404–414`.
+
+| Archived fixture, Ryzen 7 5800X3D | Laboratory | Lobby |
+|---|---:|---:|
+| ENet, 1 player, 16 ms, steady. Server tick p95 / total egress | 1.225 ms / 30,640 B/s | 0.811 ms / 25,317 B/s |
+| Same run. Owner checkpoint / p95 per correction | 568 B / no correction sample | 568 B / 0.692 ms |
+| ENet, 1 player, 150 ms, contacts. Replay p95 per correction / active suspensions | 1.603 ms / 1 | **5.977 ms / 6** |
+| ENet, 8 players, 150 ms, steady. Server tick p95 / total egress | 4.979 ms / 743,382 B/s | 3.845 ms / 695,316 B/s |
+| Same eight-player run. P1 downstream | 92,860 B/s | 86,928 B/s |
+| File bus, 1 player, 16 ms, later steady run. Server p95 / P1 downstream | 1.262 ms / 30,878 B/s | 0.846 ms / 26,094 B/s |
+
+Sources: `reports/measure-20261129T022243Z-g01x06aa.md:1–16`,
+`reports/measure-20261129T025049Z-a273uhoq.md:1–16`,
+`reports/measure-20261129T024833Z-b8ef9s45.md:1–25`,
+`reports/measure-20261129T084044Z-hszhbwd3.md:1–16`.
+The contact report predates the last RC contact changes. Its suspension counts establish a workload to repeat.
+A 68-byte fallback block alone is evidence of a fallback run. It cannot demonstrate a cheap predicted solve.
+
+**CPU targets.** On the agreed minimum client at 150 ms, require p95 **≤2.0 ms per nonempty owner
+correction**, including decode/install, reconstruction of query proxies, actor, wield and all Contact bodies.
+Also publish p50/p95/p99/max per correction, per replayed step and per physics tick, including zeros
+in the last population. Use at least 200 forced, representative corrections per workload and separately
+report the organic rate. On release hardware target server p95 ≤12 ms and p99 ≤16.67 ms at the tested
+eight-player load. Record worst callback interval, engine peak, memory and live-step cost separately.
+
+**Bandwidth targets.** Start with the MP plan's **64 KiB/s per-client steady downstream** target, demo
+matrix through eight visible players, and **≤12 KiB/s upstream**. Meter entry bursts, corpse motion and
+retransmission separately. Historical eight-player steady traffic already exceeds the downstream target.
+Budget and pack remote avatars as well as new private records. Do not finance the added block by silently
+lowering observation quality for an opponent or shield. `docs/dev/multiplayer-plan.md:168–174`.
+
+**Estimate.** Four 64-byte packed Contact records at 25 Hz add 6,400 B/s to one owner before envelope,
+wield and transport overhead. V5 alone costs 14,200 B/s at 568 × 25. An awake mannequin can already add
+15,680 B/s of serialized row payload to an observer. Keep bone arrays out of the owner checkpoint.
+Target ≤1,100 B for a common private application packet. Measure actual datagrams and fragmentation
+under the selected ENet MTU. Use separate bounded public batches and acknowledged immutable descriptors.
+`docs/networking.md:553–556,1282–1295`, `docs/testing.md:408–414`.
+
+**Offline gate.** Hashing the 18 checked-in traces plus the precision manifest in runner order reproduced
+`a0f2bf7a14e28601964cf21e41c199ec2345268b6cb399920cb4a7f0f0e9dc86` **here**.
+This was a file digest, not a fresh gameplay run. CI must execute both fixed-fps laps and compare the full
+motion/save fingerprints, plus the ladder and swim digests. Do not regenerate the fixtures to pass a stage.
+`tests/player/golden_input.gd:5–24`, `tests/player/golden_runner.gd:25–60,164–172`,
+`tests/player/golden/precision.csv:1–19`, `tests/player/volume_golden_runner.gd:4–7,37–45`.
+
+No identified offline route requires a change. Install the registry, histories, proxies and effect ledger only
+for an online role. Preserve offline `PLAYER_PUSH_FORCE`, `move_and_slide`, carry, plate slider/load, door
+timing, animation-finished roll, saves and mod callbacks. Keep existing shared math in its original order.
+The deliberate nonidentities are **online**: a swept grip, bounded shove, driven plate, tick-clock reload/roll,
+approximate contact physics and a historical PvP hit can differ from a solo Jolt/chart run.
+A wire-format change does not require a solo save migration. Read existing multiplayer body, segment,
+vendor and corpse saves into fresh runtime baselines. Never serialize pending effects or rewind history.
+`docs/player-controller.md:13–26,35–43,73–80`, `Networking/net_bodies.gd:20–61`,
+`docs/networking.md:247–254,654–662,1307–1310`.
+
+## 7. Stages and release gates
+
+Sizes include tests. Dependency order runs from top to bottom. **Each merge** runs `tools/check.sh`
+for lint, warnings, gdUnit, offline demo smoke and multiplayer, plus the affected real ENet dedicated and
+listen scenarios. Keep memory/file impairment coverage. A file-transport pass cannot substitute for ENet.
+Stage new adapters alongside the existing path, compare through normal entry points, switch the shipped
+profile and delete the old online path in the stage that proves its replacement.
+`docs/dev/prediction-plan.md:511–519`, `tools/check.sh:14–16,62–87`.
+
+| Stage and release | Size | Principal files and work | Automated acceptance | Manual GUI test |
+|---|---|---|---|---|
+| **NS0 — baseline and fixtures · 1.4** | M | `tests/net/{process_measure,memory_peer}.gd`, `tests/player/prop_route.gd`, `tools/check_multiplayer.py`. Add grip error, contact membership, observed tick, per-correction CPU and outcome counts. Preserve original routes. | Reproduce v20, distinguish 68/568 B, repeat section 3 probes, capture offline digest, capture 16/150 ms carry and shield baselines. New regression fixtures record known RC outcomes until their owning stage switches them. | Film owner and observer turning with the box, crossing the sofa, plate and barrel, and firing at moving cover. |
+| **NS1 — declarations and room time · 1.4** | L | New simulation profile/registry and room clock. Adapt `Networking/{net_entities,net_players,net_snapshot,net_bodies,net_body_timeline,net_world_state}.gd`. Audit shipped scenes and runtime archetypes. | Every shipped blocking shape resolves once. Body/avatar/attachment at the same observation tick agree under reorder. Sleep, freeze/wake, interest, late join and independent travel pass. Offline allocates zero simulation services. | Ride the Lobby lift with another player, switch rooms, return and compare rider, mesh and markers. |
+| **NS2 — coherent checkpoint and feedback · 1.4** | L | `Networking/{net_config,net_session,net_owner_state,net_command_channel,net_players,net_prediction,net_interactions}.gd`. Introduce v6 framing, action results, scoped history and generic tentative effects. | Round-trip a mixed set and independently advance the next commands. Drop/reorder whole and partial batches, repeat an ack, wrap sequences, replace a lifetime. No private records to observer, no duplicate effect. Old protocol rejected before spawn. | Reconnect with held input, open a UI during a prediction, travel while an action is pending. |
+| **NS3 — tick-addressable colliders · 1.4** | L | Generalize `Networking/{net_support_motion,net_support_rotation,net_door_motion,net_world_state}.gd`, `CogitoObjects/{cogito_door,cogito_pressure_plate,cogito_movement_collision}.gd`. Add constant, segment and baked-track adapters. | Sofa brush gives zero suspension. Compare door/lift/track poses at T−1/T/T+1, including reversal, parent motion and late join. Plate walk, jump and multiple occupancy pass, cap and tread agree. Remove the frozen tread and fixed-switch test. | Reverse a lift under two riders, squeeze past an animated door, step onto/off the plate with a crate left on it. |
+| **NS4 — contact replay and footing · 1.4** | XL | New private query-space/contact solver. Adapt `Networking/{net_prediction_step,net_authority_movement,net_bodies}.gd`, movement state/tick/collision and the online push path in Advanced. Migrate cases 01, 03, 06–09, 16 and blocking hulls in 18. | One authority solve/impulse per pair. Pass push, brush, moving floor, two-crate stack, moving ledge, FreeFall, force, NPC contact and overflow tests. Zero `dynamic_support`/`unsupported_contact` suspensions on the shipped fixtures. | Walk, sprint and jump past `barrel2`, ride a pushed box, cross the sofa and brush a moving NPC at 16/150 ms. |
+| **NS5 — grips, throws and handover · 1.4** | L | `Networking/{net_carry,net_bodies,net_npc_corpse,net_prediction}.gd`, `Components/{Interactions/CarryableComponent,PlayerInteraction/CarryHandler}.gd`. Use shared grip/throw state and attachment presentation. | Meet grip-distance, wall, race, observer and rest gates below. Competing grabs yield one grant. Duplicate release spends once. Losing a grant while pressing primary never fires the weapon. Hip/neck remain addressable. | Flick, crouch, rotate, carry through a doorway, throw, grab from the other side and drag both corpse grips. |
+| **NS6 — wield and world commits · 1.4** | L | `Networking/{net_wield,net_wield_profile,net_wield_view,net_combat_events,net_projectiles,net_spawner,net_vendor,net_elements}.gd`. Migrate fire/reload, ammo wheel, launch binding and remaining transaction presentations. | Same-tick eligible fire/reload feedback with network delivery held. Reject or interrupt without permanent ammo, ghost, beam or duplicate sound. Race pickup, dispenser and vendor stock. One impact, one recovered pickup. Verify damage, elements, death and quests through ordinary receivers. | Reload while moving, switch ammo with a full inventory, buy the last item from two windows and fire a recoverable dart. |
+| **NS7 — seats, drivers and actor contacts · 1.4** | L | `Networking/{net_seats,net_avatar,net_players,net_npc_state}.gd`, `CogitoObjects/cogito_vehicle.gd`. Move seat-relative motion, drive and passenger presentation to declared adapters. | Driver responds in the sampled tick after grant. Contested swap has one occupant. Blocked exit resolves safely. Driver disconnect, passenger motion, remote-player masks and solid-profile NPC/player hull tests pass. | Two players contest the office chair, drive/turn with a passenger, exit by a wall and cross paths on foot. |
+| **NS8 — historical PvP queries · 1.4** | XL | New room hit history and query adapter. Integrate `Networking/{net_combat_events,net_wield,net_projectiles,net_bodies,net_death}.gd` and command view stamps. | Analytic moving-target, crouch, door and carried-shield fixtures agree with recorded historical geometry. Bound old/future stamps. No cross-life hit, missing-cover passthrough, double damage or live-world transform change. Friendly fire on/off and listen/dedicated agree. | Strafe and shoot both ways at LAN and WAN RTT, raise/lower a box as cover and close a door across the shot. |
+| **NS9 — release qualification · 1.4** | M | `tools/{check.sh,check_multiplayer.py}`, `tests/net/process_measure.gd`, `docs/{networking,testing,player-controller}.md`, MP11 report table. Remove superseded online branches. | Full gates, soak, hardware matrix and offline digest pass. Publish CPU, bytes, correction populations, overflow and scene counts. Ship defaults on. No tag with a failed functional, PvP or budget gate. | Maintainer signs both topologies at 16 and 150 ms, compares captures with NS0 and checks solo/new game after disconnect. |
+| **NS10 — optional native backend and sectors · 2.0** | XL | A profile-selected native physics predictor if justified, plus sector-backed registry bindings under the world-streaming plan. | Prove private stepping, full state restoration, cross-build correction bounds, export support and end-to-end cost before selecting native physics for a profile. Rerun the same 1.4 contracts. | Repeat stack, vehicle, shield and grip tests across a streamed sector boundary. |
+
+**Protocol.** Bump `NetConfig.PROTOCOL_VERSION` **20 → 21** with the first changed wire contract.
+If NS1 changes the tick semantics on the wire, the bump belongs in NS1. Otherwise it lands with NS2.
+Frame v6 records by capability, version and length. Negotiate a profile/schema digest at admission.
+Increment the protocol again for any later incompatible staged build. Keep content version and save layout
+independent. Continue testing explicit server/client prediction opt-outs and a listen host with no prediction ring.
+`Networking/net_config.gd:5–7,39–52`, `Networking/net_session.gd:100–107`,
+`tests/net/net_owner_codec_test.gd:21–114`, `tools/check_multiplayer.py:1267–1308`.
+
+### Quantitative acceptance
+
+- **Carry.** At 60 physics Hz, test 16 and 150 ms RTT with ±10 ms WAN jitter, 90° turns, walking,
+  crouch and stop. Measure displayed attachment point to the intended predicted hand target each rendered
+  frame in unobstructed space after grant. **p95 ≤2 cm, max ≤5 cm** at both RTTs. First turn response
+  by the next rendered frame, including while new body packets are withheld. In the wall fixture compare
+  to the independently calculated feasible target, with ≤5 mm penetration. Test both a thin door and a
+  rotating long box. A frozen box and a metric comparing the mesh to itself must fail.
+- **Push/brush.** Preserve `plate_walk` travel ≥1.6 m and `barrel_graze` travel ≥2 m. On a level
+  floor with no other forces, a grazing/sprinting brush gives no upward shove, ≤2 cm unintended rise
+  and no throw event. The incremental horizontal push obeys the authored bounded normal law.
+  Sustained head-on input must displace the barrel. Test two opposing inputs and a weight on the plate.
+  `tests/player/prop_route.gd:5–29`, `tools/check_multiplayer.py:1299–1307`.
+- **Agreement.** Compare at the same server tick or displayed observation tick. At rest within two delivered
+  poses, target ≤2 cm and ≤2° for rigid transforms and ≤0.10 m/s velocity. Keep the existing end-to-end
+  thrown-box 3.5 cm ceiling and 40-bone corpse checks at 2 cm/3°. While riding, target p95 ≤2 cm error
+  at the support point and zero contact-triggered avatar suspensions. `docs/networking.md:1522–1528`.
+- **Correction.** Force 0.30 m error while turning, carrying and firing. Require the independently
+  replayed final state, preserved aim, one live effect and zero replay RPCs, damage, debits or impulses.
+  A 0.25 m ordinary visual offset decays below 1 cm in 250 ms. Verify first-frame continuity on a
+  larger valid handoff, wall clearance and an immediate hard reset on teleport.
+  `tests/net/net_prediction_test.gd:20–92,275–331`, `tests/net/net_prediction_handoff_test.gd:44–97`.
+- **PvP.** Use a recorded server trajectory with deliberately different present-time and view-time results.
+  Require the expected hit/miss and first blocker on every scripted shot, including a shield that has already
+  moved when the shot arrives. Exercise left/right peek, muzzle against a wall, stance change, target death,
+  respawn, capped timestamps and repeated fire commands. A successful current-time-only implementation
+  must fail at least one fixture.
+- **Measurement.** Run both rooms, 1/2/4/8 players, 0/16/150 ms nominal RTT, at least 60 s per cell,
+  through real ENet with defaults on. Add dense contact, active corpse, grip and contested-body workloads.
+  Use dedicated + two clients and listen host/client for behavior, with late join and fresh reconnect.
+  Extend the current targeted-route topology restrictions for multiplayer contention. Record achieved delays,
+  CPU/affinity, engine build, samples, bytes per direction, fragments, p99/max, proxy ages and budgets.
+  `tests/net/process_measure.gd:215–224,264–319,360`, `tests/net/memory_peer.gd:38–77`,
+  `tools/check_multiplayer.py:1464–1519,1525–1563,1731–1756`.
+- **Coverage.** Keep allocation, repeated-ack, wrap, loss-of-all-four-copies, platform reversal, life and
+  scope tests. Replace assertions that mandate an obsolete handoff or confirmed-only cosmetic reload
+  with assertions on the new behavior. Retain rejection, once-only spend, silent baseline and privacy checks.
+  `tests/net/net_prediction_alloc_test.gd:11–52`, `tests/net/net_prediction_test.gd:92–118,171–250`,
+  `tests/net/net_prediction_support_test.gd:137–190,247–277`, `tests/net/net_physics_actions_test.gd:62–118,254–276`.
+
+## 8. Open decisions and recommended defaults
+
+| Risk or open decision | Recommended default |
+|---|---|
+| Full rigid rollback versus approximate prediction | Ship stock Godot with the swept predictor. Keep the server's full physical result. Reconsider a native backend only with restoration, export and budget evidence. |
+| Long chains or poor minimum-client performance | Start K = 4, one neighbor hop, 24 replay ticks. Profile the avatar first as the archived contacts run already crosses 2 ms. Reduce repeated queries and pack state before raising caps. Make any overload visible in reports. |
+| Collider fidelity for unusual content | Exact static/track geometry for the shipped rooms, convex hulls for movable props, bounded angular checks and a reduced corpse grip. A game's explicitly Observed procedural object supplies a conservative collision proxy. |
+| Fairness behind cover | Start with 100 ms interpolation, 200 ms hard rewind and historical moving cover. Publish a histogram of allowed shot ages. Evaluate a shorter cap in blind PvP tests before changing it. |
+| Avatar body blocking | Preserve shipped pass-through for player locomotion and independent hittable player shapes. Opt-in solid profiles must pass head-on and doorway contention tests. |
+| Eight-player traffic and hardware | Treat 64 KiB/s as a target requiring work. The archive exceeds it. Publish measured supported load and any proposed budget change for explicit sign-off before tagging. |
+| Content and version upgrades | Preserve old solo and multiplayer saves. Resolve saved stable IDs and rebase motion on load. Require matching live schemas. Retire all prediction, effects and hit history at binding/lifetime changes. |
+| Scope of 2.0 | Defer native arbitrary-joint prediction, sector streaming and tooling for additional game profiles. The declaration contract, carry, contacts, moving supports, driving, unified feedback and PvP rewind ship in 1.4. |
