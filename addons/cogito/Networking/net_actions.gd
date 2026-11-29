@@ -22,8 +22,6 @@ static func hud_reason(reason: String) -> String:
 			return "Unavailable"
 	if reason in ["No avatar in level", "Disabled action", "Ambiguous action", "Hold required"]:
 		reason = "Unavailable"
-	if reason == "Posture blocks interaction":
-		return "Can't interact in this position"
 	return reason
 
 

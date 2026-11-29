@@ -622,6 +622,12 @@ class Scenario:
         return role.samples[-1]
 
     def order(self, role, **command):
+        if role is not self.server and role.samples and self.server.samples:
+            # An authority fixture can teleport immediately before the next UI order.
+            name = role.samples[-1].get("owner_name")
+            revision = self.server.samples[-1].get("pose_scopes", {}).get(name)
+            if revision is not None:
+                self.sample(role, lambda s: s.get("pose_scopes", {}).get(name, [-1, -1]) >= revision)
         role.order += 1
         path = role.directory / f"order-{role.order}"
         pending = path.with_suffix(".tmp")
@@ -819,6 +825,7 @@ class Scenario:
             raise CheckFailed("shared container did not transfer the key")
         for role in (a, b):
             self.order(role, op="close_box")
+        self.sample(self.server, lambda s: not s["container_views"])
 
         self.order(self.server, op="inventory_stage", place="vendor", first=first)
         self.use(a, "Vendor/GenericButton/BasicInteraction")
@@ -842,6 +849,8 @@ class Scenario:
             self.order(role, op="inventory", action="use", item=name)
             for viewer in (a, b, self.server):
                 self.sample(viewer, lambda s: s["wield"][owner][0] == f"Cogito_{asset}.tres")
+            generation = self.server.samples[-1]["equip_generations"][owner]
+            self.sample(role, lambda s: s["equip_generations"].get(owner) == generation)
 
         self.order(self.server, op="combat_stage", first=first)
         for role, owner in ((a, first), (b, second)):
@@ -1521,8 +1530,13 @@ class Scenario:
                             and (role is not owner or s["predicting"] == enabled))
             self.sample(owner, lambda s: s["modes"]["Ada"] == "IDLE")
             self._ride_lobby_lift(roles, owner, enabled)
-            self.order(self.server, op="cross", who="Ada")
+            self.sample(owner, lambda s: s["predicting"] == enabled)
+            self.order(owner, op="pending_ui")
+            self.wait_line(owner, lambda line: line == "NET NS2 UI true pending=1")
+            self.order(self.server, op="cross_pending", who="Ada")
+            self.wait_line(owner, lambda line: line.startswith("NET NS2 CANCEL inventory/") and line.endswith(" Travel"))
             destination = self.sample(owner, lambda s: s["local"] == lab and s["predicting"] == enabled)
+            print("NS2 PROCESS UI pending=1, travel cancelled=1, destination prediction =", enabled, flush=True)
             authority = self.sample(self.server, lambda s: s["actors"].get("Ada", [""])[0] == lab)
             if authority["controller"] or destination["seated"]:
                 raise CheckFailed("Unexpected controller on authority or destination attachment")

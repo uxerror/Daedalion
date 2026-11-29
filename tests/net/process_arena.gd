@@ -20,6 +20,7 @@ var _wheel_start := {}
 var _pickup_request := {}
 var _fires := 0
 var _reloads := 0
+var _last_wield_result := {}
 var _launches := 0
 var _impacts := 0
 var _respawn_error := ""
@@ -112,8 +113,6 @@ class PoseMeter:
 	func push(frame: Dictionary) -> Acceptance:
 		var row := [id, life, frame]
 		if frame.has("owner_state"):
-			# The wield acceptance is an int32-sized Variant throughout this scenario.
-			row.append(-1)
 			private_rows += 1
 		received += var_to_bytes(row).size()
 		return super.push(frame)
@@ -264,11 +263,16 @@ func _physics_process(_delta: float) -> void:
 		return
 	var actors := {}
 	var pose_bytes := {}
+	var pose_scopes := {}
+	var owner_name := ""
 	var private_rows := {}
 	var owner_mode := ""
 	for record in CogitoNet.players():
 		var avatar := CogitoNet.player_world.avatar_for(record.player_id)
 		if avatar:
+			pose_scopes[record.display_name] = [avatar.lifetime, avatar.revision]
+			if avatar.actor == local_actor:
+				owner_name = record.display_name
 			var pos := avatar.actor.position
 			actors[record.display_name] = [pos.x, pos.y, pos.z]
 			if avatar.timeline:
@@ -290,6 +294,8 @@ func _physics_process(_delta: float) -> void:
 		"tick": _clock,
 		"actors": actors,
 		"pose_bytes": pose_bytes,
+		"pose_scopes": pose_scopes,
+		"owner_name": owner_name,
 		"private_rows": private_rows,
 		"owner_mode": owner_mode,
 		"predicted":
@@ -535,8 +541,15 @@ func _combat_event(_actor: CogitoPlayerAdvanced, event: StringName, _point: Vect
 	_reloads += int(event == &"reload")
 
 
+func _wield_result(row: Dictionary, player: String) -> void:
+	if row.id.begins_with("wield/"):
+		_last_wield_result[player] = row
+
+
 func _combat_sample() -> Dictionary:
 	var wielded := {}
+	var generations := {}
+	var container_views := []
 	var ammo := {}
 	var pistol_ammo := {}
 	var players := CogitoNet.player_world
@@ -544,6 +557,17 @@ func _combat_sample() -> Dictionary:
 		var avatar := players.avatar_for(record.player_id)
 		if not avatar:
 			continue
+		if CogitoNet.is_server():
+			if players.containers.has_view(avatar.wield.owner_peer):
+				container_views.append(record.display_name)
+			var report := _wield_result.bind(record.display_name)
+			if not avatar.feedback.committed.is_connected(report):
+				avatar.feedback.committed.connect(report)
+			generations[record.display_name] = avatar.wield.generation
+		elif avatar.actor == players.local_actor and players.inventory.local:
+			generations[record.display_name] = players.inventory.local.snapshot.get(
+				"generation", -1
+			)
 		wielded[record.display_name] = [avatar.wield.public_item.get_file(), avatar.wield.light_on]
 		var pistols := avatar.actor.inventory_data.find_slots("Foam Pistol")
 		if not pistols.is_empty():
@@ -553,6 +577,9 @@ func _combat_sample() -> Dictionary:
 			ammo[record.display_name] = guns[0].inventory_item.charge_current
 	return {
 		"wield": wielded,
+		"equip_generations": generations,
+		"last_wield_result": _last_wield_result,
+		"container_views": container_views,
 		"ammo": ammo,
 		"shots": _fires,
 		"reloads": _reloads,

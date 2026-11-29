@@ -276,13 +276,19 @@ func make_request(op: String, args: Array) -> Dictionary:
 	if not local:
 		return {}
 	_next_request += 1
-	return {
-		"request_id": _next_request,
-		"life": local.data.owner.get_meta(&"inventory_life"),
-		"revision": local.revision,
-		"op": op,
-		"args": args.duplicate(),
-	}
+	return (
+		players_for(local.data.owner)
+		. actions
+		. stamp(
+			{
+				"request_id": _next_request,
+				"life": local.data.owner.get_meta(&"inventory_life"),
+				"revision": local.revision,
+				"op": op,
+				"args": args.duplicate(),
+			}
+		)
+	)
 
 
 ## Submit local UI input. Host and remote owners share validation and idempotency.
@@ -292,10 +298,43 @@ func submit(op: String, args: Array) -> void:
 
 ## Dispatch a new envelope or retry an existing id.
 func dispatch(request: Dictionary) -> void:
+	if local and request.has("request_id"):
+		var actor := local.data.owner
+		var avatar: Variant = players_for(actor).actions.local_avatar()
+		if not avatar:
+			return
+		var stop := Callable()
+		if request.get("op") == "close":
+			stop = _close_cancelled.bind(actor, avatar.lifetime, request.binding, request.args)
+		avatar.feedback.start(
+			"inventory/%d" % request.request_id, avatar.feedback.Policy.WAIT, Callable(), stop
+		)
 	if multiplayer.is_server():
 		_receive(1, request)
 	else:
 		_command.rpc_id(1, request)
+
+
+## Dismissing an interface releases its exact grant even if a forced pose overtakes the request.
+func _close_cancelled(
+	reason: String, actor: CogitoPlayer, life: int, binding: int, args: Array
+) -> void:
+	if reason == "Pose replaced":
+		_retry_close.call_deferred(actor, life, binding, args)
+
+
+func _retry_close(actor: CogitoPlayer, life: int, binding: int, args: Array) -> void:
+	if not local or not is_instance_valid(actor) or local.data.owner != actor or args.size() != 2:
+		return
+	var endpoint := players_for(actor)
+	if (
+		not endpoint
+		or endpoint.world.binding() != binding
+		or actor.get_meta(&"inventory_life") != life
+	):
+		return
+	if endpoint.containers.token in [0, args[0]]:
+		submit("close", args)
 
 
 @rpc("any_peer", "call_remote", "reliable", 2)
@@ -305,17 +344,23 @@ func _command(request: Dictionary) -> void:
 
 
 func _receive(peer: int, request: Dictionary) -> void:
-	_queue.append([peer, request])
+	var model: STOCK = _live.get(peer)
+	if model:
+		players_for(model.data.owner).actions.schedule(peer, request, _enqueue)
+
+
+func _enqueue(peer: int, request: Dictionary, reason: String) -> void:
+	_queue.append([peer, request, reason])
 	if _servicing:
 		return
 	_servicing = true
 	while not _queue.is_empty():
 		var next: Array = _queue.pop_front()
-		_process_request(next[0], next[1])
+		_process_request(next[0], next[1], next[2])
 	_servicing = false
 
 
-func _process_request(peer: int, req: Dictionary) -> void:
+func _process_request(peer: int, req: Dictionary, invalid: String) -> void:
 	var model: STOCK = _live.get(peer)
 	if not model or not players_for(model.data.owner).peer_in_level(peer):
 		return
@@ -326,19 +371,27 @@ func _process_request(peer: int, req: Dictionary) -> void:
 	var reason := "Invalid payload"
 	if req.get("life") is int and req.life == life and id > 0:
 		if cache.has(id):
-			reason = cache[id]
-		elif id <= int(_last_request.get(peer, 0)):
-			reason = "Old request"
+			reason = cache[id].reason
 		else:
-			_last_request[peer] = id
-			reason = _evaluate(peer, model, req)
-			cache[id] = reason
+			if id <= int(_last_request.get(peer, 0)):
+				invalid = "Old request"
+			else:
+				_last_request[peer] = id
+			reason = invalid if invalid else _evaluate(peer, model, req)
+			var actor := model.data.owner as CogitoPlayerAdvanced
+			var stream: Node = players_for(actor).actions
+			var outcome: Dictionary = stream.publish(
+				peer, "inventory/%d" % id, reason, actor.last_consumed_sequence, req.pose_revision
+			)
+			cache[id] = {"reason": reason, "outcome": outcome}
 			if cache.size() > CACHE_LIMIT:
 				cache.erase(cache.keys()[0])
 	if reason != "":
 		baseline(peer)
 		players_for(model.data.owner).containers.resync(peer)
 	var result := {"request_id": id, "life": life, "ok": reason == "", "reason": reason}
+	result.outcome = cache.get(id, {}).get("outcome", {})
+	result.pose_revision = req.pose_revision
 	if peer == 1:
 		_result(result)
 	else:
@@ -346,7 +399,7 @@ func _process_request(peer: int, req: Dictionary) -> void:
 
 
 func _evaluate(peer: int, model: STOCK, req: Dictionary) -> String:
-	if req.size() != 5 or not req.get("revision") is int or not req.get("op") is String:
+	if req.size() != 8 or not req.get("revision") is int or not req.get("op") is String:
 		return "Invalid payload"
 	if (
 		not req.get("args") is Array
@@ -444,7 +497,8 @@ func _result(result: Dictionary) -> void:
 	if not local or local.data.owner.get_meta(&"inventory_life") != result.life:
 		return
 	result_received.emit(result)
-	if result.request_id > _displayed:
+	var avatar: Variant = players_for(local.data.owner).actions.local_avatar()
+	if avatar and avatar.revision == result.pose_revision and result.request_id > _displayed:
 		_displayed = result.request_id
 		var hint := ACTIONS.hud_reason(result.reason)
 		if not hint.is_empty():

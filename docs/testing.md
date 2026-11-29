@@ -207,7 +207,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 20 peer by a protocol 21 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 21 peer by a protocol 22 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -492,7 +492,7 @@ The gdUnit suite `res://tests/net/jolt_space_test.gd` repeats the private-space,
 query, contact cache and public-restore probes. Its cost test warms 32 batches, then times
 240 batches of 12 ticks for K = 1, 5 and 20. Each batch checks the downward hits and final
 poses. The coarse p95 guard is 100 ms per batch. The protocol and owner-codec suites pin
-the current admission version and the 68/568 B blocks. The fixed-fps golden suite checks the RC digest after replaying
+protocol 22 and the 96/612 B blocks. NS0 used 68/568 B. The fixed-fps golden suite checks the RC digest after replaying
 the offline routes. See the sandbox measurements in the [simulation plan](dev/netsim-plan.md).
 
 
@@ -567,3 +567,41 @@ The displayed owner's open-space carry error p50/p95/max in cm changed from
 These display measurements include the predicted local hand, the new observation
 clock and the actual file-transport delivery times. The spring and throw still run
 on the authority.
+
+## NS2 owner checkpoints and action results
+
+The v6 codec fixtures check 96-byte fallback and 612-byte movement checkpoints,
+including all v5 movement fields. The mixed-set tests attach a value record,
+restore it with the avatar and independently advance the command suffix. The
+memory-session tests cover observer privacy, reconnect, revision replacement,
+repeated movement acknowledgements and protocol 21 rejection before spawn.
+The result tests deliver partial batches out of order, delay the reliable result
+while dropping poses, and keep an inventory request pending across opening the UI.
+
+Run the complete gdUnit suite with fresh data directories for defaults,
+both opt-outs and prediction-only opt-out. Run `python3 tools/check_multiplayer.py
+--file-transport` in each configuration. In `prediction_boundaries`, the client
+submits an inventory operation and opens the UI in Lobby. The fixture holds result
+delivery while a real travel request runs. It requires the pending operation's
+travel cancellation before checking the restored Laboratory owner. Run
+`python3 -m unittest tests/net/test_prediction_boundaries.py` for the harness
+ordering regression. Measurements report the actual received checkpoint length.
+
+The idle-input fixture sends a weapon claim ahead of the first movement datagram.
+It also drops all four redundant copies of the next edge. The first result names
+the command the server consumed. The second is superseded after 24 ticks.
+The same-XDG run exercises owner sessions, the mixed codec, scoped replay,
+feedback, inventory, vendor, seats and wield twice.
+
+Seven-second dedicated carry and shield runs at 16 and 150 ms nominal RTT
+reproduced all four NS0 offline traces. The physical crate origin and anchor
+matched NS0 for each shared server command. Carry had 85 wall ticks and one
+throw at both RTTs. Shield hit the holder, missed, hit the crate and hit the holder
+again. Each shield run had one confirmed reload and one rejection.
+
+| Route | RTT ms | Turn error p95 on server, NS0 / NS2 cm | Turn error p95 on display, NS0 / NS2 cm |
+|---|---:|---:|---:|
+| Carry | 16 | 104.487 / 104.487 | 241.333 / 241.983 |
+| Carry | 150 | 104.487 / 104.487 | 308.052 / 306.643 |
+| Shield | 16 | 97.228 / 97.228 | 238.933 / 238.469 |
+| Shield | 150 | 97.228 / 97.228 | 312.918 / 310.391 |

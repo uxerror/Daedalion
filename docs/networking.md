@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 21, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 22, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -483,8 +483,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. The v5 owner block still
-uses 68 or 568 bytes.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 adds the private v6 checkpoint described below.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -535,12 +534,12 @@ The project uses 60 physics ticks per second by default. Commands use unreliable
 
 Use `CogitoNet.player_world.travel.endpoint_for(player_id)` to find the room hosting a live identity, then call its `avatar_for(player_id)`. Its `actor` is the Advanced node. On a replica, `timeline.latest()` exposes the last received pose including `tick` and `ack`. On the server, `actor.last_consumed_sequence` records the last applied command.
 
-### Owner checkpoint (v5, protocol 21)
+### Owner checkpoint (v6, protocol 22)
 
 The reliable channel 0 spawn and in-place respawn include a packed `owner_state` field
 in the owner's pose dictionary. At 25 Hz the authority sends each ready client a single
 unreliable channel 1 batch. For the recipient's own row it copies the public frame and
-adds the same field. The row is `[player_id, life, private_frame, wield_accepted_sequence]`.
+adds the same field. The row is `[player_id, life, private_frame]`.
 Every other row is `[player_id, life, public_frame]`. The listen host simulates its own
 actor directly. A dedicated server has no local presenter.
 
@@ -557,39 +556,58 @@ Ack is the extended last fresh command consumed in this life. The first applicat
 is FRESH. Reusing 40 on a later tick is HELD and can move the actor again. Consuming 42
 after skipping 41 is GAP, with ack 42 and the new last-fresh tick. A null sample is NEUTRAL
 and retains both ack and last-fresh tick. Each forward skip and each entry into HELD or
-NEUTRAL increments the discontinuity count. The independent weapon acceptance number
-continues to describe the last accepted weapon action.
+NEUTRAL increments the discontinuity count.
 
-**Block layout v5.** All multibyte fields are little-endian. Every offset is measured
-from the start of the PackedByteArray. The exact lengths are **68 B fallback** and
-**568 B eligible**. The client rejects an unknown version, size mismatch, reserved bits,
-invalid alignment or enum, and non-finite movement data before installing any state.
+**Block layout v6.** A checkpoint is a complete set sealed at room tick T. The
+little-endian header takes **96 B**. With the avatar movement record it takes
+**612 B**, compared with **68 B / 568 B** in v5. A fallback has no avatar movement
+record. Each additional member costs 16 B plus its payload. Result repair rows in
+the private frame and RPC/transport framing are outside these counts.
 
 | Offset | Field, in wire order | Type | Bytes | Precision |
 |---:|---|---|---:|---|
-| 0 | Layout version | u8 | 1 | Exact, 5 |
+| 0 | Layout version | u8 | 1 | Exact, 6 |
 | 1 | Disposition bits 0–1 (fresh 0, held 1, neutral 2, gap 3), dynamic footing fallback bit 2, eligible bit 7 | u8 | 1 | Exact |
 | 2 | Authority physics rate | u16 | 2 | Integer Hz |
 | 4 | Client room binding, avatar life, pose revision, movement generation | 4 × i64 | 32 | Exact serials |
 | 36 | T, ack, last-fresh T, discontinuity count | 4 × i64 | 32 | Exact, −1 denotes no fresh command in this life |
-| 68 | Moving mode, posture | 2 × u8 | 2 | State enum values |
-| 70 | State flags, low bit first in the order below | u32 | 4 | Exact booleans |
-| 74 | Last observed ladder shape key, ladder cooldown remaining | 2 × u32 | 8 | Room-relative path hash (zero for no contact), whole physics ticks |
-| 82 | Remaining roll duration | u32 | 4 | Whole physics ticks |
-| 86 | Ledge stage | u8 | 1 | Rise 0, middle 1, final 2 |
-| 87 | Captured ledge collider key | u32 | 4 | Room-relative path hash, zero for CSG |
-| 91 | Captured ledge target | vec3f | 12 | Room-local coordinates |
-| 103 | Support key | u32 | 4 | Hash of the registered room entity ID, zero when detached |
-| 107 | Force requested, teleported, stamina locked, slope exhaustion enabled, authority input blocked | u8 | 1 | Bits 0–4 |
-| 108 | Level-local origin, transform basis columns, body basis columns | 7 × vec3f | 84 | Engine vector precision |
-| 192 | Support-local rider origin or ledge target, world-space support velocity at that point | 2 × vec3f | 24 | Binary32 per component |
-| 216 | Requested, resolved, main and last velocity, direction, gravity direction and accumulator, floor and wall normals, step head offset, head and eye positions | 12 × vec3f | 144 | Binary32 per component |
-| 360 | Input direction, slide vector | 2 × vec2f | 16 | Binary32 per component |
-| 376 | Body yaw, neck yaw, head pitch, speed, lerp speed, gravity, jump target speed, bunny-hop speed, speed multiplier, stamina, previous world Y | 11 × f64 | 88 | Native scalar precision |
-| 464 | Remaining slide, jump cooldown and regen delay | 3 × f64 | 24 | Physics ticks, including fractional phase |
-| 488 | Pending force | vec3f | 12 | Binary32 per component |
-| 500 | Movement modifier generation | u32 | 4 | Exact |
-| 504 | Stamina max, regen rate, run/uphill/downhill exhaustion rates, step slope multiplier, regen delay duration in seconds, kernel jump cost | 8 × f64 | 64 | Native scalar precision |
+| 68 | Authority room epoch, predicted-set generation, last issued action-result serial | 3 × i64 | 24 | Exact |
+| 92 | Manifest revision, number of records | 2 × u16 | 4 | Schema 1, 0–16 records |
+
+Each record header contains an entity handle (u32), entity lifetime (i64), capability
+index (u8), codec version (u8) and payload length (u16). Handles are positive signed
+31-bit values. Handle 1 identifies this recipient's avatar within the binding. The
+schema maps indices 1–4 to the declaration names `motion`, `grip`, `wield` and
+`seat`. Handle 1 / motion uses the movement codec below. Other entities can use
+motion for a contact body. Records are sorted by handle then capability. Omission
+removes a previous member. A new lifetime replaces its history. The reader rejects
+duplicates, unknown schemas, truncated or trailing bytes, and payloads above 4096 B.
+Admission checks protocol, content and the digest of the built-in schema manifest
+before authenticating or spawning an avatar.
+
+**Avatar movement payload.** Offsets below are relative to the payload, starting
+at byte 112 of an avatar-only checkpoint.
+
+| Payload offset | Field | Type | Bytes | Precision |
+|---:|---|---|---:|---|
+| 0 | Moving mode, posture | 2 × u8 | 2 | State enum values |
+| 2 | State flags, low bit first in the order below | u32 | 4 | Exact booleans |
+| 6 | Last observed ladder shape key, ladder cooldown remaining | 2 × u32 | 8 | Room-relative path hash (zero for no contact), whole physics ticks |
+| 14 | Remaining roll duration | u32 | 4 | Whole physics ticks |
+| 18 | Ledge stage | u8 | 1 | Rise 0, middle 1, final 2 |
+| 19 | Captured ledge collider key | u32 | 4 | Room-relative path hash, zero for CSG |
+| 23 | Captured ledge target | vec3f | 12 | Room-local coordinates |
+| 35 | Support key | u32 | 4 | Hash of the registered room entity ID, zero when detached |
+| 39 | Force requested, teleported, stamina locked, slope exhaustion enabled, authority input blocked | u8 | 1 | Bits 0–4 |
+| 40 | Level-local origin, transform basis columns, body basis columns | 7 × vec3f | 84 | Engine vector precision |
+| 124 | Support-local rider origin or ledge target, world-space support velocity at that point | 2 × vec3f | 24 | Binary32 per component |
+| 148 | Requested, resolved, main and last velocity, direction, gravity direction and accumulator, floor and wall normals, step head offset, head and eye positions | 12 × vec3f | 144 | Binary32 per component |
+| 292 | Input direction, slide vector | 2 × vec2f | 16 | Binary32 per component |
+| 308 | Body yaw, neck yaw, head pitch, speed, lerp speed, gravity, jump target speed, bunny-hop speed, speed multiplier, stamina, previous world Y | 11 × f64 | 88 | Native scalar precision |
+| 396 | Remaining slide, jump cooldown and regen delay | 3 × f64 | 24 | Physics ticks, including fractional phase |
+| 420 | Pending force | vec3f | 12 | Binary32 per component |
+| 432 | Movement modifier generation | u32 | 4 | Exact |
+| 436 | Stamina max, regen rate, run/uphill/downhill exhaustion rates, step slope multiplier, regen delay duration in seconds, kernel jump cost | 8 × f64 | 64 | Native scalar precision |
 
 The 32 state bits in order are floor, wall, ceiling, air steps, standing shape, crouching
 shape, cast enabled, cast blocked, crouch latch, jump started, in air, was in air, was
@@ -609,9 +627,20 @@ constant tuning come from the matched prefab.
 `avatar.latest_owner_baseline()` returns the latest accepted NetOwnerState or null.
 Its `state` is a decoded CogitoMovementState on eligible ticks and null on fallback.
 Consumers treat it as read-only. Reception checks binding, life, revision, generation,
-envelope tick/ack and a strictly newer timeline tick before wield reconciliation.
+envelope tick/ack and a strictly newer timeline tick before reconciliation.
 A new life seeds a fresh timeline. Despawn, disconnect and room retirement release the
 holder. A newer forced revision replaces the old checkpoint and starts a new command history.
+
+Room modules register additional members with
+`avatar.bind_checkpoint_record(Vector2i(handle, capability), lifetime, capture)`.
+The capture callback receives T and returns sealed payload bytes. Call
+`remove_checkpoint_record(key)` when the entity leaves the set. The owner registers
+a value-only `prediction.record_history.steps[capability]` callback taking payload,
+frozen command and room tick and returning the next payload. The owner compares the
+whole membership, lifetimes and per-record posts at the acknowledged sequence. On a
+mismatch it restores the entire set, then advances it over the same command suffix.
+A missing step suspends prediction. The avatar keeps its movement tolerances and its
+128-command ring. Each additional member retains up to 128 posts. The replay limit is 24.
 
 In the PR4 dedicated two-client file-transport check, Ada's delivered pose rows measured
 11,542 B/s at the owner and 8,580 B/s at the observer with the switch off. With a kernel
@@ -632,8 +661,7 @@ on the server to use the chart-driven authority, or `COGITO_OWNER_PREDICTION=0` 
 to follow server poses. An explicit `1` enables either setting. The reliable owner spawn
 advertises whether this incarnation has a movement kernel. A client creates its predictor
 only when the server advertises it and the local prefab supplies a matching profile.
-An opted-out server continues sending authoritative poses and 68-byte fallback checkpoints.
-Protocol 20 uses checkpoint v5 (568 bytes for an eligible tick).
+An opted-out server continues sending authoritative poses and 96-byte fallback checkpoints.
 Physics defaults to 60 Hz, pose publication to 25 Hz and remote interpolation to 100 ms. A listen host runs its own authority movement once.
 
 The latest accepted private checkpoint replaces the queued one. At the beginning of the
@@ -826,7 +854,7 @@ and fresh ladder contact, swim history, slide, jump and stamina phase, retaining
 preparation suspends the source owner. Successful travel retires the source incarnation and
 seeds the destination after token, epoch and binding validation. Failed preparation advances
 the source revision. The owner discards commands from loading and waits for a fresh scoped
-baseline. Old-life, stale-tick and wrong-binding poses are rejected before wield reconciliation.
+baseline. Old-life, stale-tick and wrong-binding poses are rejected before reconciliation.
 
 ### Movement sounds
 
@@ -913,7 +941,7 @@ additional `submit_code` action. Prompt text can change or be translated indepen
 The local interaction ray drives the HUD. The existing input and context-menu entry points
 send the chosen action to `Session/Players/Interactions` on reliable channel 2. A request
 contains `level_key`, `epoch`, `request_id`, `entity_id`, `component_key`, `action_id`,
-`expected_revision`, avatar `life` and a phase. The only optional field is a schema-checked payload. The
+`expected_revision`, avatar `life` and a phase. It also carries the pose revision and command dependency described below. A payload is optional and schema-checked. The
 requester can select a registered action. Its actor, the callable, inventory changes and the
 resulting world state are all determined on the server.
 
@@ -935,6 +963,43 @@ resulting world state are all determined on the server.
    is rejected as `Stale revision`. Retry a newly selected action against the refreshed state.
    Only the requester receives the result, HUD hint text and icon, or instruction to open a
    readable/keypad. Replayed replies do not repeat private presentation.
+
+### Owner action results and local feedback
+
+Reliable channel 2 carries owner-only ordered results. Each record contains a serial,
+action key, extended execution sequence, room tick, status (`accepted`, `rejected`
+or `superseded`) and server reason. The private checkpoint includes the last issued
+serial and its frame can repeat the most recent 128 unacknowledged outcomes. The owner
+buffers out-of-order records, resolves contiguous serials once and acknowledges the
+delivered prefix. A later movement ack can repeat while new actions complete.
+
+Interaction and inventory requests use separate monotonic request IDs. They carry
+the room binding, actor life, pose revision and originating command sequence (u32 on the wire).
+A UI callback between samples has no input dependency and uses −1. Its result
+records the last command consumed at commit. The authority waits up to 24 ticks for
+a missing input and checks the extended sequence against its consumption history.
+An expired command returns `superseded`. Validation of reach, holds, stock and
+inventory revision still happens at commit. If a forced pose overtakes a container
+dismissal, the owner releases the same grant with a fresh scoped request. A seat change can itself create a new
+pose revision. Weapon IDs combine action, ordinal and extended input sequence.
+Automatic fire reserves ordinal 32 and above for cadence occurrences. A reliable
+claim for an input edge can resolve a completely lost redundant batch. Only the
+authority's consumed command can fire or transfer ammo.
+
+Use `avatar.feedback.start(key, policy, play, stop)` at the live input entry point.
+Keys end in a monotonic integer within their action domain. A tentative start calls
+`play()` immediately. A wait start calls it on `confirm(key)`. An ordered rejection,
+timeout (3 s), travel, despawn or scope replacement calls `cancel(key, reason)`
+and invokes the registered cleanup. The ordinary replay loop only computes post-state.
+The ledger suppresses repeated starts and confirms. Baselines are silent.
+
+| Capability | Policy | Presentation |
+|---|---|---|
+| Primary fire | Tentative | First-person clip, sound, muzzle flash and beam. Rejection stops the pending clip and removes the sound and beam. |
+| Reload | Wait | Accepted input, reserve top-up or ammo-wheel change plays the clip and sound once. |
+| Interaction, seat, pickup, vendor | Wait | Apply the private server response. A posture rejection displays the server reason. |
+| Quickslot, ammo selection, inventory and container operations | Wait | The owner HUD reflects committed revisions and authored hints. |
+| Observers | Authoritative events | Fire, reload, impact and replicated world state. Private action keys and outcomes stay with the owner. |
 
 The result retains the precise rejection reason for logs and tests. The HUD displays authored
 hint keys or short gameplay messages. Protocol errors map to `Unavailable`. Stale revisions,
@@ -1177,10 +1242,10 @@ velocity and gravity. Observers render a mesh-only flight with no collision or d
 callbacks. Baselines include currently flying projectiles at their current positions.
 Completed shots and impacts have no baseline record.
 
-**Feedback.** Trigger and reload input can immediately play local sound, muzzle flash
-and viewmodel animation. Aim adjusts the owner's field of view. The owner pose carries
-an acknowledgement used to stop rejected cosmetic playback silently. Accepted fire,
-reload and confirmed impact events reach level observers once. A hitscan weapon with an
+**Feedback.** Trigger input can immediately play local sound, muzzle flash and
+viewmodel animation. Reload waits for authority confirmation. Aim adjusts the
+owner's field of view. An explicit result resolves keyed owner feedback.
+Accepted fire, reload and confirmed impact events reach level observers once. A hitscan weapon with an
 authored ray scene (the laser rifle's `laser_ray_prefab`) draws it like offline: the owner
 predicts it from the viewmodel muzzle to its own camera hit and drops it with a rejected
 shot; observers draw it from the server's fire event, which carries the trace end. The owner receives the

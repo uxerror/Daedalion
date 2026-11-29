@@ -93,11 +93,23 @@ func _peer_connected(peer_id: int) -> void:
 
 func _connected() -> void:
 	_disable_throttle(1)
-	_hello.rpc_id(1, NetConfig.PROTOCOL_VERSION, config.content_version, profile.player_id)
+	_hello.rpc_id(
+		1, NetConfig.PROTOCOL_VERSION, config.content_version, profile.player_id, _schema_digest()
+	)
+
+
+static func _schema_digest() -> String:
+	return (
+		(
+			"%d|%d|%s"
+			% [NetOwnerState.VERSION, NetOwnerState.Profile.SCHEMA, NetOwnerState.Profile.WIRE_IDS]
+		)
+		. sha256_text()
+	)
 
 
 @rpc("any_peer", "call_remote", "reliable", 0)
-func _hello(protocol: int, content: String, claim: String) -> void:
+func _hello(protocol: int, content: String, claim: String, schema := "") -> void:
 	var sender := _api.get_remote_sender_id()
 	if not _api.is_server() or not _pending.has(sender):
 		return
@@ -107,6 +119,8 @@ func _hello(protocol: int, content: String, claim: String) -> void:
 	var reason := NetConfig.version_error(protocol, content, config.content_version)
 	if not reason.is_empty():
 		_reject(sender, reason)
+	elif schema != _schema_digest():
+		_reject(sender, "Simulation schema mismatch")
 	elif claim.length() > 256:
 		_reject(sender, "Invalid identity")
 	else:

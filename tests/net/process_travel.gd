@@ -27,6 +27,14 @@ var _probe_direction := 0
 var _lift_probe := {}
 
 
+## Hold action-result delivery across both paths while the rest of the session keeps polling.
+class HeldFeedback:
+	extends "res://addons/cogito/Networking/net_feedback.gd"
+
+	func receive(_rows: Array) -> void:
+		pass
+
+
 class VolumeDriver:
 	extends CogitoPlayerInputSource
 	var phase: String
@@ -162,6 +170,23 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 	elif cmd.op == "route":
 		_route = PredictionRoute.new()
 		CogitoNet.local_player().input_source = _route
+	elif cmd.op == "pending_ui":
+		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
+		var avatar: Variant = endpoint.actions.local_avatar()
+		var held := HeldFeedback.new()
+		held.delivered = avatar.feedback.delivered
+		avatar.feedback = held
+		avatar.wield.feedback = held
+		held.cancelled.connect(_pending_cancelled)
+		var request: Dictionary = endpoint.inventory.make_request("unbind", [999])
+		endpoint.inventory.dispatch(request)
+		avatar.actor.player_hud.set_inventory_visibility(true)
+		print(
+			"NET NS2 UI ",
+			avatar.actor.player_hud.is_inventory_visible(),
+			" pending=",
+			held.pending.size()
+		)
 	elif cmd.op == "volume_input":
 		if not _volume_driver:
 			_volume_driver = VolumeDriver.new()
@@ -205,7 +230,7 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 			var endpoint: Node = travel.endpoint_for(record.player_id)
 			var root: Node3D = endpoint.active_level()
 			var actor: CogitoPlayerAdvanced = endpoint.avatar_for(record.player_id).actor
-			if cmd.op == "cross":
+			if cmd.op in ["cross", "cross_pending"]:
 				_previous_tick = Time.get_ticks_usec()
 				_max_gap = 0
 				var zone := root.get_node(TO_LAB if root.scene_file_path == LOBBY else TO_LOBBY)
@@ -252,7 +277,13 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 				actor.global_position = root.get_node("GenericSwitch").global_position
 				actor.global_position += Vector3(0, -0.8, 0.75)
 			actor.velocity = Vector3.ZERO
-			endpoint.mark_teleport(record.player_id)
+			# Cross the zone with the live action scope for the pending-input scenario.
+			if cmd.op != "cross_pending":
+				endpoint.mark_teleport(record.player_id)
+
+
+func _pending_cancelled(key: String, reason: String) -> void:
+	print("NET NS2 CANCEL ", key, " ", reason)
 
 
 func _lift_height(lift: CogitoDoor) -> float:
@@ -289,11 +320,17 @@ func _sample(travel: Node) -> void:
 	var actors := {}
 	var modes := {}
 	var grounded := {}
+	var scopes := {}
+	var local_name := ""
 	for record in CogitoNet.players():
 		var endpoint: Node = travel.endpoint_for(record.player_id)
 		if not endpoint:
 			continue
 		var avatar: CogitoPlayerAdvanced = endpoint.avatar_for(record.player_id).actor
+		var entry: Variant = endpoint.avatar_for(record.player_id)
+		scopes[record.display_name] = [entry.lifetime, entry.revision]
+		if record.player_id == CogitoNet.local_player_id():
+			local_name = record.display_name
 		var p := avatar.position
 		modes[record.display_name] = CogitoMovementState.Mode.keys()[avatar.current_moving_state]
 		actors[record.display_name] = [endpoint.world.entities.level_key, p.x, p.y, p.z]
@@ -312,6 +349,8 @@ func _sample(travel: Node) -> void:
 		"actors": actors,
 		"modes": modes,
 		"grounded": grounded,
+		"pose_scopes": scopes,
+		"owner_name": local_name,
 		"local": surface,
 		"levels": travel.levels.size(),
 		"lab_frozen": travel.residency.frozen(LAB),

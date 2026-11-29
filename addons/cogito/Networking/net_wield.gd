@@ -6,6 +6,7 @@ const STOCK := preload("net_stock.gd")
 const GRID := preload("net_grid.gd")
 const VIEW := preload("net_wield_view.gd")
 const COMBAT := preload("net_combat_events.gd")
+const Feedback := preload("net_feedback.gd")
 const ACTION := CogitoPlayerCommand.Action
 
 var actor: CogitoPlayerAdvanced
@@ -20,16 +21,14 @@ var public_item := ""
 var light_on := false
 var aiming := false
 var profile: PROFILE
-## Most recent command whose cosmetic was accepted by authority.
-var accepted_sequence := -1
+var feedback: Feedback
 var _view := VIEW.new()
 var _cooldown := 0.0
 var _sequence := -1
 var _prediction_delay := 0.0
 var _predicted_sequence := -1
-var _pending_sequence := -1
-var _predicted_sound: AudioStreamPlayer3D
-var _predicted_beam: Node
+var _animation_key := ""
+var _occurrence := 0
 
 
 ## Toggle the validated inventory stack. A switched or removed stack cancels pending reload.
@@ -89,9 +88,8 @@ func set_owner_item(item: WieldableItemPD) -> void:
 ## A reliable current-state change, also used by spawn baselines.
 func apply_public(path: String, on: bool, ads: bool) -> void:
 	if public_item != path:
+		cancel_prediction()
 		_view.clear()
-		_pending_sequence = -1
-		_prediction_delay = 0
 		public_item = path
 		profile = players.wield_profile(path) if path else null
 		var has_view := actor.is_local_presentation or not players.multiplayer.is_server()
@@ -112,7 +110,6 @@ func _visible_state(on: bool, ads: bool) -> void:
 func suspend() -> void:
 	reload_left = 0
 	_cooldown = 0
-	accepted_sequence = -1
 	generation += 1
 	apply_public("", false, false)
 	players.publish_wield(player_id)
@@ -148,15 +145,17 @@ func _busy() -> bool:
 ## Advance even between packets. Only fresh commands supply edges, held input expires upstream.
 func tick(delta: float) -> void:
 	_cooldown = maxf(0, _cooldown - delta)
-	if not stack:
-		return
-	if stack not in actor.inventory_data.inventory_slots:
-		_select(null)
-		players.inventory.flush_actor(actor)
-		return
 	var command := actor.current_command
 	var fresh := command.sequence > _sequence
+	if fresh:
+		_occurrence = 0
 	_sequence = maxi(_sequence, command.sequence)
+	if not stack or stack not in actor.inventory_data.inventory_slots:
+		if stack:
+			_select(null)
+			players.inventory.flush_actor(actor)
+		_actions(command, fresh, "No equipped item")
+		return
 	var blocked := _busy()
 	if reload_left > 0:
 		reload_left = maxf(0.0, reload_left - delta)
@@ -170,29 +169,67 @@ func tick(delta: float) -> void:
 		item.charge_current = maxf(0, item.charge_current - delta * profile.drain)
 		if item.charge_current == 0:
 			_visible_state(false, false)
+	var guard := ""
 	if blocked or not command.has_control:
 		_visible_state(light_on, false)
-		return
-	if generation != command.wield_generation:
-		return
-	var gun := profile.kind in [&"rifle", &"pistol"]
-	_visible_state(light_on, gun and command.is_held(ACTION.SECONDARY))
-	var automatic := profile.kind == &"rifle" and command.is_held(ACTION.PRIMARY)
+		guard = "Actor busy"
+	elif generation != command.wield_generation:
+		guard = "Equipment changed"
+	else:
+		var gun := profile.kind in [&"rifle", &"pistol"]
+		_visible_state(light_on, gun and command.is_held(ACTION.SECONDARY))
+	_actions(command, fresh, guard)
+
+
+static func action_key(action: int, sequence: int, ordinal := 0) -> String:
+	return "wield/%d/%d/%d" % [action, ordinal, sequence]
+
+
+func _actions(command: CogitoPlayerCommand, fresh: bool, guard: String) -> void:
+	var counts := {}
 	if fresh:
 		for edge in command.edges:
-			if edge == ACTION.CHANGE_AMMO:
-				_change_ammo()
-			elif edge == ACTION.RELOAD:
-				start_reload()
-			elif edge == ACTION.PRIMARY:
-				_primary()
-	if stack and (automatic or profile.kind == &"drink"):
-		_primary()
+			if edge not in [ACTION.CHANGE_AMMO, ACTION.RELOAD, ACTION.PRIMARY]:
+				continue
+			var ordinal: int = counts.get(edge, 0)
+			counts[edge] = ordinal + 1
+			var key := action_key(edge, command.sequence, ordinal)
+			if feedback.has_result(key):
+				continue
+			var reason := guard
+			if reason.is_empty():
+				match edge:
+					ACTION.RELOAD:
+						reason = start_reload(key)
+					ACTION.CHANGE_AMMO:
+						reason = _change_ammo()
+					ACTION.PRIMARY:
+						reason = _primary()
+			_publish(key, command.sequence, reason)
+	var automatic := stack and profile.kind == &"rifle" and command.is_held(ACTION.PRIMARY)
+	var preview := fresh and command.fire_preview and not counts.has(ACTION.PRIMARY)
+	if automatic or preview or (stack and profile.kind == &"drink"):
+		var reason := guard
+		if reason.is_empty():
+			reason = _primary() if automatic or profile.kind == &"drink" else "Trigger released"
+		if reason.is_empty() or preview:
+			_publish(
+				action_key(ACTION.PRIMARY, command.sequence, 32 + _occurrence),
+				command.sequence,
+				reason
+			)
+			_occurrence += 1
 
 
-func _primary() -> void:
+func _publish(key: String, sequence: int, reason: String) -> void:
+	players.actions.publish(
+		owner_peer, key, reason, sequence, players.avatar_for(player_id).revision
+	)
+
+
+func _primary() -> String:
 	if not stack or _cooldown > 0 or reload_left > 0:
-		return
+		return "Weapon unavailable"
 	var item := stack.inventory_item as WieldableItemPD
 	var aim := actor.get_aim_transform()
 	var dir := -aim.basis.z.normalized()
@@ -207,13 +244,12 @@ func _primary() -> void:
 			var stamina := actor.stamina_attribute
 			accepted = not profile.stamina or (stamina and stamina.value_current >= profile.stamina)
 	if not accepted:
-		return
+		return "Weapon unavailable"
 	if profile.kind in [&"pistol", &"throw"]:
 		if not players.projectiles.launch(player_id, life, stack, profile, aim):
-			return
+			return "Weapon unavailable"
 	_cooldown = profile.interval
 	var combat: COMBAT = players.combat
-	accepted_sequence = actor.current_command.sequence
 	var collision := {}
 	var end := Vector3.ZERO
 	if profile.kind in [&"rifle", &"melee"]:
@@ -246,6 +282,7 @@ func _primary() -> void:
 		if profile.kind == &"drink" or stack.quantity <= 0:
 			_select(null)
 	players.inventory.flush_actor(actor)
+	return ""
 
 
 ## Number of authored ammo units that can fit, respecting charge per unit.
@@ -259,16 +296,21 @@ func ammo_needed(ammo: AmmoItemPD) -> int:
 
 
 ## Start a server-timed reload. Debit reserve ammo only at completion.
-func start_reload() -> void:
+func start_reload(key := "") -> String:
 	if not stack:
-		return
+		return "Reload unavailable"
 	var item := stack.inventory_item as WieldableItemPD
 	var ammo := item.get_current_ammo()
 	if ammo_needed(ammo) <= 0 or actor.inventory_data.find_slots(ammo.name).is_empty():
-		return
+		return "Reload unavailable"
 	reload_left = profile.reload_seconds
-	players.combat.reload_started(player_id, life, public_item, actor.get_aim_transform().origin)
+	if key.is_empty():
+		key = "reload/%d" % players.travel.next_serial()
+	players.combat.reload_started(
+		player_id, life, public_item, actor.get_aim_transform().origin, key
+	)
 	players.inventory.flush_actor(actor)
+	return ""
 
 
 func _reload_ammo() -> void:
@@ -285,14 +327,15 @@ func _reload_ammo() -> void:
 			break
 
 
-func _change_ammo() -> void:
+func _change_ammo() -> String:
 	if not stack:
-		return
+		return "No equipped item"
 	var item := stack.inventory_item as WieldableItemPD
 	for step in range(1, item.ammo_types.size()):
 		var index := (item.current_ammo_type + step) % item.ammo_types.size()
 		if select_ammo(stack, index).is_empty():
-			return
+			return ""
+	return "No available ammo type"
 
 
 ## Select the exact server-authored ammo index from the item's quickslot submenu.
@@ -341,6 +384,9 @@ func predict(command: CogitoPlayerCommand, delta: float) -> void:
 	var fresh := command.sequence > _predicted_sequence
 	_predicted_sequence = maxi(command.sequence, _predicted_sequence)
 	var loading: bool = players.inventory.local.snapshot.get("reloading", false)
+	if fresh and ACTION.RELOAD in command.edges:
+		var key := action_key(ACTION.RELOAD, command.sequence)
+		feedback.start(key, Feedback.Policy.WAIT, _play_reload.bind(public_item))
 	if not can_use or _prediction_delay > 0 or loading:
 		return
 	var firing := profile.kind == &"rifle" and command.is_held(ACTION.PRIMARY)
@@ -349,19 +395,48 @@ func predict(command: CogitoPlayerCommand, delta: float) -> void:
 		firing = false
 	# Only authority can accept a reload: the reserve, cooldown or equip generation
 	# may already differ from the owner's snapshot.
-	if firing:
-		_pending_sequence = command.sequence
-		_prediction_delay = profile.interval
-		_view.play(profile.fire_clip)
-		var eye := actor.get_aim_transform().origin
-		_predicted_sound = players.combat.present(actor, profile, &"fire", eye, Vector3.ZERO)
-		_predicted_beam = _predict_beam(owner_item)
+	if firing and fresh:
+		var ordinal := 0 if ACTION.PRIMARY in command.edges else 32
+		var key := action_key(ACTION.PRIMARY, command.sequence, ordinal)
+		var resources := []
+		var play := _play_fire.bind(key, owner_item, resources)
+		var stop := _cancel_fire.bind(key, resources)
+		command.fire_preview = feedback.start(key, Feedback.Policy.TENTATIVE, play, stop)
+		if command.fire_preview:
+			_prediction_delay = profile.interval
 
 
-## A live accepted reload may originate from input, a pickup or the ammo wheel.
-func present_reload() -> void:
-	cancel_prediction()
-	_view.play(profile.reload_clip)
+func _play_fire(key: String, owner_item: WieldableItemPD, resources: Array) -> void:
+	_animation_key = key
+	_view.play(profile.fire_clip)
+	var eye := actor.get_aim_transform().origin
+	resources.append(players.combat.present(actor, profile, &"fire", eye, Vector3.ZERO))
+	resources.append(_predict_beam(owner_item))
+
+
+func _cancel_fire(_reason: String, key: String, resources: Array) -> void:
+	if _animation_key == key:
+		_animation_key = ""
+		_view.cancel()
+		_prediction_delay = 0
+	for node: Variant in resources:
+		if is_instance_valid(node):
+			node.queue_free()
+
+
+## A confirmed server-originated top-up and an input reload use the same presentation key.
+func present_reload(key: String) -> void:
+	feedback.start(key, Feedback.Policy.WAIT, _play_reload.bind(public_item))
+	feedback.confirm(key)
+
+
+func _play_reload(item: String) -> void:
+	if item == public_item and profile:
+		cancel_prediction()
+		_view.play(profile.reload_clip)
+		players.combat.present(
+			actor, profile, &"reload", actor.get_aim_transform().origin, Vector3.ZERO
+		)
 
 
 ## The owner's ray runs from the viewmodel muzzle to its own camera hit, like offline.
@@ -377,21 +452,9 @@ func _predict_beam(owner_item: WieldableItemPD) -> Node:
 	return players.combat.beam(actor, profile, start, end)
 
 
-## Stop a rejected prediction once an owner pose acknowledges its input.
-func reconcile(ack: int, accepted: int) -> void:
-	if _pending_sequence < 0 or ack < _pending_sequence:
-		return
-	if accepted < _pending_sequence:
-		_view.cancel()
-		_prediction_delay = 0
-		if is_instance_valid(_predicted_sound):
-			_predicted_sound.queue_free()
-		if is_instance_valid(_predicted_beam):
-			_predicted_beam.queue_free()
-	_pending_sequence = -1
-
-
 func cancel_prediction() -> void:
-	if _pending_sequence >= 0:
-		reconcile(_pending_sequence, -1)
+	if feedback:
+		for key: String in feedback.pending.keys():
+			if key.begins_with("wield/"):
+				feedback.cancel(key, "Equipment changed")
 	_prediction_delay = 0

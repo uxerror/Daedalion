@@ -222,7 +222,7 @@ func enter(zone: Area3D, actor: CogitoPlayerAdvanced) -> void:
 		member.network_input_blocked = true
 		pending[id] = req
 		var peer: int = endpoint.peer_for_actor(member)
-		if member.authority_movement and peer > 1:
+		if peer > 1:
 			_preparing.rpc_id(peer, req.source, endpoint.avatar_for(id).lifetime)
 		_reuse(key)
 
@@ -397,8 +397,10 @@ func _preparing(key: String, life: int) -> void:
 	var source: Node = levels.get(key)
 	if source:
 		var avatar: Variant = source.avatar_for(_session().local_id)
-		if avatar and avatar.lifetime == life and avatar.prediction:
-			avatar.prediction.transfer(true)
+		if avatar and avatar.lifetime == life:
+			avatar.feedback.cancel_all("Travel")
+			if avatar.prediction:
+				avatar.prediction.transfer(true)
 
 
 @rpc("authority", "call_remote", "reliable", 0)
@@ -517,6 +519,8 @@ func _present(key: String) -> void:
 
 func _show_loading() -> void:
 	var actor := local_actor()
+	if actor:
+		actor.get_meta(&"net_wield").feedback.cancel_all("Travel")
 	if actor and actor.owner_prediction:
 		actor.owner_prediction.transfer(true)
 	if _overlay or _facade().menu.pending:

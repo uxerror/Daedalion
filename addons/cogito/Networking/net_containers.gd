@@ -158,6 +158,8 @@ func _content(epoch: int, id: String, grant: int, rev: int, fields: Dictionary, 
 ## Apply a transfer against both inventory revisions and the currently granted container.
 func transaction(peer: int, player: STOCK, op: String, args: Array) -> String:
 	var view: Dictionary = _views.get(peer, {})
+	if view.is_empty() and op == "close":
+		return ""
 	if view.is_empty() or args[-2] != view.token:
 		return "Container closed"
 	if op == "close":

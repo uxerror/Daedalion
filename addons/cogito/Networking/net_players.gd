@@ -38,6 +38,7 @@ var world := WORLD.new()
 ## World and personal quest progression for this session.
 var quests := preload("net_quests.gd").new()
 ## Reliable gameplay requests and private results for this session.
+var actions := preload("net_action_stream.gd").new()
 var interactions := INTERACTIONS.new()
 ## Private player inventories, viewer grants and level-local runtime objects.
 var inventory := INVENTORY.new()
@@ -83,6 +84,8 @@ var _fallback := NetOwnerState.new()
 
 func _ready() -> void:
 	set_process(false)
+	actions.name = "Actions"
+	add_child(actions)
 	if not _secondary:
 		travel = preload("net_travel.gd").new()
 		travel.name = "Travel"
@@ -305,6 +308,7 @@ func _release_subscription(peer: int) -> void:
 	var avatar := avatar_for(_session.for_peer(peer).get("player_id", ""))
 	if avatar:
 		seats.release(avatar.actor)
+	actions.forget(peer)
 	interactions.forget(peer)
 	containers.forget(peer)
 	world.forget(peer)
@@ -332,6 +336,8 @@ func accept_ready(peer: int, key: String, nonce: int) -> void:
 		return
 	_peer_by_id[owner_id] = peer
 	if _bindings.has(peer):
+		actions.forget(peer)
+		_avatars[owner_id].feedback.clear("Binding replaced")
 		_release_subscription(peer)
 	_bindings[peer] = nonce
 	_avatars[owner_id].mode_generation = travel.next_serial()
@@ -444,6 +450,7 @@ func _create(
 	)
 	elements.track("avatar:" + id, avatar.actor)
 	avatar.actor.player_interaction_component.network_interactions = interactions
+	avatar.wield.feedback = avatar.feedback
 	avatar.wield.actor = avatar.actor
 	avatar.wield.players = self
 	avatar.wield.player_id = id
@@ -483,13 +490,23 @@ func _observe_mode(avatar: AVATAR, tick: int) -> void:
 	if eligible != avatar.checkpoint_eligible:
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = eligible
+		avatar.set_generation += 1
 
 
 func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dictionary:
 	var frame := public_frame.duplicate()
 	var block := _eligible if avatar.checkpoint_eligible else _fallback
 	block.dynamic_support = false
+	block.epoch = world.entities.epoch
+	block.set_generation = avatar.set_generation
+	block.records.clear()
+	for key in avatar.checkpoint_members:
+		var member := avatar.checkpoint_members[key]
+		block.records[key] = {"life": member.life, "payload": member.capture.call(frame.tick)}
 	block.binding = _bindings[peer]
+	block.watermark = avatar.feedback.issued
+	if not avatar.feedback.journal.is_empty():
+		frame.action_results = avatar.feedback.journal.duplicate()
 	block.life = avatar.lifetime
 	block.revision = avatar.revision
 	block.tick = frame.tick
@@ -514,6 +531,8 @@ func _owner_checkpoint(frame: Dictionary, life: int) -> NetOwnerState:
 	if not wire is PackedByteArray:
 		return null
 	var block := _reader.read(wire)
+	if block and world.entities.epoch and block.epoch != world.entities.epoch:
+		return null
 	if block and block.binding == world.binding() and block.life == life:
 		if block.revision == frame.revision and block.tick == frame.tick and block.ack == frame.ack:
 			return block
@@ -577,6 +596,7 @@ func _remove(id: String) -> void:
 	bodies.forget(peer)
 	elements.forget(peer)
 	world.forget(peer)
+	actions.forget(peer)
 	interactions.forget(peer)
 	_bindings.erase(peer)
 	_ready_levels.erase(peer)
@@ -592,6 +612,7 @@ func _remove(id: String) -> void:
 		if avatar.actor.player_hud.is_inventory_visible():
 			avatar.actor.player_hud.set_inventory_visibility(false)
 	containers.forget(peer)
+	avatar.feedback.clear("Despawn")
 	avatar.wield.clear()
 	inventory.detach(peer, avatar.actor)
 	if persistence:
@@ -630,9 +651,11 @@ func mark_teleport(id: String) -> void:
 			avatar.actor.authority_movement.invalidate()
 		if avatar.movement_audio:
 			avatar.movement_audio.reset()
+		avatar.feedback.clear("Pose replaced")
 		avatar.revision += 1
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = false
+		avatar.set_generation += 1
 		if avatar.source:
 			avatar.source.clear()
 
@@ -696,6 +719,7 @@ func _physics_process(delta: float) -> void:
 		return
 	carry.flush_rotation()
 	if local_actor:
+		_avatars[_session.local_id].feedback.expire(Time.get_ticks_msec())
 		carry.filter_trigger(local_actor.current_command)
 	if local_actor and inventory.local:
 		local_actor.current_command.wield_generation = inventory.local.snapshot.get("generation", 0)
@@ -712,9 +736,10 @@ func _physics_process(delta: float) -> void:
 		own.predict(local_actor.current_command, delta)
 	if not multiplayer.is_server():
 		if local_actor and not local_actor.is_dead and local_actor.last_consumed_sequence >= 0:
+			var avatar := _avatars[_session.local_id]
+			actions.claim_command(avatar, local_actor.current_command)
 			var packet := command_channel.packet(local_actor.current_command)
 			if not packet.is_empty():
-				var avatar := _avatars[_session.local_id]
 				_commands.rpc_id(1, avatar.lifetime, avatar.revision, packet)
 		return
 	_tick += 1
@@ -725,15 +750,14 @@ func _physics_process(delta: float) -> void:
 			avatar.source.finish_tick(_tick)
 		flush_attributes(id)
 		if avatar.actor.is_dead:
+			actions.drain(_peer_by_id[id], avatar)
 			death.check_automatic(id, avatar.lifetime)
 			continue
 		if local_actor:
 			avatar.present_mode(avatar.actor.is_sitting, SNAPSHOT.roll_phase(avatar.actor))
 		avatar.wield.tick(delta)
-		if local_actor and avatar.actor == local_actor:
-			avatar.wield.reconcile(
-				local_actor.last_consumed_sequence, avatar.wield.accepted_sequence
-			)
+		actions.drain(_peer_by_id[id], avatar)
+
 	var positions := {}
 	for id in _avatars:
 		var avatar := _avatars[id]
@@ -766,12 +790,7 @@ func _physics_process(delta: float) -> void:
 				var pose: Array = poses[id]
 				if _peer_by_id[id] == peer:
 					var avatar := _avatars[id]
-					pose = [
-						id,
-						avatar.lifetime,
-						_private_frame(avatar, pose[2], peer),
-						avatar.wield.accepted_sequence
-					]
+					pose = [id, avatar.lifetime, _private_frame(avatar, pose[2], peer)]
 				batch.append(pose)
 		if not batch.is_empty():
 			_poses.rpc_id(peer, batch)
@@ -794,10 +813,10 @@ func _commands(life: int, revision: int, data: PackedByteArray) -> void:
 @rpc("authority", "call_remote", "unreliable", 1)
 func _poses(batch: Array) -> void:
 	for pose: Array in batch:
-		_receive_pose(pose[0], pose[1], pose[2], pose[3] if pose.size() > 3 else -1)
+		_receive_pose(pose[0], pose[1], pose[2])
 
 
-func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> void:
+func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) -> void:
 	var avatar := avatar_for(id)
 	if avatar and avatar.timeline and avatar.lifetime == life:
 		var checkpoint: NetOwnerState
@@ -812,7 +831,7 @@ func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> 
 			return
 		world.observe_tick(frame.tick)
 		if avatar.actor == local_actor:
-			avatar.wield.reconcile(frame.ack, accepted)
+			actions.receive(avatar, frame.get("action_results", []))
 		if avatar.actor == local_actor and avatar.revision != previous_revision:
 			command_channel.clear()
 		if measure:
@@ -830,6 +849,10 @@ func _process(delta: float) -> void:
 
 func _install_life(avatar: AVATAR, life: int) -> void:
 	avatar.clear_baseline()
+	avatar.feedback.clear("Life replaced")
+	avatar.checkpoint_members.clear()
+	if avatar == actions.local_avatar():
+		actions.forget(0)
 	if avatar.source:
 		avatar.source.renew_life()
 	avatar.lifetime = life
@@ -905,6 +928,7 @@ func _apply_vitals(id: String, life: int, fields: Dictionary) -> void:
 		Attributes.apply(avatar.actor, fields.get("attributes", {}))
 		if fields.dead and fields.get("revision", 0) > avatar.revision:
 			avatar.clear_baseline()
+			avatar.feedback.clear("Pose replaced")
 			avatar.revision = fields.revision
 			command_channel.clear()
 	if fields.dead and avatar.prediction:

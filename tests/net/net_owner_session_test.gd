@@ -10,14 +10,6 @@ var _owner: Facade
 var _id: String
 
 
-class WieldProbe:
-	extends "res://addons/cogito/Networking/net_wield.gd"
-	var acknowledgements: Array[int] = []
-
-	func reconcile(ack: int, _accepted: int) -> void:
-		acknowledgements.append(ack)
-
-
 func before_test() -> void:
 	_previous = get_tree().current_scene
 	_root = Node3D.new()
@@ -214,13 +206,11 @@ func _send(block: NetOwnerState, frame: Dictionary, life: int) -> void:
 	_owner.player_world._receive_pose(_id, life, frame, block.ack)
 
 
-func test_newer_held_state_and_rejected_wield_ack() -> void:
+func test_newer_held_state_and_movement_ack_preserve_pending_action() -> void:
 	_start(false)
 	await _ticks(16)
 	var view := _owner.player_world.avatar_for(_id)
-	var original := view.wield
-	var recorder := WieldProbe.new()
-	view.wield = recorder
+	view.feedback.start("interact/77", view.feedback.Policy.WAIT)
 	var block := NetOwnerState.decode(NetOwnerState.encode(view.latest_owner_baseline()))
 	var frame := view.timeline.latest().duplicate()
 	block.tick += 10
@@ -245,22 +235,26 @@ func test_newer_held_state_and_rejected_wield_ack() -> void:
 	block.binding += 9
 	_send(block, frame, view.lifetime)
 	assert_object(view.latest_owner_baseline()).is_same(held)
-	assert_array(recorder.acknowledgements).contains_exactly([40, 40])
-	view.wield = original
+	assert_bool(view.feedback.pending.has("interact/77")).is_true()
 
 
-func test_previous_protocol_is_rejected_at_admission() -> void:
+func test_incompatible_hello_is_rejected_at_admission(
+	protocol: int,
+	expected: String,
+	_test_parameters := [[21, "Protocol version mismatch"], [22, "Simulation schema mismatch"]]
+) -> void:
 	_start(false)
 	var old := _branch(3)
 	var failures: Array[String] = []
 	old.session_failed.connect(func(reason: String): failures.append(reason))
 	assert_int(old.join("memory", 1863)).is_equal(OK)
 	var session := old._session
-	old.multiplayer.connected_to_server.disconnect(session._connected)
-	var hello := func(): session._hello.rpc_id(1, 20, session.config.content_version, "")
+	if old.multiplayer.connected_to_server.is_connected(session._connected):
+		old.multiplayer.connected_to_server.disconnect(session._connected)
+	var hello := func(): session._hello.rpc_id(1, protocol, session.config.content_version, "")
 	old.multiplayer.connected_to_server.connect(hello, CONNECT_ONE_SHOT)
 	_pump()
-	assert_array(failures).contains_exactly(["Protocol version mismatch"])
+	assert_array(failures).contains_exactly([expected])
 	assert_int(_server.players().size()).is_equal(1)
 	assert_object(_owner.local_player()).is_not_null()
 
@@ -309,3 +303,118 @@ func test_remote_holder_body_and_marker_share_render_time_after_reorder() -> voi
 	var stale := ["crate", Transform3D.IDENTITY, Vector3.ZERO, Vector3.ZERO, true, stamp, true]
 	endpoint.bodies._receive(entities.level_key, endpoint.world.binding() - 1, stamp + 99, [stale])
 	assert_int(endpoint.bodies._timelines["crate"].tick).is_equal(stamp + 9)
+
+
+func test_action_waits_for_input_across_ui_and_result_repairs_dropped_poses() -> void:
+	_start(false)
+	var observer := _join(3, 1865)
+	await _ticks(12)
+	var view := _owner.player_world.avatar_for(_id)
+	var stock := _owner.player_world.inventory
+	var results := []
+	view.feedback.resolved.connect(results.append)
+	_network[2].configure(1, 1, {"loss": 1.0})
+	_network[2].configure(1, 2, {"delay_ms": 75, "jitter_ms": 10})
+	var req := stock.make_request("unbind", [999])
+	var target := view.actor.last_consumed_sequence + 3
+	req.sequence = target & 0xffffffff
+	stock.dispatch(req)
+	stock.dispatch(req)
+	view.actor.player_hud.set_inventory_visibility(true)
+	_pump()
+	assert_int(view.feedback.pending.size()).is_equal(1)
+	await _ticks(24)
+	assert_int(results.size()).is_equal(1)
+	assert_str(results[0].status).is_equal("rejected")
+	assert_int(results[0].sequence).is_equal(target)
+	assert_dict(view.feedback.pending).is_empty()
+	assert_int(observer.player_world.avatar_for(_id).feedback.delivered).is_zero()
+	var earlier := stock.make_request("unbind", [999])
+	var later := stock.make_request("unbind", [999])
+	stock.dispatch(later)
+	stock.dispatch(earlier)
+	stock.dispatch(earlier)
+	await _ticks(18)
+	assert_int(results.size()).is_equal(3)
+	assert_str(results[2].id).is_equal("inventory/%d" % earlier.request_id)
+	assert_str(results[2].status).is_equal("superseded")
+	assert_dict(view.feedback.pending).is_empty()
+
+
+func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
+	_start(false)
+	var authority := _server.player_world.avatar_for(_id)
+	var client := _owner.player_world.actions.local_avatar()
+	client.actor.set_physics_process(false)
+	authority.actor.last_consumed_sequence = 0xfffffffe
+	authority.source._ack = 0xfffffffe
+	authority.source._latest_received = 0xfffffffe
+	var req := _owner.player_world.inventory.make_request("unbind", [999])
+	req.sequence = 0
+	var outcomes := []
+	client.feedback.resolved.connect(outcomes.append)
+	_owner.player_world.inventory.dispatch(req)
+	_pump()
+	assert_array(outcomes).is_empty()
+	var command := CogitoPlayerCommand.new()
+	command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+	var channel := _owner.player_world.command_channel
+	var packet := PackedByteArray()
+	for seq in [0xffffffff, 0x100000000]:
+		command.sequence = seq
+		packet = channel.packet(command)
+	_owner.player_world._commands.rpc_id(1, authority.lifetime, authority.revision, packet)
+	await _ticks(6)
+	assert_int(outcomes.size()).is_equal(1)
+	assert_int(outcomes[0].sequence).is_equal(0x100000000)
+	(
+		assert_bool(authority.actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY))
+		. is_true()
+	)
+	var old_life := client.lifetime
+	_owner.disconnect_session()
+	_pump()
+	var returning := _join(4, 1861)
+	var next := returning.player_world.actions.local_avatar()
+	assert_int(next.lifetime).is_greater(old_life)
+	returning.player_world._commands.rpc_id(1, old_life, 0, packet)
+	_pump()
+	var fresh := _server.player_world.avatar_for(_id)
+	assert_int(fresh.source.last_fresh_sequence).is_equal(-1)
+	assert_bool(fresh.actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	assert_dict(next.feedback.pending).is_empty()
+
+
+func test_first_weapon_claim_after_idle_and_loss_of_all_redundant_copies() -> void:
+	_start(false)
+	var endpoint := _owner.player_world
+	var replica := endpoint.actions.local_avatar()
+	replica.actor.set_physics_process(false)
+	var outcomes := []
+	replica.feedback.resolved.connect(outcomes.append)
+	var cmd := CogitoPlayerCommand.new()
+	cmd.sequence = 64
+	cmd.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+	endpoint.actions.claim_command(replica, cmd)
+	_pump()
+	assert_array(outcomes).is_empty()
+	var packet := endpoint.command_channel.packet(cmd)
+	endpoint._commands.rpc_id(1, replica.lifetime, replica.revision, packet)
+	await _ticks(8)
+	assert_int(outcomes.size()).is_equal(1)
+	assert_int(outcomes[0].sequence).is_equal(64)
+	assert_str(outcomes[0].reason).is_equal("No equipped item")
+	_network[1].configure(2, 1, {"loss": 1.0})
+	cmd.sequence = 65
+	endpoint.actions.claim_command(replica, cmd)
+	for sequence in range(65, 69):
+		cmd.sequence = sequence
+		packet = endpoint.command_channel.packet(cmd)
+		endpoint._commands.rpc_id(1, replica.lifetime, replica.revision, packet)
+		cmd.edges.clear()
+		await _ticks(1)
+	await _ticks(26)
+	assert_int(outcomes.size()).is_equal(2)
+	assert_int(outcomes[1].sequence).is_equal(65)
+	assert_str(outcomes[1].status).is_equal("superseded")
+	assert_str(outcomes[1].reason).is_equal("Command expired")

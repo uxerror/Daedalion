@@ -89,6 +89,17 @@ func _ticks(count: int) -> void:
 		_pump()
 
 
+## A forced pose change starts a new action scope. Wait until the requester has installed it.
+func _owner_revision(server: Facade, client: Facade) -> void:
+	var revision := server.player_world.avatar_for(client.local_player_id()).revision
+	var replica := client.player_world.actions.local_avatar()
+	for tick in 10:
+		if replica.revision == revision:
+			break
+		await _ticks(1)
+	assert_int(replica.revision).is_equal(revision)
+
+
 func _arena(branch: Facade) -> Node3D:
 	var host := CogitoLevelHost.new()
 	branch.add_child(host)

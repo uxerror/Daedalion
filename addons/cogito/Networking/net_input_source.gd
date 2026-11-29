@@ -16,6 +16,7 @@ var next_server_tick := 1
 var sample_tick := -1
 var discontinuities := 0
 
+var _consumed := {}
 var _pending: Dictionary[int, CogitoPlayerCommand] = {}
 var _tick := 0
 var _packets := 0
@@ -67,6 +68,7 @@ func receive(data: PackedByteArray, driving := false) -> void:
 ## Drop queued movement after an authority-forced change of pose.
 func clear() -> void:
 	_pending.clear()
+	_consumed.clear()
 	_last = null
 	_last_arrival = _tick - STALE_TICKS
 	# A revision between samples does not rewrite the disposition of the completed tick.
@@ -79,6 +81,10 @@ func renew_life() -> void:
 	last_fresh_sequence = -1
 	last_fresh_tick = -1
 	discontinuities = 0
+
+
+func consumed(sequence: int) -> bool:
+	return _consumed.has(sequence)
 
 
 func _observe(next: NetOwnerState.Disposition) -> void:
@@ -124,5 +130,8 @@ func sample(_actor: CogitoPlayer, _sequence: int) -> CogitoPlayerCommand:
 	_observe(DISPOSITION.GAP if last_fresh_sequence >= 0 and seq != _ack + 1 else DISPOSITION.FRESH)
 	last_fresh_sequence = seq
 	last_fresh_tick = sample_tick
+	_consumed[seq] = true
+	if _consumed.size() > WINDOW:
+		_consumed.erase(_consumed.keys()[0])
 	_ack = seq
 	return _last

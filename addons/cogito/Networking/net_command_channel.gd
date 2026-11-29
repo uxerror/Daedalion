@@ -6,6 +6,7 @@ const MAX_EDGES := 32
 const GENERATION_BYTES := 4
 const MAX_FRAME := CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES
 const ACTION := CogitoPlayerCommand.Action
+const FIRE_PREVIEW := 1 << 29
 const MOVEMENT_MASK := (1 << (ACTION.FREE_LOOK + 1)) - 1
 const TRIGGER_MASK := (1 << ACTION.PRIMARY) | (1 << ACTION.SECONDARY)
 const WIELD_MASK := TRIGGER_MASK | (1 << ACTION.RELOAD) | (1 << ACTION.CHANGE_AMMO)
@@ -62,6 +63,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	frame.encode_float(20, command.neck_yaw)
 	var flags := CogitoPlayerCommand.TOGGLE_CROUCH | CogitoPlayerCommand.SUPPRESSED
 	var buttons := command.held & (WIRE_MASK | flags)
+	if command.fire_preview:
+		buttons |= FIRE_PREVIEW
 	if command.toggle_crouch:
 		buttons |= CogitoPlayerCommand.TOGGLE_CROUCH
 	if not command.has_control:
@@ -135,7 +138,11 @@ static func _read_frame(
 	var buttons := data.decode_u32(pos + 24)
 	command.has_control = (buttons & CogitoPlayerCommand.SUPPRESSED) == 0
 	command.toggle_crouch = (buttons & CogitoPlayerCommand.TOGGLE_CROUCH) != 0
-	command.held = buttons & ~(CogitoPlayerCommand.SUPPRESSED | CogitoPlayerCommand.TOGGLE_CROUCH)
+	command.fire_preview = (buttons & FIRE_PREVIEW) != 0
+	command.held = (
+		buttons
+		& ~(FIRE_PREVIEW | CogitoPlayerCommand.SUPPRESSED | CogitoPlayerCommand.TOGGLE_CROUCH)
+	)
 	var end := pos + size - GENERATION_BYTES
 	if (
 		not command.has_control

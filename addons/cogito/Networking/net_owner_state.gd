@@ -4,9 +4,15 @@ extends RefCounted
 
 enum Disposition { FRESH, HELD, NEUTRAL, GAP }
 
-const VERSION := 5
-const HEADER_BYTES := 68
-const ELIGIBLE_BYTES := 568
+const Profile := preload("net_sim_profile.gd")
+const VERSION := 6
+const HEADER_BYTES := 96
+const RECORD_BYTES := 16
+const MOVEMENT_BYTES := 500
+const ELIGIBLE_BYTES := HEADER_BYTES + RECORD_BYTES + MOVEMENT_BYTES
+const AVATAR := Vector2i(1, 1)
+const MAX_RECORDS := 16
+const MAX_PAYLOAD := 4096
 const ALIGNMENT := [
 	"binding", "life", "revision", "generation", "tick", "ack", "last_fresh_tick", "discontinuities"
 ]
@@ -85,6 +91,12 @@ const FLAGS := [
 	"crouched_before_swim"
 ]
 
+## Extra records use (room entity handle, declaration ID) and immutable payload bytes.
+var records: Dictionary[Vector2i, Dictionary] = {}
+var epoch := 1
+var set_generation := 1
+var watermark := 0
+var wire_size := 0
 var binding: int
 var life: int
 var revision: int
@@ -122,7 +134,7 @@ class Reader:
 	var _fallback: Array[NetOwnerState] = []
 
 	func read(data: PackedByteArray) -> NetOwnerState:
-		var pool := _eligible if data.size() == ELIGIBLE_BYTES else _fallback
+		var pool := _eligible if data.size() > 1 and (data[1] & 128) else _fallback
 		for block in pool:
 			if block.get_reference_count() == 2:
 				if not block.state or block.state.get_reference_count() <= 2:
@@ -136,7 +148,18 @@ class Reader:
 static func encode(checkpoint: NetOwnerState, stream: StreamPeerBuffer = null) -> PackedByteArray:
 	if not stream:
 		stream = StreamPeerBuffer.new()
-	stream.resize(ELIGIBLE_BYTES if checkpoint.state else HEADER_BYTES)
+	var keys := checkpoint.records.keys()
+	keys.sort()
+	var count := keys.size() + int(checkpoint.state != null)
+	if count > MAX_RECORDS:
+		return PackedByteArray()
+	var size := ELIGIBLE_BYTES if checkpoint.state else HEADER_BYTES
+	for key: Vector2i in keys:
+		var row := checkpoint.records[key]
+		if key <= AVATAR or not _valid_record(key, row.life, row.payload.size()):
+			return PackedByteArray()
+		size += RECORD_BYTES + row.payload.size()
+	stream.resize(size)
 	stream.seek(0)
 	stream.put_u8(VERSION)
 	var flags := 128 if checkpoint.state else (4 if checkpoint.dynamic_support else 0)
@@ -144,9 +167,40 @@ static func encode(checkpoint: NetOwnerState, stream: StreamPeerBuffer = null) -
 	stream.put_u16(checkpoint.rate)
 	for field: String in ALIGNMENT:
 		stream.put_64(checkpoint.get(field))
+	stream.put_64(checkpoint.epoch)
+	stream.put_64(checkpoint.set_generation)
+	stream.put_64(checkpoint.watermark)
+	stream.put_u16(Profile.SCHEMA)
+	stream.put_u16(count)
 	if checkpoint.state:
+		_record_header(stream, AVATAR, checkpoint.life, MOVEMENT_BYTES)
 		_write_state(stream, checkpoint)
+	for key: Vector2i in keys:
+		var row := checkpoint.records[key]
+		_record_header(stream, key, row.life, row.payload.size())
+		stream.put_data(row.payload)
 	return stream.data_array
+
+
+static func _record_header(
+	stream: StreamPeerBuffer, key: Vector2i, life_id: int, size: int
+) -> void:
+	stream.put_u32(key.x)
+	stream.put_64(life_id)
+	stream.put_u8(key.y)
+	stream.put_u8(Profile.SCHEMA)
+	stream.put_u16(size)
+
+
+static func _valid_record(key: Vector2i, life_id: int, size: int) -> bool:
+	return (
+		key.x > 0
+		and key.y > 0
+		and key.y < Profile.WIRE_IDS.size()
+		and life_id > 0
+		and size > 0
+		and size <= MAX_PAYLOAD
+	)
 
 
 static func _write_state(stream: StreamPeerBuffer, checkpoint: NetOwnerState) -> void:
@@ -200,32 +254,70 @@ static func decode(
 	if data.size() < HEADER_BYTES or data[0] != VERSION or (data[1] & 0x78) != 0:
 		return null
 	var eligible := (data[1] & 128) != 0
-	if data.size() != (ELIGIBLE_BYTES if eligible else HEADER_BYTES):
+	if data.decode_u16(92) != Profile.SCHEMA or data.decode_u16(94) > MAX_RECORDS:
 		return null
 	if not value:
 		value = NetOwnerState.new()
 	value.dynamic_support = (data[1] & 4) != 0
 	if eligible and value.dynamic_support:
 		return null
+	value.epoch = data.decode_s64(68)
+	value.set_generation = data.decode_s64(76)
+	value.watermark = data.decode_s64(84)
 	value.rate = data.decode_u16(2)
 	value.disposition = (data[1] & 3) as Disposition
 	for i in ALIGNMENT.size():
 		value.set(ALIGNMENT[i], data.decode_s64(4 + 8 * i))
 	if not value._valid_alignment():
 		return null
-	if eligible:
-		if not stream:
-			stream = StreamPeerBuffer.new()
-		stream.data_array = data
-		stream.seek(HEADER_BYTES)
-		if not _read_state(stream, value):
-			return null
+	if not stream:
+		stream = StreamPeerBuffer.new()
+	stream.data_array = data
+	if not _read_records(data, stream, value, eligible):
+		return null
+	value.wire_size = data.size()
 	return value
+
+
+static func _read_records(
+	data: PackedByteArray, stream: StreamPeerBuffer, value: NetOwnerState, eligible: bool
+) -> bool:
+	var offset := HEADER_BYTES
+	var previous := Vector2i.ZERO
+	var found_avatar := false
+	value.records = {}
+	for index in data.decode_u16(94):
+		if offset + RECORD_BYTES > data.size():
+			return false
+		var key := Vector2i(data.decode_u32(offset), data[offset + 12])
+		var lifetime := data.decode_s64(offset + 4)
+		var length := data.decode_u16(offset + 14)
+		var version := data[offset + 13]
+		offset += RECORD_BYTES
+		if version != Profile.SCHEMA or key <= previous or offset + length > data.size():
+			return false
+		if not _valid_record(key, lifetime, length):
+			return false
+		if key == AVATAR:
+			stream.seek(offset)
+			if lifetime != value.life or length != MOVEMENT_BYTES or not _read_state(stream, value):
+				return false
+			found_avatar = true
+		else:
+			value.records[key] = {"life": lifetime, "payload": data.slice(offset, offset + length)}
+		previous = key
+		offset += length
+	if not found_avatar:
+		value.state = null
+	return found_avatar == eligible and offset == data.size()
 
 
 func _valid_alignment() -> bool:
 	return (
 		rate > 0
+		and epoch > 0
+		and set_generation > 0
+		and watermark >= 0
 		and binding > 0
 		and life > 0
 		and revision >= 0

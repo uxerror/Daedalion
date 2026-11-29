@@ -1,5 +1,23 @@
 extends "memory_session_suite.gd"
 
+var _previous: Node
+var _root: Node3D
+var _save_dir: String
+
+
+func before_test() -> void:
+	_previous = get_tree().current_scene
+	_root = Node3D.new()
+	get_tree().root.add_child(_root)
+	get_tree().current_scene = _root
+	_save_dir = create_temp_dir("stock-%d" % Time.get_ticks_usec())
+
+
+func after_test() -> void:
+	super.after_test()
+	get_tree().current_scene = _previous
+	_root.free()
+
 
 func _stack(asset: String, quantity: int) -> InventorySlotPD:
 	var stack := InventorySlotPD.new()
@@ -17,8 +35,8 @@ func _retry(client: Facade, op: String, args: Array) -> void:
 
 
 func test_private_inventory_transactions_and_reconnect(_timeout := 15000) -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/private-inventory"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	_arena(server)
 	var observer := _observer(3)
 	var transport: MemoryPeer = _network[1]
@@ -87,8 +105,8 @@ func test_private_inventory_transactions_and_reconnect(_timeout := 15000) -> voi
 
 
 func test_combine_swap_and_wieldable_use(_timeout := 15000) -> void:
-	var host := _branch(1)
-	host.host({"save_dir": "user://net/inventory-host"})
+	var host := _branch(1, _root)
+	host.host({"save_dir": _save_dir})
 	_arena(host)
 	var api := host.player_world.inventory
 	var inv := host.local_player().inventory_data
@@ -121,16 +139,17 @@ func _near(server: Facade, who: Facade, pos: Vector3) -> void:
 	avatar.actor.position = pos
 	avatar.actor.velocity = Vector3.ZERO
 	server.player_world.mark_teleport(who.local_player_id())
+	await _owner_revision(server, who)
 
 
 func test_pickup_race_partial_drop_and_container_conflict(_timeout := 15000) -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/shared-stock"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	var level := _arena(server)
 	var a := _observer(2)
 	var b := _observer(3)
-	_near(server, a, Vector3(30.3, 0.1, 0.6))
-	_near(server, b, Vector3(31.7, 0.1, 0.6))
+	await _near(server, a, Vector3(30.3, 0.1, 0.6))
+	await _near(server, b, Vector3(31.7, 0.1, 0.6))
 	var actor := server.player_world.avatar_for(a.local_player_id()).actor
 	var slot := _stack("LockpickItem", 9)
 	slot.origin_index = 0
@@ -181,8 +200,8 @@ func test_pickup_race_partial_drop_and_container_conflict(_timeout := 15000) -> 
 	assert_int(world.revisions["runtime:1"]).is_equal(version)
 	var replica := a.player_world.world.entities.live_object("runtime:1") as Node3D
 	assert_bool(replica.global_transform.is_equal_approx(pose)).is_true()
-	_near(server, a, Vector3(30.3, 0.1, -0.5))
-	_near(server, b, Vector3(31.7, 0.1, -0.5))
+	await _near(server, a, Vector3(30.3, 0.1, -0.5))
+	await _near(server, b, Vector3(31.7, 0.1, -0.5))
 	await _ticks(2)
 	_use(a, "SharedBox/BasicInteraction")
 	_use(b, "SharedBox/BasicInteraction")
@@ -211,19 +230,24 @@ func test_pickup_race_partial_drop_and_container_conflict(_timeout := 15000) -> 
 	assert_int(b.local_player().inventory_data.inventory_slots[0].quantity).is_equal(4)
 	a.local_player().player_hud.set_inventory_visibility(false)
 	b.local_player().player_hud.set_inventory_visibility(false)
+	# A forced pose overtakes an already dispatched close on the reliable channel.
+	server.player_world.mark_teleport(a.local_player_id())
+	await _ticks(12)
+	assert_bool(server.player_world.containers.has_view(2)).is_false()
+	assert_bool(server.player_world.containers.has_view(3)).is_false()
 
 
 func test_container_grid_take_all_and_owner_quickslot_ui(_timeout := 15000) -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/container-ui"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	var level := _arena(server)
 	var a := _observer(2)
 	var b := _observer(3)
 	var actor := server.player_world.avatar_for(a.local_player_id()).actor
 	var box: CogitoContainer = level.get_node("SharedBox")
 	box.inventory_data.inventory_slots[0] = _stack("HealthPotion", 2)
-	_near(server, a, Vector3(30.3, 0.1, -0.5))
-	_near(server, b, Vector3(31.7, 0.1, -0.5))
+	await _near(server, a, Vector3(30.3, 0.1, -0.5))
+	await _near(server, b, Vector3(31.7, 0.1, -0.5))
 	await _ticks(2)
 	_use(a, "SharedBox/BasicInteraction")
 	_use(b, "SharedBox/BasicInteraction")
@@ -272,8 +296,8 @@ func test_container_grid_take_all_and_owner_quickslot_ui(_timeout := 15000) -> v
 
 
 func test_loot_bag_generated_without_players_and_late_join() -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/zero-loot"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	var level := _arena(server)
 	assert_array(server.players()).is_empty()
 	var table := LootTable.new()
@@ -297,8 +321,8 @@ func test_loot_bag_generated_without_players_and_late_join() -> void:
 
 
 func test_paid_button_charges_only_actor_and_rejects_insufficient_funds() -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/button-wallet"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	var level := _arena(server)
 	var a := _observer(2)
 	var b := _observer(3)
@@ -311,7 +335,7 @@ func test_paid_button_charges_only_actor_and_rejects_insufficient_funds() -> voi
 	var actor := server.player_world.avatar_for(a.local_player_id()).actor
 	var wallet: CogitoCurrency = actor.player_currencies.credits
 	wallet.value_current = 6
-	_near(server, a, Vector3(7.3, 0.1, -12.1))
+	await _near(server, a, Vector3(7.3, 0.1, -12.1))
 	await _ticks(2)
 	_use(a, "Button/Use")
 	assert_float(wallet.value_current).is_equal(1.0)
@@ -351,8 +375,8 @@ func test_offline_inventory_uses_original_resource_and_owner_synchronously() -> 
 # A crashed client still holds its session. The same key logging in again takes over:
 # the server keeps one avatar, the old peer is dropped and the inventory survives.
 func test_takeover_of_a_stale_session_keeps_inventory(_timeout := 15000) -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/takeover"})
+	var server := _branch(1, _root)
+	server.start_server({"save_dir": _save_dir})
 	_arena(server)
 	var observer := _observer(3)
 	var starters := CogitoGlobals.cogito_settings.new_game_starter_items.duplicate()

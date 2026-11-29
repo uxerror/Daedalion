@@ -22,7 +22,7 @@ func test_legacy_alignment_and_framing() -> void:
 	var block := _block()
 	block.dynamic_support = true
 	var wire := Codec.encode(block)
-	assert_int(wire.size()).is_equal(68)
+	assert_int(wire.size()).is_equal(96)
 	var copy := Codec.decode(wire)
 	assert_object(copy).is_not_null()
 	assert_object(copy.state).is_null()
@@ -80,8 +80,8 @@ func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 		for i in Codec.STAMINA_TUNING.size():
 			block.set(Codec.STAMINA_TUNING[i], 0.123 + i)
 		var wire := Codec.encode(block)
-		assert_int(wire.size()).is_equal(568)
-		assert_int(wire[0]).is_equal(5)
+		assert_int(wire.size()).is_equal(612)
+		assert_int(wire[0]).is_equal(6)
 		var copy := Codec.decode(wire)
 		assert_object(copy).is_not_null()
 		for key in fields:
@@ -102,10 +102,10 @@ func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 		assert_object(Codec.decode(wire.slice(0, -1))).is_null()
 		assert_object(Codec.decode(wire + PackedByteArray([0]))).is_null()
 		var bad_stage := wire.duplicate()
-		bad_stage[86] = CogitoMovementState.LedgeStage.size()
+		bad_stage[130] = CogitoMovementState.LedgeStage.size()
 		assert_object(Codec.decode(bad_stage)).is_null()
 		var bad_target := wire.duplicate()
-		bad_target.encode_float(91, INF)
+		bad_target.encode_float(135, INF)
 		assert_object(Codec.decode(bad_target)).is_null()
 		wire.encode_double(wire.size() - 8, NAN)
 		assert_object(Codec.decode(wire)).is_null()
@@ -130,3 +130,42 @@ func test_codec_reuse_preserves_retained_state_and_wire_bytes() -> void:
 	assert_object(reader.read(fallback).state).is_null()
 	assert_vector(reader.read(original).state.transform.origin).is_equal(Vector3.ZERO)
 	assert_vector(next.state.transform.origin).is_equal(position)
+
+
+func _advance_counter(
+	payload: PackedByteArray, cmd: CogitoPlayerCommand, tick: int
+) -> PackedByteArray:
+	payload.encode_s64(0, payload.decode_s64(0) + int(cmd.move.x) * tick)
+	return payload
+
+
+func test_mixed_set_replays_records_from_one_tick_and_replaces_membership() -> void:
+	var history := preload("res://addons/cogito/Networking/net_record_history.gd").new()
+	var block := _block()
+	block.state = CogitoMovementState.new()
+	var counter := PackedByteArray()
+	counter.resize(8)
+	var key := Vector2i(29, 2)
+	block.records[key] = {"life": 4, "payload": counter}
+	var wire := Codec.encode(block)
+	var received := Codec.decode(wire)
+	assert_object(received).is_not_null()
+	assert_object(Codec.decode(wire.slice(0, -1))).is_null()
+	history.steps[key.y] = _advance_counter
+	history.restore(received)
+	var cmd := CogitoPlayerCommand.new()
+	cmd.move = Vector2.RIGHT
+	for i in range(1, 5):
+		cmd.sequence = block.ack + i
+		history.advance(cmd, block.tick + i)
+	var expected := (block.tick * 4) + 10
+	assert_int(history.current[key].payload.decode_s64(0)).is_equal(expected)
+	assert_int(received.records[key].payload.decode_s64(0)).is_zero()
+	block.records[key].payload = history.current[key].payload.duplicate()
+	block.ack += 4
+	assert_bool(history.matches(block)).is_true()
+	block.records[key].life += 1
+	assert_bool(history.matches(block)).is_false()
+	block.records.clear()
+	history.restore(block)
+	assert_dict(history.current).is_empty()

@@ -53,7 +53,6 @@ var _samples := Samples.new()
 var _grip_driver := GripRoute.new()
 var _shots := []
 var _hit := "miss"
-var _accepted := -1
 var _throws := 0
 var _wall_ticks := 0
 var _nonempty_cpu := PackedInt64Array()
@@ -202,6 +201,7 @@ func _stage_grip(record: Dictionary) -> void:
 	actor.player_attributes.strength.value_current = 6
 	_room.mark_teleport(record.player_id)
 	if shooter:
+		avatar.feedback.committed.connect(_shot_result)
 		for item: String in ["LaserRifle", "LaserAmmo"]:
 			var slot := InventorySlotPD.new()
 			slot.inventory_item = load(
@@ -425,7 +425,7 @@ func _tick() -> void:
 			_room.avatar_for(CogitoNet.local_player_id()).latest_owner_baseline()
 		)
 		if block:
-			var size := NetOwnerState.ELIGIBLE_BYTES if block.state else NetOwnerState.HEADER_BYTES
+			var size := block.wire_size
 			_checkpoint_sizes[size] = true
 		if _rider() and _driver.ticks < _driver.wait_ticks:
 			var lift: Node3D = _room.active_level().get_node("Platform")
@@ -445,14 +445,13 @@ func _record_grip_outcome() -> void:
 		var wall := _room.active_level().get_node("Wall") as StaticBody3D
 		if crate.has_meta(&"net_carrier") and wall in crate.get_colliding_bodies():
 			_wall_ticks += 1
-	else:
-		for record in CogitoNet.players():
-			if record.display_name == "P2":
-				var avatar = _room.avatar_for(record.player_id)
-				if avatar.wield.accepted_sequence > _accepted:
-					_accepted = avatar.wield.accepted_sequence
-					_shots.append({"tick": _room._tick, "sequence": _accepted, "hit": _hit})
-					_hit = "miss"
+
+
+func _shot_result(row: Dictionary) -> void:
+	var prefix := "wield/%d/" % CogitoPlayerCommand.Action.PRIMARY
+	if row.status == "accepted" and row.id.begins_with(prefix):
+		_shots.append({"tick": row.tick, "sequence": row.sequence, "hit": _hit})
+		_hit = "miss"
 
 
 func _link_delay() -> Dictionary:

@@ -262,13 +262,14 @@ func test_pistol_ammo_quickslot_and_predicted_rejection(_timeout := 15000) -> vo
 	cmd.sequence = _sequence + 1
 	cmd.add_edge(ACTION.PRIMARY)
 	remote.predict(cmd, 1.0)
-	assert_int(remote._pending_sequence).is_equal(cmd.sequence)
+	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
+		ACTION.PRIMARY, cmd.sequence
+	)
+	assert_bool(remote.feedback.pending.has(key)).is_true()
 	assert_float(local_item.charge_current).is_equal(3.0)
 	_actor.network_input_blocked = true
 	_tick(ACTION.PRIMARY)
-	var authority := _server.player_world.avatar_for(_owner.local_player_id()).wield
-	remote.reconcile(_sequence, authority.accepted_sequence)
-	assert_int(remote._pending_sequence).is_equal(-1)
+	assert_bool(remote.feedback.pending.has(key)).is_false()
 	assert_bool(remote._view.animation.is_playing()).is_false()
 	assert_float(pistol.inventory_item.charge_current).is_equal(3.0)
 

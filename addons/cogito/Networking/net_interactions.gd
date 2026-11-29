@@ -151,7 +151,7 @@ func _end_hold(phase: String) -> void:
 	_next_id += 1
 	request.request_id = _next_id
 	request.phase = phase
-	dispatch(request)
+	dispatch(get_parent().actions.stamp(request))
 
 
 ## Send only the code typed by the owner of a local keypad interface.
@@ -195,11 +195,16 @@ func make_request(
 			}
 		)
 	)
-	return address
+	return get_parent().actions.stamp(address)
 
 
 ## A retry may dispatch the same envelope. The listen host enters the same sender-bound path.
 func dispatch(request: Dictionary) -> void:
+	var owner_avatar: AVATAR = get_parent().actions.local_avatar()
+	if owner_avatar and request.has("request_id"):
+		var key := "interact/%d" % request.request_id
+		var stop := _cancel_hint.bind(owner_avatar.actor)
+		owner_avatar.feedback.start(key, owner_avatar.feedback.Policy.WAIT, Callable(), stop)
 	if multiplayer.is_server():
 		_server_request(1, request)
 	else:
@@ -213,30 +218,37 @@ func _request(request: Dictionary) -> void:
 
 
 func _envelope(request: Dictionary) -> bool:
-	if request.size() > 10:
+	if request.size() > 13:
 		return false
 	for key: String in ["level_key", "entity_id", "component_key", "action_id", "phase"]:
 		if not request.get(key) is String or request[key].length() > 512:
 			return false
-	for key: String in ["request_id", "epoch", "expected_revision", "life"]:
+	for key: String in [
+		"request_id", "epoch", "expected_revision", "life", "sequence", "pose_revision", "binding"
+	]:
 		if not request.get(key) is int:
 			return false
-	return request.request_id > 0 and (request.size() == 9 or request.has("payload"))
+	return request.request_id > 0 and (request.size() == 12 or request.has("payload"))
 
 
 func _server_request(peer: int, request: Dictionary) -> void:
 	# A listen-host signal can synchronously submit another request during a commit.
-	_queued.append([peer, request])
+	if _envelope(request):
+		get_parent().actions.schedule(peer, request, _enqueue)
+
+
+func _enqueue(peer: int, request: Dictionary, reason: String) -> void:
+	_queued.append([peer, request, reason])
 	if _servicing:
 		return
 	_servicing = true
 	while not _queued.is_empty():
 		var next: Array = _queued.pop_front()
-		_commit_request(next[0], next[1])
+		_commit_request(next[0], next[1], next[2])
 	_servicing = false
 
 
-func _commit_request(peer: int, request: Dictionary) -> void:
+func _commit_request(peer: int, request: Dictionary, invalid: String) -> void:
 	var record := _session.for_peer(peer)
 	if record.is_empty() or not _envelope(request):
 		return
@@ -244,23 +256,36 @@ func _commit_request(peer: int, request: Dictionary) -> void:
 		_deliver(peer, _response(request, {"ok": false, "reason": "Wrong level epoch"}))
 		return
 	var avatar: AVATAR = get_parent().avatar_for(record.player_id)
-	if avatar and avatar.lifetime != request.life:
-		_deliver(peer, _response(request, {"ok": false, "reason": "Stale life"}))
+	if avatar and (avatar.lifetime != request.life or avatar.revision != request.pose_revision):
+		_deliver(peer, _response(request, {"ok": false, "reason": invalid}))
 		return
 	var cache: Dictionary = _results.get_or_add(peer, {})
 	if cache.has(request.request_id):
 		_deliver(peer, cache[request.request_id])
 		return
 	if request.request_id <= int(_last_id.get(peer, 0)):
-		_deliver(peer, _response(request, {"ok": false, "reason": "Old request"}))
-		return
-	_last_id[peer] = request.request_id
+		invalid = "Old request"
+	else:
+		_last_id[peer] = request.request_id
 	var result := {"ok": false, "reason": "No avatar in level"}
-	if avatar and get_parent().peer_in_level(peer):
+	if invalid:
+		result.reason = invalid
+	elif avatar and get_parent().peer_in_level(peer):
 		result = _evaluate(peer, avatar.actor.player_interaction_component, request)
-	cache[request.request_id] = _response(request, result)
+	var response := _response(request, result)
+
+	if avatar:
+		response.pose_revision = avatar.revision
+		response.outcome = get_parent().actions.publish(
+			peer,
+			"interact/%d" % request.request_id,
+			result.get("reason", ""),
+			avatar.actor.last_consumed_sequence,
+			avatar.revision
+		)
+	cache[request.request_id] = response
 	for old_id: int in cache.keys():
-		if old_id <= request.request_id - RESULT_CACHE:
+		if old_id <= int(_last_id[peer]) - RESULT_CACHE:
 			cache.erase(old_id)
 	_deliver(peer, cache[request.request_id])
 
@@ -475,6 +500,7 @@ func _hint(key: String, epoch: int, hint: Array) -> void:
 func _response(request: Dictionary, result: Dictionary) -> Dictionary:
 	var response := result.duplicate()
 	response.action_id = request.action_id
+	response.pose_revision = request.pose_revision
 	for field: String in ["level_key", "epoch", "life", "request_id", "entity_id", "component_key"]:
 		response[field] = request[field]
 	return response
@@ -497,6 +523,9 @@ func _result(result: Dictionary) -> void:
 	_last_displayed = result.request_id
 	var actor: CogitoPlayer = get_parent().local_actor
 	if not actor or actor.is_dead or actor.get_meta(&"inventory_life") != result.life:
+		return
+	var avatar: AVATAR = get_parent().avatar_for(actor.get_meta(&"net_player_id"))
+	if avatar.revision > result.pose_revision:
 		return
 	var pic := actor.player_interaction_component
 	_present_hints(pic, result)
@@ -536,10 +565,15 @@ func _present_hints(pic: PlayerInteractionComponent, result: Dictionary) -> void
 		return
 	for hint: Array in result.get("hints", []):
 		_hint(result.level_key, result.epoch, hint)
-	if not result.ok and not result.get("hints"):
+	if not result.ok and not result.get("hints") and result.reason != "Posture blocks interaction":
 		var message := ACTIONS.hud_reason(result.reason)
 		if not message.is_empty():
 			pic.hint_prompt.emit(null, message)
+
+
+func _cancel_hint(reason: String, actor: CogitoPlayer) -> void:
+	if reason == "Posture blocks interaction" and is_instance_valid(actor):
+		actor.player_interaction_component.hint_prompt.emit(null, reason)
 
 
 ## An authority-triggered camera takes over from the actor's previous interaction.

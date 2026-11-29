@@ -119,6 +119,19 @@ func test_seat_race_swap_drive_exit_and_disconnect() -> void:
 	await _stage("seat")
 	var seat: CogitoSittable = _level_root.get_node("Seat")
 	var vehicle: CogitoVehicle = _level_root.get_node("Vehicle")
+	var hints := []
+	var requester := _a.local_player().player_interaction_component
+	requester.hint_prompt.connect(func(_icon: Texture2D, message: String): hints.append(message))
+	_actor(_a).is_in_interaction_state = false
+	var api := _a.player_world.interactions
+	var component: Node = _a.player_world.active_level().get_node("Seat/BasicInteraction")
+	var blocked := api.make_request(component, &"interact")
+	api.dispatch(blocked)
+	api.dispatch(blocked)
+	_pump()
+	assert_array(hints).contains_exactly(["Posture blocks interaction"])
+	assert_bool(seat.is_occupied).is_false()
+	_actor(_a).is_in_interaction_state = true
 	_use(_a, "Seat/BasicInteraction")
 	_use(_b, "Seat/BasicInteraction")
 	assert_str(seat.occupant_id).is_equal(_a.local_player_id())
@@ -147,6 +160,7 @@ func test_seat_race_swap_drive_exit_and_disconnect() -> void:
 	_actor(_a).current_command.has_control = true
 	vehicle._physics_process(0.1)
 	assert_bool(vehicle.position.is_equal_approx(initial)).is_false()
+	await _owner_revision(_server, _a)
 	_use(_a, "Vehicle/BasicInteraction")
 	assert_bool(vehicle.is_occupied).is_false()
 	_use(_b, "Seat/BasicInteraction")

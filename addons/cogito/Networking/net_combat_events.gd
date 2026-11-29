@@ -39,17 +39,22 @@ func hit(target: Node, amount: float, actor: Node3D, dir: Vector3, pos: Vector3)
 
 ## Reloads share the reliable equip channel: a wheel selection can equip and
 ## reload a holstered pistol in the same request. Include the owner on both transports.
-func reload_started(id: String, life: int, item: String, point: Vector3) -> void:
+func reload_started(id: String, life: int, item: String, point: Vector3, key: String) -> void:
 	var players := get_parent()
 	var epoch: int = players.world.entities.epoch
 	for peer: int in players.observers():
-		_reload.rpc_id(peer, epoch, id, life, item, point)
+		var own: bool = peer == players.avatar_for(id).wield.owner_peer
+		_reload.rpc_id(
+			peer, epoch, id, life, item, point, key if own else "", players.avatar_for(id).revision
+		)
 	if players.local_actor:
-		_reload(epoch, id, life, item, point)
+		_reload(epoch, id, life, item, point, key, players.avatar_for(id).revision)
 
 
 @rpc("authority", "call_remote", "reliable", 0)
-func _reload(epoch: int, id: String, life: int, item: String, point: Vector3) -> void:
+func _reload(
+	epoch: int, id: String, life: int, item: String, point: Vector3, key: String, revision: int
+) -> void:
 	var players := get_parent()
 	var avatar: Variant = players.avatar_for(id)
 	if not avatar or avatar.lifetime != life or players.world.entities.epoch != epoch:
@@ -57,10 +62,11 @@ func _reload(epoch: int, id: String, life: int, item: String, point: Vector3) ->
 	if avatar.wield.public_item != item or not avatar.wield.profile:
 		return
 	if avatar.actor.is_local_presentation:
-		avatar.wield.present_reload()
+		if avatar.revision == revision:
+			avatar.wield.present_reload(key)
 	else:
 		avatar.present_reload()
-	present(avatar.actor, avatar.wield.profile, &"reload", point, Vector3.ZERO)
+		present(avatar.actor, avatar.wield.profile, &"reload", point, Vector3.ZERO)
 
 
 ## Broadcast the accepted event to live observers. Only impact confirmation returns to the owner.

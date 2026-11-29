@@ -61,6 +61,7 @@ func _near(who: Facade, pos: Vector3) -> void:
 	actor.velocity = Vector3.ZERO
 	_server.player_world.mark_teleport(who.local_player_id())
 	await _ticks(3)
+	await _owner_revision(_server, who)
 
 
 func _buy(buyer: Facade) -> void:

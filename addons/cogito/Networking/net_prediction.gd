@@ -29,6 +29,7 @@ const EXACT_STATE_FIELDS := (
 const CHECKPOINT_FIELDS := (
 	[
 		"generation",
+		"set_generation",
 		"modifier_generation",
 		"discontinuities",
 		"disposition",
@@ -77,6 +78,7 @@ const FIELD_EPSILONS := {
 	"stamina": 0.000001,
 }
 
+var record_history := preload("net_record_history.gd").new()
 var minimum_revision := 0
 var in_transfer := false
 var active := false
@@ -172,6 +174,7 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 			cmd.edges = PackedByteArray()
 			cmd.has_control = true
 			cmd.wield_generation = 0
+			cmd.fire_preview = false
 			return cmd
 	var fresh := CogitoPlayerCommand.new()
 	fresh.sequence = sequence
@@ -179,6 +182,7 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 
 
 func reset(crossing := false) -> void:
+	record_history.clear()
 	minimum_revision = 0
 	if active or following_authority:
 		_hard_reset("scope")
@@ -222,6 +226,7 @@ func _present_predicted(enabled: bool) -> void:
 
 
 func _suspend(why: String, collider_id := 0, seq := -1) -> void:
+	record_history.clear()
 	if measure_replay and why and (why != reason or active):
 		measurement_event.emit(
 			"suspend" if active else "wait", why, newest if seq < 0 else seq, collider_id
@@ -290,6 +295,8 @@ func _problem(block: NetOwnerState, first: int) -> String:
 	var problem := ""
 	if not block.state:
 		problem = "dynamic_support" if block.dynamic_support else "fallback"
+	elif not record_history.supports(block):
+		problem = "missing_capability"
 	elif block.rate != Engine.physics_ticks_per_second:
 		problem = "physics_rate"
 	elif block.ack > newest or block.ack < _last_valid_ack:
@@ -433,7 +440,7 @@ func begin_tick() -> void:
 	last_position_error = (
 		post.transform.origin.distance_to(block.state.transform.origin) if active and post else 0.0
 	)
-	var matched := _matches(block, previous, post)
+	var matched := _matches(block, previous, post) and record_history.matches(block)
 	support_changed = false
 	if matched:
 		_retire(block.ack)
@@ -448,6 +455,7 @@ func begin_tick() -> void:
 	var old_eye := _actor.eyes.global_position - support_display_offset
 	state = _working
 	state.copy_from(block.state)
+	record_history.restore(block)
 	solver.profile.jump_cost = block.jump_cost
 	last_restore_tick = block.tick
 	last_replay.clear()
@@ -467,6 +475,7 @@ func begin_tick() -> void:
 			if measure_replay:
 				_time_correction(correction_start, block.tick)
 			return
+		record_history.advance(_commands[slot], block.tick + seq - block.ack)
 		_store_post(slot)
 		rigid_restore = rigid_restore or solver.touching_prop()
 		last_replay.append(seq)
@@ -620,6 +629,7 @@ func live(raw: CogitoPlayerCommand) -> void:
 		_boundary_sequence = newest
 		_suspend(solver.suspend_reason, solver.room.boundary_collider_id)
 		return
+	record_history.advance(command, baseline.tick + newest - baseline.ack)
 	_store_post(slot)
 	_actor.transform = state.transform
 	if presented_support_key != state.support_key:

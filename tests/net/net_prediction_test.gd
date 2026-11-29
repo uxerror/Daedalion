@@ -65,20 +65,24 @@ func test_server_lock_rejects_predicted_jump() -> void:
 	_driver.tap = true
 	var start := _owner.actor.position.y
 	await _ticks(1)
+	var pending := _owner.actor.last_consumed_sequence
+	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
+		CogitoPlayerCommand.Action.PRIMARY, pending
+	)
+	assert_bool(_owner.feedback.pending.has(key)).is_true()
 	assert_float(_owner.actor.position.y).is_greater(start)
 	for i in 12:
 		await _ticks(1)
 		var block := _owner.prediction.queued
 		if block and block.input_blocked:
-			var pending := _owner.wield._pending_sequence
-			assert_int(pending).is_greater_equal(0)
+			var was_pending := _owner.feedback.pending.has(key)
 			var stale := _owner.timeline.latest().duplicate()
 			var stale_block := NetOwnerState.decode(NetOwnerState.encode(block))
 			stale_block.ack = pending
 			stale.ack = pending
 			stale.owner_state = NetOwnerState.encode(stale_block)
 			_client.player_world._receive_pose(_client.local_player_id(), block.life, stale)
-			assert_int(_owner.wield._pending_sequence).is_equal(pending)
+			assert_bool(_owner.feedback.pending.has(key)).is_equal(was_pending)
 			_verify_replay(block)
 			assert_int(_ear.jumps).is_equal(1)
 			assert_int(_shots).is_equal(1)
@@ -91,6 +95,8 @@ func test_server_lock_rejects_predicted_jump() -> void:
 
 func test_all_four_copies_of_jump_lost_and_history_recovers() -> void:
 	await _ticks(50)
+	var outcomes := []
+	_owner.feedback.resolved.connect(outcomes.append)
 	_channel.mute = 4
 	_driver.tap = true
 	var start := _owner.actor.position.y
@@ -102,6 +108,9 @@ func test_all_four_copies_of_jump_lost_and_history_recovers() -> void:
 		await _ticks(1)
 		peak = maxf(peak, _authority.actor.position.y)
 	assert_float(peak).is_equal_approx(start, 0.001)
+	assert_int(outcomes.size()).is_equal(1)
+	assert_str(outcomes[0].status).is_equal("superseded")
+	assert_int(outcomes[0].sequence).is_equal(tap)
 	assert_int(_owner.latest_owner_baseline().ack).is_greater(tap)
 	assert_int(_owner.latest_owner_baseline().discontinuities).is_greater(0)
 	_assert_rest()
@@ -473,3 +482,44 @@ func test_duplicate_and_reordered_poses_and_commands() -> void:
 	assert_int(_ear.jumps).is_equal(1)
 	assert_int(_shots).is_equal(1)
 	_assert_rest()
+
+
+func _counter_at(tick: int) -> PackedByteArray:
+	var bytes := PackedByteArray()
+	bytes.resize(8)
+	bytes.encode_s64(0, tick * 13)
+	return bytes
+
+
+func _counter_step(
+	payload: PackedByteArray, cmd: CogitoPlayerCommand, tick: int
+) -> PackedByteArray:
+	var result := payload.duplicate()
+	result.encode_s64(0, payload.decode_s64(0) + tick + cmd.sequence)
+	return result
+
+
+func test_mixed_owner_record_and_avatar_replay_identical_suffix() -> void:
+	await _ticks(40)
+	_equip_rifle()
+	_driver.walking = true
+	var key := Vector2i(3, 2)
+	_owner.prediction.record_history.steps[key.y] = _counter_step
+	_authority.bind_checkpoint_record(key, 91, _counter_at)
+	for tick in 16:
+		await _ticks(1)
+		var block := _owner.prediction.queued
+		if not block or not block.records.has(key) or _owner.prediction.newest <= block.ack:
+			continue
+		assert_int(block.records[key].payload.decode_s64(0)).is_equal(13 * block.tick)
+		_verify_replay(block)
+		var expected := 13 * block.tick
+		for seq in range(block.ack + 1, _owner.prediction.newest + 1):
+			expected += block.tick + seq - block.ack + seq
+		var current := _owner.prediction.record_history.current[key]
+		assert_int(current.payload.decode_s64(0)).is_equal(expected)
+		_authority.remove_checkpoint_record(key)
+		await _ticks(8)
+		assert_dict(_owner.prediction.record_history.current).is_empty()
+		return
+	fail("No mixed checkpoint with a command suffix")

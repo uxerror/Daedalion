@@ -13,6 +13,10 @@ const PREFAB := "res://addons/cogito/PackedScenes/cogito_player_advanced.tscn"
 
 ## Controller instance in this peer's level.
 var actor: CogitoPlayerAdvanced
+## Extra members are registered by room handle and NS1 capability. Capture reads sealed state at T.
+var checkpoint_members: Dictionary[Vector2i, Dictionary] = {}
+var set_generation := 1
+var feedback := preload("net_feedback.gd").new()
 ## Unique server number for this spawn.
 var lifetime: int
 ## Public meter for nameplates and observer UI.
@@ -48,6 +52,16 @@ class HeadLook:
 			var pose := skeleton.get_bone_global_pose(bone)
 			pose.basis = pose.basis.rotated(Vector3.LEFT, head.rotation.x)
 			skeleton.set_bone_global_pose(bone, pose)
+
+
+func bind_checkpoint_record(key: Vector2i, incarnation: int, capture: Callable) -> void:
+	checkpoint_members[key] = {"life": incarnation, "capture": capture}
+	set_generation += 1
+
+
+func remove_checkpoint_record(key: Vector2i) -> void:
+	if checkpoint_members.erase(key):
+		set_generation += 1
 
 
 ## Set the role before any camera, HUD, state chart or input handler enters the tree.
@@ -163,8 +177,11 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 	var last := timeline.latest()
 	if frame.revision < revision or (prediction and frame.revision < prediction.minimum_revision):
 		return false
-	if checkpoint and _baseline and checkpoint.generation < _baseline.generation:
-		return false
+	if checkpoint and _baseline:
+		if checkpoint.generation < _baseline.generation:
+			return false
+		if checkpoint.set_generation < _baseline.set_generation:
+			return false
 	var result := timeline.push(frame)
 	if result == SNAPSHOT.Acceptance.REJECTED:
 		return false
@@ -178,6 +195,8 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 		if prediction and force_look:
 			clear_baseline(not last.is_empty())
 			_baseline = checkpoint
+		if revision != frame.revision:
+			feedback.clear("Pose replaced")
 		revision = frame.revision
 		var snap := not prediction or not prediction.active
 		if prediction and prediction.following_authority:

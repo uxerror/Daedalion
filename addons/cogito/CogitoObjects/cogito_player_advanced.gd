@@ -170,6 +170,8 @@ var input_source: CogitoPlayerInputSource
 var current_command := CogitoPlayerCommand.new()
 ## Acknowledgement hook for the last accepted sequence.
 var last_consumed_sequence: int = -1
+## Origin of a discrete request while dispatching a live owner edge.
+var network_action_sequence: int = -1
 var owner_prediction: Prediction
 var authority_movement: AuthorityMovement
 var authority_solve_count := 0
@@ -1055,10 +1057,14 @@ func _physics_process(delta):
 			owner_prediction.sync_eye()
 		if network_movement_only and current_seat:
 			player_interaction_component.network_interactions.get_parent().seats.clamp_look(self)
+		if network_movement_only and is_local_presentation:
+			network_action_sequence = command.sequence
 		for index in command.edges.size():
 			_handle_command_edge(command.edges[index], index)
 			if current_command != command:
 				break # Opening a menu transferred input while consuming this frame.
+		if network_movement_only and is_local_presentation:
+			network_action_sequence = -1
 	_free_look(delta)
 	if authority_movement:
 		authority_movement.advance(self, delta)
