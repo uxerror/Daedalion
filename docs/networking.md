@@ -438,9 +438,7 @@ classes describe which system owns each rule.
 | Commit | The server validates and applies the transaction or gameplay change. | Pickup and drop, seat grant, health, use, projectile impact |
 | Observed | Present authoritative samples on the room observation clock. | NPC hull and head, corpse bones |
 
-Remote peers observe other actors' Input and Contact motion. NS1 records declarations
-for later solvers. In particular, the sofa collider has a constant Scripted declaration
-and its seat has a Commit action. Its movement-support evaluator belongs to NS3.
+Remote peers observe other actors' Input and Contact motion. The sofa collider has a constant Scripted provider. Its seat has a separate Commit action.
 Player locomotion keeps the authored layer 16 and mask 33. The standing and crouching
 shapes are independently available to hit queries.
 
@@ -483,7 +481,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. Protocol 22 adds the private v6 checkpoint described below.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 adds the Scripted world revisions and retained baseline history.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -723,11 +721,7 @@ replay across a rigid prop preserves the visible eye. The excess closes at up to
 speed before ordinary decay resumes. Clearance also limits the camera offset. A root
 discontinuity over 1 m can snap. The check uses the
 pre-replay baseline on resume or the matched command error during prediction. The visual offsets do not enter predicted commands or the collision solve.
-A room-mounted, unanimated CogitoSwitch can use its bound stationary pose as collision
-geometry while its basis matches at engine precision, its displacement stays within 10 µm,
-and physics reports at most 0.00001 m/s and 0.00001 rad/s. This accommodates Jolt
-normalizing an authored lamp basis on its first tick. Authored constant velocity remains exact. A moved switch or
-an unsegmented moving parent retains the ordinary kinematic boundary. Revision and life
+Switch collision uses its room-bound Scripted provider. Revision and life
 changes clear both histories, old effects and the visual offset. In-place respawn preserves the actor's sequence watermark. Removing an
 avatar releases the query bodies and its scoped history.
 
@@ -750,45 +744,54 @@ A swept eye clearance sphere shortens the offset at obstructions. An error over 
 unsafe clearance or a forced pose, seat, room or life change clears the offset. Live
 look remains on the actor through ordinary corrections.
 
-#### Moving supports and door authoring
+#### Scripted colliders and authoring (NS3, protocol 23)
 
-Attach CogitoDoor to the AnimatableBody3D carrying the collision shapes. Use a stationary
-parent in the bound room and a unique persistent object identity. Select sliding or rotating
-motion and author the closed/open positions or angles. A switch can operate the normal
-door interaction. The Lobby Platform uses a 3 s sliding segment for a rise of 2.614 m.
-The server chooses bidirectional swing, accepts open/close and lock operations and runs
-auto-close. A custom animation, scripted motion with no segment, moving rigid footing, NPC or seat
-uses the existing authority handoff.
+A Scripted shape resolves through the room simulation registry. Its profile exposes a
+provider with `pose(tick)` in local coordinates, `world_pose(tick)` in physics space,
+and `velocity(tick, local_point)` in world metres per second. Point velocity includes
+rotation. Shape tracks expose `shape_at(tick)`. Sampling uses server room ticks, including
+fractional observation ticks. It never seeks an AnimationPlayer or fires gameplay callbacks.
 
-With authority movement enabled, a reliable door revision contains the start room tick,
-local start and destination transforms and the authored timing. Sliding uses linear
-progress over door_speed seconds after the authored idle tween’s one-tick physics latency. Rotating sends the starting Euler angles, target,
-axis, speed per physics tick and tolerance. Both endpoints evaluate the door script's
-move_toward or forced-axis lerp_angle recurrence and retain recent samples for replay.
-The unforced stop test uses degrees and preserves the original sync_to_physics phase. Reversing samples the old pose
-and starts another segment there. Previous segments remain available over the command
-history. Late subscribers get the current segment and sample tick silently. Saved room
-state rebases the segment to the new room clock at restore.
+| Geometry | Authoring and evaluation |
+|---|---|
+| Static shell and furniture | The collider's authored transform is the constant segment. The ordinary static shell incurs no per-tick body update. A stationary switch, seat shell or sofa needs no dummy animation. |
+| Sliding door or lift | Put CogitoDoor on the AnimatableBody3D, select sliding and set the two local positions and travel time. Lobby `Platform` travels 2.614 m in three seconds with the original one-tick start delay. |
+| Rotating CogitoDoor | Author the axis, angles, speed and tolerance. The provider reproduces the physics callback's sampled angular recurrence, including the original sync phase. |
+| Procedural segment | Give a custom AnimatableBody3D a Scripted collider profile. At the accepted server transition, call its bound `provider.move_to(local_transform, seconds, easing)`. The easing argument is Godot's `ease` curve, with 1 for linear. Keep offline tween authoring on the offline path. |
+| AnimationPlayer | Animate a declared collider, a CollisionShape3D under it, or its Node3D parent. Use position/rotation/scale tracks or whole-property transform, position, rotation, rotation_degrees and scale value tracks. On a shape, disabled and the size, radius and height of its resource can be keyed. One AnimationPlayer controls a property. The binder bakes its collision keys at the physics rate, makes the shape private, and leaves other authored tracks on the player. For a CogitoDoor select animated, assign the player and the opening/closing clips. Container view grants start the fridge's opening clip on the first viewer and reverse it when the last viewer leaves. |
 
-The authority installs the segment pose before actors move and supplies the next target
-to the kinematic physics body. Owner collision and interaction use the body at the
-predicted server tick. Replaying sequence S against checkpoint T uses T + S − ack.
-Each solve sweeps the rider's support-point displacement, then applies its own movement.
-A jump inherits the vertical component allowed by Advanced. Leaving also applies the
-CharacterBody platform-on-leave policy to resolved velocity.
+Author relative transforms beneath another Scripted mover for a moving assembly.
+Keep the authored node paths stable across peers. World pose composes ancestor providers
+at the same tick before applying the child's local pose. The authority installs the
+current transform before actor sweeps and supplies the next kinematic target to Jolt.
+Owner sequence S replays against tick T + S − ack. The rider or ledge attachment uses
+the displacement of its local point between consecutive world poses. Observers use the
+room clock. Co-riders, their attachments and the submitted platform mesh share a display
+frame. The legacy movement controller also identifies the support from its floor slide so
+a remote rider follows the same platform when authority movement is disabled. The local
+rider's eye correction uses the displacement at its attachment point.
 
-Remote meshes and riders use the same 100 ms playback clock. The public rider frame
-retains its support-relative position. When the viewer and another player share a support,
-the viewer’s latest predicted support pose supplies the render target for both riders. On a live
-sliding segment the mesh advances from its last displayed position by at most 1.15 times
-the authored speed times the render-frame duration. This absorbs a late start or a playback
-clock adjustment. The attached viewer’s eye and character model share the translation, and
-other riders use the displayed support for their footing. A silent baseline installs its
-current pose immediately. The predicted rider replays pending commands against the arriving
-segment before its next collision solve, so the camera never treats the newly advanced
-floor as a stair. The renderer applies the mesh display offsets. Collision shapes, switches
-and gameplay markers use the simulation transform. Each live door revision plays its sound once.
-Baseline installation, segment evaluation and movement replay are silent.
+The authority sends a reliable world revision on a transition. A row describes its
+start tick, local endpoints and timing. Baked rows identify the clip and its SHA-256
+sample profile, start phase in seconds, direction and speed. Reversing evaluates the
+preceding segment at the boundary. The room retains the predecessor and revisions for
+128 ticks, covering the owner command history and the planned 200 ms hit rewind.
+Door and plate rows travel with their durable state. Other changed collider rows
+use room-local Scripted addresses. A new subscription receives the retained rows and
+sample tick silently. Room saves rebase effective ticks at restore. The v6 owner
+checkpoint stays 96 B for the header and 612 B for an avatar-only full checkpoint.
+
+Plate occupancy comes from the authority overlap. The first eligible player or weight
+starts the downstroke. The last departure starts the return stroke. A blocked upward
+sweep holds the tread and a clear sweep resumes it. Each phase change publishes a revision.
+The physical tread and cap use the same local transform. Both player controllers can
+resolve a rounded rim against the declared box top within the authored stair height and
+slope. In solo play the slider still responds to force.
+
+An undeclared animatable or arbitrary procedural callback has no replay trajectory.
+Declare collision tracks or publish segments if a player should predict contact with it.
+Unresolved geometry uses the existing movement handoff. Moving rigid footing and observed
+NPC contacts remain in the NS4 contact work.
 
 #### Static movement and handoffs
 

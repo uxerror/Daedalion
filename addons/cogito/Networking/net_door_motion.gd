@@ -66,6 +66,9 @@ func apply(door: CogitoDoor, data: Dictionary, snap: bool) -> void:
 			var end := 0.0 if _backwards else door.anim_player.current_animation_length
 			door.anim_player.seek(end, true, true)
 			door.anim_player.pause()
+		if door.net_support and data.has("segment"):
+			var world: Node = door.get_meta(&"cogito_net_world")
+			world._install_motion(door.net_support, data, snap)
 		return
 	var property := ^"rotation_degrees"
 	var duration := door.rotation.distance_to(_target * (PI / 180.0)) / maxf(door.door_speed, 0.001)
@@ -74,17 +77,7 @@ func apply(door: CogitoDoor, data: Dictionary, snap: bool) -> void:
 		duration = door.door_speed
 	if door.net_support and data.has("segment"):
 		var world: Node = door.get_meta(&"cogito_net_world")
-		var owner: CogitoPlayerAdvanced = world.get_parent().local_actor
-		if owner and owner.owner_prediction and door.net_support.latest() != data.segment:
-			var prediction := owner.owner_prediction
-			prediction.support_changed = true
-			# Replay the attached owner before its next live solve. Otherwise the floor
-			# jumps under the old capsule and the stair camera absorbs the height change.
-			if prediction.presented_support_key == door.net_support.key and not prediction.queued:
-				prediction.queued = prediction.baseline
-		door.net_support.install(data.segment)
-		door.net_support.follow_segment(not snap)
-		door.net_support.drive(data.get("sample_tick", world.support_tick))
+		world._install_motion(door.net_support, data, snap)
 	elif door.net_support and not snap:
 		var world: Node = door.get_meta(&"cogito_net_world")
 		door.net_support.start(world.support_tick, _target, duration)

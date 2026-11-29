@@ -4,6 +4,7 @@ extends RefCounted
 enum Acceptance { REJECTED, ACCEPTED, RESET }
 
 const Clock := preload("net_room_clock.gd")
+const Support := preload("net_support_motion.gd")
 const MAX_EXTRAPOLATION := Clock.MAX_EXTRAPOLATION
 const TELEPORT_DISTANCE := 4.0
 
@@ -29,6 +30,23 @@ static func capture(actor: CogitoPlayerAdvanced, tick: int, revision: int) -> Di
 	return capture_into(actor, tick, revision, {})
 
 
+static func _floor_provider(actor: CogitoPlayerAdvanced) -> Support:
+	if not actor.movement_grounded():
+		return null
+	var kernel := actor.authority_movement
+	if kernel and kernel.contacts:
+		return kernel.contacts.floor_support
+	for index in actor.get_slide_collision_count():
+		var hit := actor.get_slide_collision(index)
+		if hit.get_normal().dot(actor.up_direction) >= cos(actor.floor_max_angle):
+			var motion: Support = Support.for_contact(
+				hit.get_collider(), hit.get_collider_shape_index()
+			)
+			if motion:
+				return motion
+	return null
+
+
 static func capture_into(
 	actor: CogitoPlayerAdvanced, tick: int, revision: int, frame: Dictionary
 ) -> Dictionary:
@@ -49,11 +67,10 @@ static func capture_into(
 	frame.erase("roll_phase")
 	frame.erase("seat")
 	frame.erase("basis")
-	var kernel := actor.authority_movement
-	if kernel and kernel.contacts and kernel.contacts.floor_support and actor.movement_grounded():
-		var support_motion := kernel.contacts.floor_support
+	var support_motion := _floor_provider(actor)
+	if support_motion:
 		frame.support = support_motion.key
-		frame.footing = support_motion.body.to_local(actor.global_position)
+		frame.footing = support_motion.target_node.to_local(actor.global_position)
 	var phase := roll_phase(actor)
 	if phase >= 0:
 		frame.roll_phase = phase

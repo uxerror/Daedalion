@@ -178,6 +178,7 @@ func bind_level(root: Node, start: Transform3D, key: String) -> void:
 			bodies.track(id, node)
 		if (
 			node is RigidBody3D
+			and not node.has_meta(&"cogito_motion")
 			and not (node.get_parent() is BoneAttachment3D and node.owner is CogitoNPC)
 		):
 			bodies.track(id, node)

@@ -1,14 +1,28 @@
 extends RefCounted
-## A room-bound door's collision trajectory in its stationary parent's coordinates.
+## One collider's tick-addressed trajectory in its parent's coordinates.
 ## Each segment starts at its predecessor's evaluated pose. Fractional ticks preserve
 ## the authored duration and allow the renderer to sample between physics ticks.
 
 const Rotation := preload("net_support_rotation.gd")
 
-var body: AnimatableBody3D
+const HISTORY := 128
+
+var body: PhysicsBody3D
+var target_node: Node3D
+var world: Node
+var ancestor: RefCounted
+var parent_frame := Transform3D.IDENTITY
+var tracks := {}
+var available := true
+var collision_shape: CollisionShape3D
+var passive := false
 var door: CogitoDoor
 var key: int
 var shown: Transform3D
+var _original_shape: Shape3D
+var _initial_shape := {}
+var _applied_shape := {}
+var _original_mode: PhysicsServer3D.BodyMode
 var _first_mesh_pose: Transform3D
 var _submitted := false
 var _curves: Dictionary[int, Rotation] = {}
@@ -19,6 +33,19 @@ var _server: bool
 var _resting := false
 var _visual_offset := false
 var _follow_segment := false
+
+
+## Resolve the actual contacted hull before falling back to the body trajectory.
+static func for_contact(node: Object, shape_index := -1) -> RefCounted:
+	var motion: RefCounted
+	if shape_index >= 0 and node is CollisionObject3D:
+		var owner_id: int = node.shape_find_owner(shape_index)
+		var shape: Object = node.shape_owner_get_owner(owner_id)
+		if shape and shape.has_meta(&"cogito_motion"):
+			motion = shape.get_meta(&"cogito_motion")
+	if not motion and is_instance_valid(node) and node.has_meta(&"cogito_motion"):
+		motion = node.get_meta(&"cogito_motion")
+	return motion if motion and motion.available else null
 
 
 static func accepts(node: CogitoDoor) -> bool:
@@ -32,28 +59,33 @@ static func accepts(node: CogitoDoor) -> bool:
 	return true
 
 
-func _init(node: CogitoDoor, identity: int, local_visuals := false) -> void:
-	door = node
-	body = (node as Node3D) as AnimatableBody3D
+func _init(node: Node3D, identity: int, local_visuals := false, stationary := false) -> void:
+	target_node = node
+	body = node as PhysicsBody3D
+	door = node as CogitoDoor
 	key = identity
-	_sync = body.sync_to_physics
-	body.sync_to_physics = false
-	# Install the pose immediately in the query space. A kinematic target in Jolt
-	# otherwise becomes queryable on the next physics update, too late for replay.
-	_server = body.multiplayer.is_server()
-	if not _server:
-		PhysicsServer3D.body_set_mode(body.get_rid(), PhysicsServer3D.BODY_MODE_STATIC)
-	if not _server or local_visuals:
-		_meshes = body.find_children("*", "VisualInstance3D", true, false)
+	passive = stationary
+	_server = node.multiplayer.is_server()
+	if body and not passive:
+		_original_mode = PhysicsServer3D.body_get_mode(body.get_rid())
+		if body is AnimatableBody3D:
+			_sync = body.sync_to_physics
+			body.sync_to_physics = false
+		var mode := (
+			PhysicsServer3D.BODY_MODE_KINEMATIC if _server else PhysicsServer3D.BODY_MODE_STATIC
+		)
+		PhysicsServer3D.body_set_mode(body.get_rid(), mode)
+	if not passive and (not _server or local_visuals):
+		_meshes = node.find_children("*", "VisualInstance3D", true, false)
 	hold()
 
 
 func hold() -> void:
-	shown = body.global_transform
+	shown = target_node.global_transform
 	_resting = false
 	_curves.clear()
 	_segments.clear()
-	_segments.append(segment(0, body.transform, body.transform, 0))
+	_segments.append(segment(0, target_node.transform, target_node.transform, 0))
 
 
 func segment(tick: int, origin: Transform3D, end: Transform3D, duration: float) -> Dictionary:
@@ -95,26 +127,81 @@ func latest() -> Dictionary:
 
 ## A join or save need only reconstruct the retained command window. Long-running
 ## angular motion gets a fresh initial value at the earliest required tick.
-func baseline(tick: int) -> Dictionary:
-	var row := latest()
-	if not _curves.has(row.tick) or tick - row.tick <= 128:
-		return row
-	var at := tick - 128
-	var start_pose := pose(at)
-	var curve := _curves[row.tick]
-	var angles := curve.angles_at(at - row.tick)
-	if curve.settled(at - row.tick):
-		return segment(at, start_pose, start_pose, 0)
-	var rebased := row.duplicate()
-	rebased.tick = at
-	rebased.from = start_pose
-	rebased.angles = angles
-	return rebased
+func history(tick: int) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	var first := _segments.size() - 1
+	while first > 0 and _segments[first].tick > tick - HISTORY:
+		first -= 1
+	for index in range(first, _segments.size()):
+		var row := _segments[index]
+		if index == first and _curves.has(row.tick) and row.tick < tick - HISTORY:
+			var at := tick - HISTORY
+			var curve := _curves[row.tick]
+			var start_pose := pose(at)
+			row = row.duplicate()
+			row.angles = curve.angles_at(at - row.tick)
+			row.tick = at
+			row.from = start_pose
+			if curve.settled(at - _segments[index].tick):
+				row = segment(at, start_pose, start_pose, 0)
+		rows.append(row)
+	return rows
+
+
+func bind_shape(properties: Array) -> void:
+	collision_shape = target_node as CollisionShape3D
+	if not collision_shape:
+		return
+	if not _original_shape:
+		_original_shape = collision_shape.shape
+		collision_shape.shape = _original_shape.duplicate()
+	for property: String in properties:
+		_initial_shape[property] = collision_shape.get_indexed(NodePath(property))
+
+
+func shape_at(tick: float) -> Dictionary:
+	var row := _row_at(tick)
+	if row.has("profile") and tracks.has(row.profile):
+		var values := _initial_shape.duplicate()
+		values.merge(tracks[row.profile].shape_at(row, tick), true)
+		return values
+	return row.get("shape", _initial_shape)
+
+
+func transition(tick: int, end: Transform3D, ticks: float, easing := 1.0) -> void:
+	var row := segment(tick, pose(tick), end, ticks)
+	row.easing = easing
+	if collision_shape:
+		row.shape = shape_at(tick)
+	install(row)
+
+
+## An authored procedural mover calls this at a server physics boundary.
+func move_to(end: Transform3D, seconds: float, easing := 1.0) -> void:
+	if world and world.multiplayer.is_server():
+		transition(world.support_tick, end, seconds * Engine.physics_ticks_per_second, easing)
+		world.scripted.publish(self)
+
+
+func velocity(tick: int, local_point := Vector3.ZERO) -> Vector3:
+	return displacement(tick, local_point) * Engine.physics_ticks_per_second
 
 
 func install(row: Dictionary) -> void:
+	if row.has("profile") and not tracks.has(row.profile):
+		if available:
+			push_warning(
+				"Unknown scripted collision profile on %s: %s" % [target_node, row.profile]
+			)
+		available = false
+		return
+	available = true
 	if latest() == row:
 		return
+	if not row.has("revision"):
+		row = row.duplicate()
+		row.revision = int(latest().get("revision", 0)) + 1
+		row.parent = ancestor.key if ancestor else 0
 	_resting = false
 	while not _segments.is_empty() and latest().tick >= row.tick:
 		_curves.erase(latest().tick)
@@ -123,18 +210,25 @@ func install(row: Dictionary) -> void:
 		_curves[row.tick] = Rotation.new(row)
 	_segments.append(row)
 	# Keep the predecessor of the oldest replayable tick, including long idle gaps.
-	while _segments.size() > 2 and _segments[1].tick < row.tick - 128:
+	while _segments.size() > 2 and _segments[1].tick < row.tick - HISTORY:
 		_curves.erase(_segments[0].tick)
 		_segments.pop_front()
 
 
-func pose(tick: float) -> Transform3D:
+func _row_at(tick: float) -> Dictionary:
 	var index := _segments.size() - 1
 	while index > 0 and _segments[index].tick > tick:
 		index -= 1
-	var row := _segments[index]
+	return _segments[index]
+
+
+## Local pose at a room tick. world_pose composes the entire scripted ancestry.
+func pose(tick: float) -> Transform3D:
+	var row := _row_at(tick)
 	var elapsed: float = tick - row.tick - row.get("delay", 0)
 	var start_pose: Transform3D = row.from
+	if row.has("profile"):
+		return tracks[row.profile].sample(row, tick)
 	if elapsed < 0:
 		return start_pose
 	if _curves.has(row.tick):
@@ -147,13 +241,19 @@ func pose(tick: float) -> Transform3D:
 		return row.to
 	var weight: float = elapsed / row.duration
 	var end: Transform3D = row.to
+	if row.has("easing"):
+		return start_pose.interpolate_with(end, ease(weight, row.easing))
 	start_pose.origin = start_pose.origin.lerp(end.origin, weight)
 	return start_pose
 
 
 func world_pose(tick: float) -> Transform3D:
-	var parent := body.get_parent_node_3d()
-	return parent.global_transform * pose(tick) if parent and not body.top_level else pose(tick)
+	if ancestor:
+		return ancestor.world_pose(tick) * parent_frame * pose(tick)
+	var parent := target_node.get_parent_node_3d()
+	return (
+		parent.global_transform * pose(tick) if parent and not target_node.top_level else pose(tick)
+	)
 
 
 func displacement(tick: int, local_point: Vector3) -> Vector3:
@@ -162,6 +262,8 @@ func displacement(tick: int, local_point: Vector3) -> Vector3:
 
 func _settled(tick: float) -> bool:
 	var row := latest()
+	if row.has("profile") and tracks[row.profile].loop:
+		return false
 	var age: float = tick - row.tick
 	return (
 		_curves[row.tick].settled(age)
@@ -171,11 +273,23 @@ func _settled(tick: float) -> bool:
 
 
 func drive(tick: int) -> void:
+	if not available:
+		return
+	if collision_shape:
+		var values := shape_at(tick)
+		if values != _applied_shape:
+			for property: String in values:
+				collision_shape.set_indexed(NodePath(property), values[property])
+			_applied_shape = values
 	var settled := _settled(tick)
-	if _resting and settled:
+	if _resting and settled and not ancestor and target_node.transform == pose(tick):
 		return
 	_resting = settled
 	var evaluated := pose(tick)
+	if not body or target_node != body:
+		target_node.transform = evaluated
+		target_node.force_update_transform()
+		return
 	var rid := body.get_rid()
 	var snap := false
 	if _server:
@@ -204,24 +318,29 @@ func drive(tick: int) -> void:
 ## A live segment may arrive several predicted ticks into its travel. Advance translation
 ## from the last displayed pose, with 15% headroom to recover the delay. Baselines snap.
 func follow_segment(live: bool) -> void:
-	_follow_segment = live and door.door_type == CogitoDoor.DoorType.SLIDING
+	_follow_segment = live and latest().duration > 0 and not latest().has("profile")
 
 
 func present(visual: Transform3D, delta: float) -> void:
-	if _resting and not _visual_offset and shown == visual and visual == body.global_transform:
+	if (
+		_resting
+		and not _visual_offset
+		and shown == visual
+		and visual == target_node.global_transform
+	):
 		return
-	if _follow_segment:
+	if _follow_segment and not ancestor:
 		var row := latest()
 		var origin: Transform3D = row.from
 		var end: Transform3D = row.to
 		var travel := end.origin - origin.origin
-		var parent := body.get_parent_node_3d()
-		if parent and not body.top_level:
+		var parent := target_node.get_parent_node_3d()
+		if parent and not target_node.top_level:
 			travel = parent.global_basis * travel
 		var speed := travel.length() * Engine.physics_ticks_per_second / maxf(1.0, row.duration)
 		visual.origin = shown.origin.move_toward(visual.origin, 1.15 * speed * delta)
 	shown = visual
-	var offset := visual * body.global_transform.affine_inverse()
+	var offset := visual * target_node.global_transform.affine_inverse()
 	_visual_offset = not offset.is_equal_approx(Transform3D.IDENTITY)
 	for mesh: VisualInstance3D in _meshes:
 		mesh.force_update_transform()
@@ -243,5 +362,11 @@ func displayed_attachment(marker: Node3D) -> Transform3D:
 func close() -> void:
 	for mesh: VisualInstance3D in _meshes:
 		RenderingServer.instance_set_transform(mesh.get_instance(), mesh.global_transform)
-	PhysicsServer3D.body_set_mode(body.get_rid(), PhysicsServer3D.BODY_MODE_KINEMATIC)
-	body.sync_to_physics = _sync
+	if collision_shape and _original_shape:
+		for property: String in _initial_shape:
+			collision_shape.set_indexed(NodePath(property), _initial_shape[property])
+		collision_shape.shape = _original_shape
+	if body and body == target_node and not passive:
+		PhysicsServer3D.body_set_mode(body.get_rid(), _original_mode)
+		if body is AnimatableBody3D:
+			body.sync_to_physics = _sync

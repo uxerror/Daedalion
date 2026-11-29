@@ -29,6 +29,7 @@ func _level(branch: Facade, key: String = "arena") -> Node:
 	_fixture(root, "Door", Vector3(0, 1, 15), Vector3(0, 0, 2))
 	_fixture(root, "Bank", Vector3(0, 1.25, -4.3), Vector3(0.75, 0.2, 0))
 	_fixture(root, "Gate", Vector3(10, 1, 15), Vector3.ZERO)
+	_fixture(root.get_node("Lift"), "ChildDoor", Vector3(0, 5, 0), Vector3.RIGHT)
 	branch.player_world.bind_level(root, Transform3D(Basis.IDENTITY, Vector3.UP), key)
 	return root
 
@@ -382,3 +383,26 @@ func _crossing(boarding: bool, rigid: bool, key: int) -> void:
 			print("PR8 CROSS boarding=", boarding, " rigid=", rigid, " delta=", displacement)
 			return
 	fail("Missing floor crossing")
+
+
+func test_parent_revision_history_survives_late_subscription() -> void:
+	await _ticks(35)
+	var lift := _door(_server, "Lift")
+	var child := _door(_server, "Lift/ChildDoor")
+	assert_object(child.net_support).is_not_null()
+	lift.open_door(null)
+	child.open_door(null)
+	await _ticks(15)
+	var boundary := _server.player_world.world.support_tick
+	lift.close_door(null)
+	await _ticks(3)
+	var late := _branch(3)
+	late.join("memory", 1804)
+	_level(late)
+	_pump()
+	for tick in range(boundary - 1, boundary + 2):
+		var expected := lift.net_support.world_pose(tick) * child.net_support.pose(tick)
+		for branch in [_server, _client, late]:
+			var seen := _door(branch, "Lift/ChildDoor")
+			var actual := seen.net_support.world_pose(tick)
+			assert_bool(actual.is_equal_approx(expected)).is_true()

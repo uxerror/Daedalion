@@ -832,7 +832,7 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 				is_player_collided = PhysicsServer3D.body_test_motion(self.get_rid(), test_motion_params, test_motion_result)
 				
 				if is_player_collided:
-					var rise := CogitoPressureplate.stair_rise(
+					var rise := CogitoMovementStep.Stairs.contact_rise(
 						test_motion_result, hull, transform3d.origin.y - step_height.y,
 						step_height.y, STEP_MAX_SLOPE_DEGREE, main_velocity.y > 0
 					)
@@ -860,7 +860,7 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 					is_player_collided = PhysicsServer3D.body_test_motion(self.get_rid(), test_motion_params, test_motion_result)
 					
 					if is_player_collided:
-						var rise := CogitoPressureplate.stair_rise(
+						var rise := CogitoMovementStep.Stairs.contact_rise(
 							test_motion_result, hull, transform3d.origin.y - step_height.y,
 							step_height.y, STEP_MAX_SLOPE_DEGREE, main_velocity.y > 0
 						)

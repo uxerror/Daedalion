@@ -70,6 +70,10 @@ func open(box: CogitoContainer, component: InteractionComponent, actor: CogitoPl
 		box.tree_exiting.connect(_removed.bind(box), CONNECT_ONE_SHOT)
 	model.refresh()
 	_serial = get_parent().travel.next_serial()
+	if _views.has(peer) and _views[peer].box != box:
+		forget(peer)
+	if box.uses_animation and not _has_viewer(box):
+		box.play_lid_animation(true)
 	_views[peer] = {"box": box, "component": component, "token": _serial}
 	resync(peer)
 	return {"ok": true, "view": "container"}
@@ -88,16 +92,23 @@ func _removed(box: CogitoContainer) -> void:
 	_models.erase(box)
 
 
+func _has_viewer(box: CogitoContainer) -> bool:
+	for view: Dictionary in _views.values():
+		if view.box == box:
+			return true
+	return false
+
+
 ## Release on disconnect, level change, dismissal or target removal.
 func forget(peer: int) -> void:
 	var view: Dictionary = _views.get(peer, {})
 	_views.erase(peer)
-	if not view.is_empty() and is_instance_valid(view.box) and view.box is LootDropContainer:
-		if view.box.marked_for_deletion and not view.box.is_queued_for_deletion():
-			for other: Dictionary in _views.values():
-				if other.box == view.box:
-					return
-			view.box._remove_container()
+	var box := view.get("box") as CogitoContainer
+	if is_instance_valid(box) and not box.is_queued_for_deletion() and not _has_viewer(box):
+		if box.uses_animation and box.is_inside_tree():
+			box.play_lid_animation(false)
+		if box is LootDropContainer and box.marked_for_deletion:
+			box._remove_container()
 
 
 @rpc("authority", "call_remote", "reliable", 2)

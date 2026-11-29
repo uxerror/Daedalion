@@ -60,6 +60,17 @@ func bind_node(node: Node) -> void:
 	node.tree_exiting.connect(_forget.bind(node, shapes), CONNECT_ONE_SHOT)
 
 
+func scripted_nodes() -> Array[Node]:
+	var nodes: Array[Node] = []
+	for node: Node in _profiles:
+		for rule: Profile in _profiles[node]:
+			if rule.simulation == SIM.SCRIPTED and not rule.blocking.is_empty():
+				if rule.blocking.all(func(shape: Node) -> bool: return for_shape(shape) == rule):
+					nodes.append(node)
+					break
+	return nodes
+
+
 func capabilities(node: Node) -> Array:
 	return _profiles.get(node, [])
 

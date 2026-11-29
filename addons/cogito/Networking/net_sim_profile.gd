@@ -10,6 +10,7 @@ const SCHEMA := 1
 var capability: StringName
 var simulation: Simulation
 var source: String
+var provider: RefCounted
 var capture: Callable
 var blocking: Array[Node] = []
 var hittable: Array[Node] = []

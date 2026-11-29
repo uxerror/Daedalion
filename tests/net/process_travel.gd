@@ -1,6 +1,7 @@
 extends Node
 ## Drives real demo doors using test-only files. All travel and gameplay use normal endpoints.
 
+const Scripted := preload("process_scripted.gd")
 const DemoPickups := preload("process_demo_pickups.gd")
 const LOBBY := "res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"
 const LAB := "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
@@ -53,6 +54,9 @@ class VolumeDriver:
 				cmd.add_edge(CogitoPlayerCommand.Action.JUMP)
 			if lift_jump_ticks >= 6:
 				phase = "lift_exit"
+		elif phase == "walk_panel":
+			cmd.yaw = 0
+			cmd.move = Vector2.UP
 		elif phase == "lift_exit":
 			cmd.move = Vector2.UP
 		elif phase == "ledge":
@@ -113,7 +117,8 @@ class PredictionRoute:
 func _ready() -> void:
 	process_priority = 100
 	if CogitoNet.is_server():
-		var err: Error = CogitoNet.player_world.travel.start(CogitoNet.starting_level(LOBBY))
+		var lane := Scripted.LANE if "ns3" in OS.get_cmdline_user_args() else LOBBY
+		var err: Error = CogitoNet.player_world.travel.start(CogitoNet.starting_level(lane))
 		if err != OK:
 			push_error("Cannot start travel fixture")
 			get_tree().quit(2)
@@ -153,7 +158,9 @@ func _physics_process(_delta: float) -> void:
 
 
 func _apply(cmd: Dictionary, travel: Node) -> void:
-	if cmd.op == "lane":
+	if cmd.op == "scripted":
+		Scripted.stage(travel.levels[Scripted.LANE], cmd.action, cmd.get("who", ""))
+	elif cmd.op == "lane":
 		var root: Node3D = travel.levels[LOBBY].active_level()
 		var lane := preload("../player/golden_level.tscn").instantiate() as Node3D
 		# Give the delayed server-pose path a landing before it turns to descend.
@@ -382,6 +389,8 @@ func _sample(travel: Node) -> void:
 			data.marker_y = marker_pose.origin.y
 			data.binding = lobby.world.binding()
 			data.observation = lobby.world.clock.displayed
+	if travel.levels.has(Scripted.LANE):
+		Scripted.sample(travel.levels[Scripted.LANE], data)
 	DemoPickups.sample(data, travel, LAB, LOBBY)
 	var player := local as CogitoPlayerAdvanced
 	data.seated = player != null and player.is_sitting

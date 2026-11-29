@@ -60,22 +60,28 @@ func interact(_player_interaction_component: PlayerInteractionComponent):
 
 
 func open():
-	if uses_animation:
-		animation_player.play(open_animation)
+	if uses_animation and not has_meta(&"cogito_net_world"):
+		play_lid_animation(true)
 	interaction_text = tr(text_when_open)
 	object_state_updated.emit(interaction_text)
 
 
 func close():
-	if uses_animation:
-		if use_reverse_open_as_close_anim:
-			animation_player.play_backwards(open_animation)
-		else:
-			animation_player.play(close_animation)
+	if uses_animation and not has_meta(&"cogito_net_world"):
+		play_lid_animation(false)
 	interaction_text = tr(text_when_closed)
 	object_state_updated.emit(interaction_text)
 	if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
 		container_closed.emit()
+
+
+func play_lid_animation(opened: bool) -> void:
+	if opened:
+		animation_player.play(open_animation)
+	elif use_reverse_open_as_close_anim:
+		animation_player.play_backwards(open_animation)
+	else:
+		animation_player.play(close_animation)
 
 
 func set_state():

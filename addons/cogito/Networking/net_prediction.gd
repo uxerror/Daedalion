@@ -492,9 +492,12 @@ func begin_tick() -> void:
 		if state.support_key and presented_support_key == state.support_key:
 			var world: Node = _actor.player_interaction_component.network_interactions.world
 			var motion: Variant = world.supports.get(state.support_key)
-			if motion and motion.door.door_type == CogitoDoor.DoorType.SLIDING:
+			if motion:
 				var tick := block.tick + newest - block.ack
-				var shift: Vector3 = motion.world_pose(tick).origin - presented_support_pose.origin
+				var shift: Vector3 = (
+					motion.world_pose(tick) * state.support_local
+					- presented_support_pose * state.support_local
+				)
 				old_origin += solver.world_from_room.basis.inverse() * shift
 				old_eye += shift
 		_smooth_restore(old_origin, old_eye, rigid_restore)
@@ -687,8 +690,12 @@ func _display_offset() -> void:
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
 		var motion: Variant = world.supports.get(presented_support_key)
-		if motion and motion.door.door_type == CogitoDoor.DoorType.SLIDING:
-			support_display_offset = motion.shown.origin - presented_support_pose.origin
+		if motion:
+			support_display_offset = (
+				(motion.shown * state.support_local - presented_support_pose * state.support_local)
+				if state
+				else Vector3.ZERO
+			)
 	_rig.position = (
 		_rig_rest + _actor.global_basis.inverse() * (_rig_offset + support_display_offset)
 	)

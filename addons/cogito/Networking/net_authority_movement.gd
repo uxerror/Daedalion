@@ -151,7 +151,7 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 func chart_ledge(actor: CogitoPlayerAdvanced) -> void:
 	var body := actor.ledge_collider as PhysicsBody3D
 	_legacy_ledge = room._moving_ledge(body)
-	var motion := room._support_motion(body)
+	var motion := Collision.Support.for_contact(body)
 	var local := actor.transform * actor.global_transform.affine_inverse()
 	actor._motion.ledge_target = local * actor.ledge_position
 	var capture := Collision.Contact.new()

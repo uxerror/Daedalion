@@ -215,9 +215,8 @@ def check_rc_route(run):
                             or sofa not in owner["contact_ticks"]["stood"]):
         raise CheckFailed(f"NS3 sofa crossing: {run['driver']}, {owner['contact_ticks']}")
     if route == "sofa" and owner["predicted_ticks"]:
-        if not any("loungeDesignSofa2" in e["collider"] for e in owner["events"]
-                   if e["kind"] == "suspend" and e["reason"] == "unsupported_contact"):
-            raise CheckFailed(f"NS3 sofa baseline: {owner['suspensions']}, {owner['contact_ticks']}")
+        if owner["suspensions"] or (owner["correction_cm"]["p95"] or 0) > 2:
+            raise CheckFailed(f"NS3 sofa: {owner['suspensions']}, {owner['correction_cm']}")
 
 
 def report_measurements(reports):
@@ -1706,6 +1705,48 @@ class Scenario:
                 raise CheckFailed("room observation disagreement on the Lobby lift")
         print("PASS NS1 late observer, independent return, rider, platform mesh and switch marker")
 
+    def ns3(self):
+        extra = ("--travel", "ns3")
+        self.port = 17777 if self.file_transport else available_port()
+        if self.file_transport:
+            self.bus = self.directory / "bus"
+            self.bus.mkdir()
+        self.server = self.fixture("Host", "authority", extra=extra)
+        self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+        owner = self.fixture("Ada", "client", extra=extra)
+        self.sample(owner, lambda s: "panel_x" in s and "Ada" in s["actors"])
+        self.order(self.server, op="scripted", action="start", who="Ada")
+        self.order(self.server, op="scripted", action="weight")
+        self.order(owner, op="volume_input", phase="walk_panel")
+        self.sample(self.server, lambda s: s["pressed"] and 8.2 < s["actors"]["Ada"][3] < 8.55)
+        self.order(self.server, op="scripted", action="panel_open")
+        passing = self.sample(self.server, lambda s: s["actors"]["Ada"][3] < 7.9)
+        if not 8.2 < passing["panel_x"] < 10:
+            raise CheckFailed(f"panel was not moving during crossing: {passing}")
+        self.sample(self.server, lambda s: s["occupants"] == 2)
+        self.sample(self.server, lambda s: s["occupants"] == 1 and s["actors"]["Ada"][3] < 3.3)
+        self.order(owner, op="volume_input", phase="idle")
+        self.sample(owner, lambda s: s["pressed"] and s["cap_gap"] < 0.001)
+        self.order(self.server, op="scripted", action="board", who="Ada")
+        guest = self.fixture("Ben", "client", extra=extra)
+        self.sample(guest, lambda s: "Ben" in s["actors"] and s["pressed"])
+        self.order(self.server, op="scripted", action="board", who="Ben")
+        self.sample(self.server, lambda s: all(s["grounded"].get(n) for n in ("Ada", "Ben"))
+                    and all(s["actors"][n][1] > 13 for n in ("Ada", "Ben")))
+        self.order(self.server, op="scripted", action="lift_up")
+        top = self.sample(self.server, lambda s: s["lift_y"] > 1.35)
+        self.order(self.server, op="scripted", action="lift_down")
+        down = self.sample(self.server, lambda s: s["boundary"] > top["boundary"] and s["lift_y"] < 1.2)
+        for peer in (owner, guest):
+            pose = self.sample(peer, lambda s: s["boundary"] == down["boundary"] and s["lift_y"] < 1.2)
+            if max(abs(a-b) for a, b in zip(pose["heights"], down["heights"])) > 0.0001:
+                raise CheckFailed(f"lift reversal at {down['boundary']}: {pose['heights']}")
+        for name in ("Ada", "Ben"):
+            if abs(down["actors"][name][2] - down["lift_y"] - 1.0) > 0.06:
+                raise CheckFailed(f"lost rider {name}: {down}")
+        print("PASS NS3 moving panel, occupied plate, late rider and two-rider reversal",
+              down["boundary"], down["heights"], flush=True)
+
     def ns0(self):
         for rtt in (16, 150):
             for route in (*NS0_ROUTES, "plate_walk", "plate_jump", "barrel_graze"):
@@ -1995,7 +2036,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

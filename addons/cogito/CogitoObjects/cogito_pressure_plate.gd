@@ -34,46 +34,25 @@ var player_interaction_component : PlayerInteractionComponent
 var _sensor: Area3D
 var _occupants: Array[PhysicsBody3D] = []
 var _was_frozen := false
-var _plate_visuals: Dictionary[Node3D, Vector3] = {}
+var _rise_probe := PhysicsTestMotionParameters3D.new()
+var _rise_paused := false
+var _offline_priority := 0
+var _was_freeze_mode: RigidBody3D.FreezeMode
 
 @onready var base: StaticBody3D = $Base
 
 
 func _ready():
 	add_to_group("save_object_state")
+	for surface in [base, plate_node]:
+		if surface:
+			surface.set_meta(&"cogito_walkable_box_top", true)
 	if not audio_stream_player_3d:
 		var players: Array[Node] = find_children("", "AudioStreamPlayer3D")
 		if len(players) > 0: audio_stream_player_3d = players[0]
 	
 	if audio_stream_player_3d:
 		audio_stream_player_3d.stream = activation_sound
-
-
-## At the shallow lip Jolt can return the rounded box edge rather than its top face.
-## Use the authored face only for the two plate bodies and within this tested step.
-static func stair_rise(hit: PhysicsTestMotionResult3D, player_hull: CollisionShape3D,
-		origin_y: float, height: float, max_slope: float, rising: bool) -> float:
-	var normal := hit.get_collision_normal()
-	var rise := CogitoMovementStep.Stairs.rise(normal, hit.get_remainder(), max_slope)
-	var body := hit.get_collider() as CollisionObject3D
-	var on_plate := body != null and body.get_parent() is CogitoPressureplate
-	if rising and (body is RigidBody3D or on_plate):
-		# A jump clears a prop with its vertical velocity. An air stair here can
-		# add a whole STEP_HEIGHT at a barrel rim and change which side lands.
-		return NAN
-	if not on_plate or not is_nan(rise) or normal.y <= 0 or not player_hull.shape is BoxShape3D:
-		return rise
-	var owner_id := body.shape_find_owner(hit.get_collider_shape())
-	var hull := body.shape_owner_get_owner(owner_id) as CollisionShape3D
-	if hull and hull.shape is BoxShape3D:
-		var up := hull.global_basis.y.normalized()
-		var top := hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
-		var half_height := (player_hull.shape as BoxShape3D).size.y * 0.5
-		var feet_y := origin_y + player_hull.position.y - half_height
-		var lift := top.y - feet_y
-		if up.angle_to(Vector3.UP) <= deg_to_rad(max_slope) and lift > 0 and lift <= height:
-			rise = lift
-	return rise
 
 
 func weigh_down():
@@ -83,6 +62,7 @@ func weigh_down():
 	
 	is_activated = true
 	if has_meta(&"cogito_net_world"):
+		_start_stroke()
 		net_changed.emit(&"down")
 	plate_activated.emit()
 	
@@ -103,7 +83,10 @@ func weigh_down():
 
 
 func _physics_process(_delta: float) -> void:
-	if _sensor or (is_inside_tree() and not multiplayer.is_server()):
+	if _sensor:
+		_check_rising_stroke()
+		return
+	if is_inside_tree() and not multiplayer.is_server():
 		return
 	if !is_activated and (plate_node.position - weighted_down_plate_position).length() <= 0.03:
 		weigh_down()
@@ -111,26 +94,58 @@ func _physics_process(_delta: float) -> void:
 		weight_lifted()
 
 
+## Pause before the next upward sweep would intrude into an occupant outside the sensor.
+func _check_rising_stroke() -> void:
+	if is_activated or not plate_node.has_meta(&"cogito_motion"):
+		return
+	var motion: RefCounted = plate_node.get_meta(&"cogito_motion")
+	var tick: int = motion.world.support_tick
+	var current: Transform3D = motion.pose(tick)
+	var remaining := unweighted_plate_position - current.origin
+	if remaining.is_zero_approx():
+		return
+	var step: Vector3 = motion.world_pose(tick + 1).origin - motion.world_pose(tick).origin
+	if _rise_paused:
+		step = global_basis * remaining.limit_length(0.01)
+	if step.is_zero_approx():
+		return
+	_rise_probe.from = motion.world_pose(tick)
+	_rise_probe.motion = step
+	var blocked := PhysicsServer3D.body_test_motion(plate_node.get_rid(), _rise_probe)
+	if blocked != _rise_paused:
+		_rise_paused = blocked
+		if blocked:
+			motion.transition(tick, current, 0)
+		else:
+			_start_stroke()
+		net_changed.emit(&"phase")
+
+
 func weight_lifted():
 	if is_inside_tree() and not multiplayer.is_server():
 		return
 	is_activated = false
 	if has_meta(&"cogito_net_world"):
+		_start_stroke()
 		net_changed.emit(&"up")
 	plate_deactivated.emit()
 
 
 func set_state():
 	var target := weighted_down_plate_position if is_activated else unweighted_plate_position
-	if _plate_visuals.is_empty():
-		plate_node.position = target
-	else:
-		# A foot or weight rests on the depressed tread. Replicated switch events
-		# animate the cap without raising a collision shape into an occupant.
-		plate_node.position = weighted_down_plate_position
-		var offset := plate_node.basis.inverse() * (target - weighted_down_plate_position)
-		for visual in _plate_visuals:
-			visual.position = _plate_visuals[visual] + offset
+	plate_node.position = target
+
+
+func _start_stroke() -> void:
+	_rise_paused = false
+	if not plate_node.has_meta(&"cogito_motion"):
+		set_state()
+		return
+	var motion: RefCounted = plate_node.get_meta(&"cogito_motion")
+	var tick: int = motion.world.support_tick
+	var end: Transform3D = motion.pose(tick)
+	end.origin = weighted_down_plate_position if is_activated else unweighted_plate_position
+	motion.transition(tick, end, tween_time * Engine.physics_ticks_per_second)
 
 
 func save():
@@ -178,6 +193,11 @@ func _on_plate_body_entered(body: Node) -> void:
 ## Use an overlap above the moving plate to count simultaneous authoritative occupants.
 func net_bind_authority() -> void:
 	net_bind_replica()
+	_offline_priority = process_physics_priority
+	process_physics_priority = -101
+	_rise_probe.exclude_bodies = [base.get_rid()]
+	_rise_probe.margin = 0.0001
+	set_physics_process(true)
 	_sensor = Area3D.new()
 	_sensor.collision_layer = 0
 	_sensor.collision_mask = 0xffffffff
@@ -207,28 +227,25 @@ func _net_enter(body: Node3D) -> void:
 		if body is CogitoPlayer:
 			player_interaction_component = body.player_interaction_component
 		weigh_down()
-		set_state()
 
 
 func _net_exit(body: Node3D) -> void:
 	_occupants.erase(body)
 	if _occupants.is_empty() and is_activated and allows_repeated_interaction:
 		weight_lifted()
-		set_state()
 
 
 ## Restore the original offline solver when ending a session in a running scene.
 func net_unbind() -> void:
 	if _sensor:
+		process_physics_priority = _offline_priority
 		_sensor.queue_free()
 		_sensor = null
 	_occupants.clear()
-	for visual in _plate_visuals:
-		visual.position = _plate_visuals[visual]
-	_plate_visuals.clear()
 	set_state()
 	set_physics_process(true)
 	if plate_node is RigidBody3D:
+		plate_node.freeze_mode = _was_freeze_mode
 		plate_node.freeze = _was_frozen
 
 
@@ -237,22 +254,30 @@ func net_bind_replica() -> void:
 	set_physics_process(false)
 	if plate_node is RigidBody3D:
 		_was_frozen = plate_node.freeze
+		_was_freeze_mode = plate_node.freeze_mode
+		plate_node.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		plate_node.freeze = true
-		for child in plate_node.get_children():
-			if child is VisualInstance3D:
-				_plate_visuals[child as Node3D] = child.position
 		set_state()
 
 
 ## State of the authoritative plate sensor.
 func net_state() -> Dictionary:
-	return {"pressed": is_activated}
+	var state := {"pressed": is_activated}
+	if plate_node.has_meta(&"cogito_motion"):
+		state.segment = plate_node.get_meta(&"cogito_motion").latest()
+	return state
 
 
 ## Position the plate without activating its targets.
-func apply_net_state(state: Dictionary, _silent: bool) -> void:
+func apply_net_state(state: Dictionary, silent: bool) -> void:
 	is_activated = state.pressed
-	set_state()
+	if state.has("segment") and plate_node.has_meta(&"cogito_motion"):
+		var motion: RefCounted = plate_node.get_meta(&"cogito_motion")
+		motion.world._install_motion(motion, state, silent)
+	else:
+		set_state()
+		if plate_node.has_meta(&"cogito_motion"):
+			plate_node.get_meta(&"cogito_motion").hold()
 
 
 ## Only the downstroke has a configured sound.

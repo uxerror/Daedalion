@@ -207,7 +207,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 21 peer by a protocol 22 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 22 peer by a protocol 23 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -435,7 +435,7 @@ python3 tools/check_multiplayer.py --file-transport --scenario measure --measure
 |---|---|
 | `carry` | One owner grabs the authored crate on the test floor, walks through 90° turns, crouches, stops, carries it against a wall and throws once. The RC displays delayed body playback. The fixture requires visible travel, open-space p95 above 2 cm, a held wall contact and the server's throw signal. NS5 changes the grip assertion. |
 | `shield` | P1 raises the crate between two players. P2 fires the equipped rifle along recorded sightlines. The four RC outcomes are holder, miss on the moving holder, crate and holder. In the last shot P2 still sees the shield as P1 lowers it. The test pairs accepted command sequences with the shooter's avatar and box view ticks. NS8 changes the present-time hit assertions. The subsequent two reload presses produce one confirmed start and one rejection while busy. NS6 adds tentative owner feedback to this baseline. |
-| `sofa` | A walk and two jumps cross the Lobby's actual `ENTRANCE_AREA/loungeDesignSofa2`. The server records footing on the sofa. The predicting owner suspends on `unsupported_contact`. NS3 changes that assertion. |
+| `sofa` | A walk and two jumps cross the Lobby's actual `ENTRANCE_AREA/loungeDesignSofa2`. The server records footing on the sofa. The owner must have zero suspensions and p95 correction at most 2 cm. The route also brushes the loose plant beyond the sofa. |
 | `plate_walk`, `plate_jump`, `barrel_graze` | The Laboratory routes reuse `prop_route.gd`. The owner stands on the loaded plate and walks at least 1.6 m. The jump touches the plate assembly and rises at least 0.5 m. The graze pushes `barrel2` and travels at least 2 m. NS3 owns the plate implementation and NS4 the barrel. These travel floors continue to apply. |
 
 The JSON reports retain the following samples and counts for later comparisons.
@@ -605,3 +605,37 @@ again. Each shield run had one confirmed reload and one rejection.
 | Carry | 150 | 104.487 / 104.487 | 308.052 / 306.643 |
 | Shield | 16 | 97.228 / 97.228 | 238.933 / 238.469 |
 | Shield | 150 | 97.228 / 97.228 | 312.918 / 310.391 |
+
+## NS3 collider qualification
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns3` for the
+dedicated two-client lane. The driver first walks into a closed panel, crosses while
+its clip opens, steps onto and off an occupied plate, then rides a reversing lift with
+a late joiner. The harness compares T−1/T/T+1 on both peers at the server's reversal.
+The four memory tests in `net_scripted_tracks_test.gd` cover the animated panel and
+shape, save/restore, authored fridge grants, crate and two-player occupancy, and
+walking through the opening. The support suite also tests parent composition at a
+late subscription. The switch handoff regression exercises an eased authoritative
+revision while the owner keeps walking. Use `--scenario ns0` for paired 16/150 ms
+sofa, plate, barrel, carry and shield measurements.
+
+The NS1 audit contains 2,072 Scripted shape rows across packaged scenes and prefabs.
+Counted by local rule, 1,966 are constant (1,887 static geometry, 23 button, 32
+switch, 3 wheel, 3 static interactable, 15 furniture and 3 plate base). There are
+29 sliding-door/lift shapes, 30 angular door shapes, 3 plate treads and 10 baked
+fridge leaves. The remaining 34 are projectile templates. Live network projectiles
+are swept value records with a separate launch/impact lifecycle. Shapes mounted
+on a moving parent compose that parent's motion in addition to their local rule.
+
+On file transport the default sofa brush covered 4.602 m at both 16 and 150 ms RTT.
+NS2 recorded two and one unsupported-contact suspensions, respectively. NS3 recorded
+zero at each RTT. Conditional correction p95 was 1.561 and 1.243 cm over seven
+corrections per run. Plate walk travelled 2.553 m and rose 0.195 m with the moving
+tread. Plate jump travelled 1.938 m and rose 0.850 m. Both pressed the plate.
+All three movement configurations passed 594 gdUnit cases and 18 process scenarios.
+
+For GUI review, put two players on Lobby Platform and reverse it during travel.
+From each window compare feet, mesh and switch marker. Open and close a fridge
+while the other player brushes its leaves. In the Laboratory walk and jump onto
+the plate, leave a crate, step off, and remove the crate. Compare the tread and
+cap through release. Repeat at 16 and 150 ms and join a third window mid-motion.

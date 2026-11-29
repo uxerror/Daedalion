@@ -4,10 +4,10 @@ extends Node
 ## Emitted on a replica after a live presentation event for this revision.
 signal presented(entity: String, revision: int, event: StringName)
 
-const Config := preload("net_config.gd")
 const ANIMATION := preload("net_animation.gd")
 const ENTITIES := preload("net_entities.gd")
 const Support := preload("net_support_motion.gd")
+const ScriptedRoom := preload("net_scripted_room.gd")
 const Clock := preload("net_room_clock.gd")
 const CHUNK_SIZE := 32
 
@@ -20,6 +20,7 @@ var holders: Dictionary[String, String] = {}
 var supports: Dictionary[int, Support] = {}
 var support_tick := 0
 var clock: Clock
+var scripted := ScriptedRoom.new()
 var _ambiguous := {}
 var _animations: Array[ANIMATION] = []
 var _states := {}
@@ -35,33 +36,61 @@ func _ready() -> void:
 	set_physics_process(false)
 
 
-func bind_support(node: CogitoDoor, id: String) -> Support:
+func bind_support(node: Node3D, id: String) -> Support:
 	var key := id.hash()
 	if key == 0 or _ambiguous.has(key):
 		return null
 	if supports.has(key):
 		var previous := supports[key]
-		if previous.door == node:
+		if previous.target_node == node:
 			return previous
 		_ambiguous[key] = true
-		previous.door.net_support = null
-		previous.close()
-		_states[entities.id_for(previous.door)] = previous.door.net_state()
-		supports.erase(key)
+		_remove_support(previous.target_node, key)
 		return null
 	var motion := Support.new(node, key)
+	motion.world = self
+	node.set_meta(&"cogito_motion", motion)
 	node.tree_exiting.connect(_remove_support.bind(node, key), CONNECT_ONE_SHOT)
 	supports[key] = motion
 	set_physics_process(true)
 	return motion
 
 
-func _remove_support(node: CogitoDoor, key: int) -> void:
-	if supports.has(key) and supports[key].door == node:
-		node.net_support.close()
+func _remove_support(node: Node3D, key: int) -> void:
+	if not supports.has(key) or supports[key].target_node != node:
+		return
+	var remove := _remove_support.bind(node, key)
+	if node.tree_exiting.is_connected(remove):
+		node.tree_exiting.disconnect(remove)
+	scripted.ordered.erase(supports[key])
+	supports[key].close()
+	node.remove_meta(&"cogito_motion")
+	if node is CogitoDoor:
 		node.net_support = null
-		supports.erase(key)
-		set_physics_process(not supports.is_empty())
+	supports.erase(key)
+	set_physics_process(not supports.is_empty())
+
+
+func _install_motion(motion: Support, data: Dictionary, snap: bool) -> void:
+	var viewer: CogitoPlayerAdvanced = get_parent().local_actor
+	if viewer and viewer.owner_prediction and motion.latest() != data.segment:
+		var prediction := viewer.owner_prediction
+		prediction.support_changed = true
+		if prediction.presented_support_key and not prediction.queued:
+			prediction.queued = prediction.baseline
+	for row: Dictionary in data.get("history", []):
+		motion.install(row)
+	motion.install(data.segment)
+	motion.follow_segment(not snap)
+	motion.drive(data.get("sample_tick", support_tick))
+
+
+func _with_history(state: Dictionary, motion: Support) -> Dictionary:
+	var row := state.duplicate()
+	row.history = motion.history(support_tick)
+	row.segment = row.history.back()
+	row.sample_tick = support_tick
+	return row
 
 
 func observe_tick(tick: int) -> void:
@@ -72,6 +101,7 @@ func _physics_process(_dt: float) -> void:
 	if not entities.root.can_process():
 		return
 	if multiplayer.is_server():
+		scripted.update_tracks(get_parent()._tick + 1)
 		drive_supports(get_parent()._tick + 1)
 	elif clock.latest >= 0:
 		var viewer: CogitoPlayerAdvanced = get_parent().local_actor
@@ -86,15 +116,15 @@ func _physics_process(_dt: float) -> void:
 
 func drive_supports(tick: int) -> void:
 	support_tick = tick
-	for key: int in supports:
-		supports[key].drive(tick)
+	for motion in scripted.ordered:
+		motion.drive(tick)
 
 
 func present_supports(delta := 1.0 / 60) -> float:
 	var render_tick := clock.sample(Engine.physics_ticks_per_second)
 	if render_tick >= 0:
-		for key: int in supports:
-			supports[key].present(_support_target(key, render_tick), delta)
+		for motion in scripted.ordered:
+			motion.present(_support_target(motion.key, render_tick), delta)
 	return render_tick
 
 
@@ -108,7 +138,10 @@ func _support_target(key: int, remote_tick: float) -> Transform3D:
 	if viewer and viewer.owner_prediction and viewer.owner_prediction.active:
 		if viewer.owner_prediction.presented_support_key == key:
 			return viewer.owner_prediction.presented_support_pose
-	return supports[key].world_pose(remote_tick)
+	var motion := supports[key]
+	if motion.ancestor:
+		return motion.ancestor.shown * motion.parent_frame * motion.pose(remote_tick)
+	return motion.world_pose(remote_tick)
 
 
 ## Capture each adapter in its own coordinate space, including unobserved tombstones.
@@ -116,13 +149,20 @@ func capture() -> Dictionary:
 	var records := _states.duplicate(true)
 	for id: String in records:
 		var node := entities.live_object(id)
+		var motion: Support = scripted.by_address.get(id)
+		if motion:
+			records[id] = _with_history({}, motion)
+			records[id].saved_tick = support_tick
 		if not node:
 			continue
 		if node.has_method("net_state"):
 			records[id] = node.net_state()
 			if node is CogitoDoor and node.net_support:
-				records[id].segment = node.net_support.baseline(support_tick)
+				records[id] = _with_history(records[id], node.net_support)
 				records[id].saved_tick = support_tick
+		if node is CogitoPressureplate and node.plate_node.has_meta(&"cogito_motion"):
+			records[id] = _with_history(records[id], node.plate_node.get_meta(&"cogito_motion"))
+			records[id].saved_tick = support_tick
 		if node is CogitoSittable:
 			records[id].occupant = ""
 		if node is CogitoNPC:
@@ -134,14 +174,21 @@ func capture() -> Dictionary:
 
 ## Install durable records before the first subscription. Runtime ids remain reserved.
 func restore(records: Dictionary) -> Error:
+	var restored_motion := false
 	for id: String in records:
 		if id.begins_with("runtime:"):
 			get_parent().spawner.reserve_id(id)
 		var row: Dictionary = records[id]
 		var door := entities.live_object(id) as CogitoDoor
-		if door and door.net_support and row.has("segment"):
+		if row.has("segment"):
+			restored_motion = true
 			row = row.duplicate(true)
-			row.segment.tick += support_tick - int(row.get("saved_tick", support_tick))
+			var shift := support_tick - int(row.get("saved_tick", support_tick))
+			row.segment = row.segment.duplicate()
+			row.segment.tick += shift
+			for prior: Dictionary in row.get("history", []):
+				prior.tick += shift
+			row.sample_tick = support_tick
 			row.erase("saved_tick")
 		apply_state(id, 1, row, true)
 		if door:
@@ -156,6 +203,8 @@ func restore(records: Dictionary) -> Error:
 		if node is CogitoSnapSlot:
 			node.restore_network_binding(entities.live_object(node.snapped_id))
 			_states[id] = node.net_state()
+	if restored_motion:
+		scripted.restore_playback(support_tick)
 	return OK
 
 
@@ -166,23 +215,13 @@ func bind(root: Node, key: String) -> void:
 	_client_binding = _generation
 	entities.registered.connect(_runtime_registered)
 	entities.bind(root, key, _generation if multiplayer.is_server() else 0)
-	var enabled := multiplayer.is_server() and Config.movement_enabled("COGITO_AUTHORITY_MOVEMENT")
 	for id in entities.objects:
 		var node := entities.objects[id]
 		if node is CogitoDoor:
 			node.solo_slide = null
 		node.set_meta(&"cogito_net_world", self)
-		# A room-mounted, unanimated switch (e.g. a Laboratory lamp) only
-		# changes lights/meshes. A child of a moving mechanism has no such contract.
-		if node is CogitoSwitch and node is AnimatableBody3D:
-			if node.get_parent() == root and not node.animation_player:
-				node.set_meta(&"cogito_fixed_switch_pose", node.global_transform)
-		if multiplayer.is_server() and node is CogitoDoor and Support.accepts(node):
-			if enabled:
-				node.net_support = bind_support(node, id)
-			else:
-				# Observe the legacy tween without driving its collider.
-				get_parent().bodies.track(id, node)
+		if node is CogitoDoor and node is AnimatableBody3D:
+			node.net_support = bind_support(node, id)
 		revisions[id] = 0
 		_watch_area(id, node)
 		if node.has_method("net_state"):
@@ -204,13 +243,16 @@ func bind(root: Node, key: String) -> void:
 				if node.has_method("net_bind_replica"):
 					node.net_bind_replica()
 
+	scripted.bind(self, root)
+
 
 func _runtime_registered(id: String, node: Node) -> void:
 	node.set_meta(&"cogito_net_world", self)
 	revisions.get_or_add(id, 0)
 	_watch_area(id, node)
 	get_parent().elements.track(id, node)
-	if node is RigidBody3D or node is NetNpcCorpse:
+	scripted.bind_spawn(node, id)
+	if (node is RigidBody3D or node is NetNpcCorpse) and not node.has_meta(&"cogito_motion"):
 		get_parent().bodies.track(id, node)
 
 
@@ -245,6 +287,9 @@ func binding() -> int:
 
 ## Release subscriptions before another level reuses these authored ids.
 func clear() -> void:
+	scripted.clear()
+	for key: int in supports.keys():
+		_remove_support(supports[key].target_node, key)
 	for animation in _animations:
 		animation.restore()
 	_animations.clear()
@@ -254,10 +299,6 @@ func clear() -> void:
 			continue
 		if node is CogitoElementArea and node.enabled_changed.is_connected(_area_enabled.bind(id)):
 			node.enabled_changed.disconnect(_area_enabled.bind(id))
-		if node is CogitoDoor:
-			var remove := _remove_support.bind(node, id.hash())
-			if node.tree_exiting.is_connected(remove):
-				node.tree_exiting.disconnect(remove)
 		if node.has_method("net_unbind"):
 			node.net_unbind()
 		node.remove_meta(&"cogito_net_world")
@@ -336,7 +377,9 @@ func subscribe(peer: int, nonce: int) -> void:
 			):
 				continue
 			state = node.network_state.at_send_time(node.net_state())
-		if not node and not state.get("removed", false):
+		if scripted.by_address.has(id):
+			state = _with_history({}, scripted.by_address[id])
+		elif not node and not state.get("removed", false):
 			continue
 		# Spawner specs carry a global pose; refresh it for objects that moved since spawn.
 		# Authored adapters (the spinner's local knob pose) keep their own meaning.
@@ -344,9 +387,9 @@ func subscribe(peer: int, nonce: int) -> void:
 			state = state.duplicate()
 			state.pose = node.frame_root() if node is NetNpcCorpse else node.global_transform
 		if node is CogitoDoor and node.net_support:
-			state = node.net_state()
-			state.segment = node.net_support.baseline(support_tick)
-			state.sample_tick = support_tick
+			state = _with_history(node.net_state(), node.net_support)
+		if node is CogitoPressureplate and node.plate_node.has_meta(&"cogito_motion"):
+			state = _with_history(node.net_state(), node.plate_node.get_meta(&"cogito_motion"))
 		var row := [id, revisions[id], state]
 		if holders.has(id):
 			row.append(holders[id])
@@ -369,6 +412,7 @@ func _baseline(key: String, epoch: int, nonce: int, rows: Array, last: bool) -> 
 			holders[row[0]] = row[3]
 	if last:
 		entities.epoch = epoch
+		scripted.link_parents()
 		_awaiting_avatar = true
 		acknowledge_local_avatar()
 
@@ -476,6 +520,11 @@ func _delta(key: String, epoch: int, change: Array) -> void:
 
 ## Install authoritative fields. Return true for devices that accept a live presentation event.
 func apply_state(id: String, revision: int, state: Dictionary, silent: bool) -> bool:
+	if scripted.by_address.has(id) and state.has("segment"):
+		_install_motion(scripted.by_address[id], state, silent)
+		revisions[id] = revision
+		_states[id] = state
+		return false
 	if state.is_empty():
 		revisions[id] = revision
 		return false

@@ -74,7 +74,7 @@ class Contact:
 		support_local = Vector3.ZERO
 		support_velocity = Vector3.ZERO
 		if motion:
-			var world: Node = motion.door.get_meta(&"cogito_net_world")
+			var world: Node = motion.world
 			support_key = motion.key
 			support_local = motion.world_pose(world.support_tick).affine_inverse() * point
 			support_velocity = motion.displacement(world.support_tick, support_local) / dt
@@ -158,10 +158,6 @@ func set_exclusions(bodies: Array[RID]) -> void:
 	_head.exclude = bodies
 
 
-func _support_motion(node: Object) -> Support:
-	return node.net_support if is_instance_valid(node) and node is CogitoDoor else null
-
-
 func prepare_support(s: CogitoMovementState, tick := -1) -> bool:
 	var api := _actor.player_interaction_component.network_interactions
 	if not api:
@@ -172,7 +168,7 @@ func prepare_support(s: CogitoMovementState, tick := -1) -> bool:
 	if s.support_key == 0:
 		return true
 	var motion: Support = world.supports.get(s.support_key)
-	if not motion:
+	if not motion or not motion.available:
 		return false
 	if s.mode == MODE.LEDGE_CLIMBING:
 		var target := motion.world_pose(world.support_tick) * s.support_local
@@ -202,7 +198,9 @@ func support(pose: Transform3D, standing: bool) -> Contact:
 			result.floor_normal = normal
 			result.dynamic_floor = _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
-			result.floor_support = _support_motion(_hit.get_collider())
+			result.floor_support = Support.for_contact(
+				_hit.get_collider(), _hit.get_collider_shape()
+			)
 	PhysicsServer3D.body_set_collision_mask(body, 0)
 	return result
 
@@ -299,7 +297,7 @@ func _moving_ledge(body: PhysicsBody3D) -> bool:
 	return (
 		_moving_rigid(body)
 		if body is RigidBody3D
-		else not _support_motion(body) and LEDGE.moving(body)
+		else not Support.for_contact(body) and LEDGE.moving(body)
 	)
 
 
@@ -371,7 +369,7 @@ func _step_probe(
 	)
 	# A moving loose prop has no stable tread for a speculative stair.
 	var tread := _hit.get_collider() as RigidBody3D
-	var rise := CogitoPressureplate.stair_rise(
+	var rise := CogitoMovementStep.Stairs.contact_rise(
 		_hit, hull, pose.origin.y - height.y, height.y, profile.step_max_slope_degree, forward.y > 0
 	)
 	if not up:
@@ -390,7 +388,7 @@ func _step_probe(
 func _dynamic_contact(floor_hit := false) -> bool:
 	var object := _hit.get_collider()
 	var dynamic := false
-	if _support_motion(object):
+	if Support.for_contact(object):
 		return false
 	if is_instance_valid(_climb_body) and object == _climb_body and not _moving_ledge(_climb_body):
 		return false
@@ -398,7 +396,7 @@ func _dynamic_contact(floor_hit := false) -> bool:
 		dynamic = floor_hit and _moving_rigid(object)
 	elif object is StaticBody3D:
 		dynamic = (
-			(object is AnimatableBody3D and not _fixed_switch(object))
+			object is AnimatableBody3D
 			or object.constant_linear_velocity != Vector3.ZERO
 			or object.constant_angular_velocity != Vector3.ZERO
 		)
@@ -418,27 +416,6 @@ func _moving_rigid(body: RigidBody3D) -> bool:
 			body.linear_velocity.length_squared() > 0.0001
 			or body.angular_velocity.length_squared() > 0.0001
 		)
-	)
-
-
-func _fixed_switch(body: AnimatableBody3D) -> bool:
-	if not body.has_meta(&"cogito_fixed_switch_pose"):
-		return false
-	var rest: Transform3D = body.get_meta(&"cogito_fixed_switch_pose")
-	# Jolt normalizes the authored lamp basis and reports about 4e-6 rad/s at rest.
-	# Compare to the absolute bind pose so slow accumulation still leaves this branch.
-	if not body.global_basis.is_equal_approx(rest.basis):
-		return false
-	var linear: Vector3 = PhysicsServer3D.body_get_state(
-		body.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY
-	)
-	var angular: Vector3 = PhysicsServer3D.body_get_state(
-		body.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY
-	)
-	return (
-		body.global_position.distance_squared_to(rest.origin) <= 1e-10
-		and linear.length_squared() <= 1e-10
-		and angular.length_squared() <= 1e-10
 	)
 
 
@@ -495,7 +472,7 @@ func _attachment(s: CogitoMovementState, result: Contact, dt: float) -> void:
 		result.floor_support = null
 	var point := result.pose.origin
 	if s.mode == MODE.LEDGE_CLIMBING:
-		motion = _support_motion(_climb_body)
+		motion = Support.for_contact(_climb_body)
 		var parent := _actor.get_parent_node_3d()
 		point = (
 			parent.to_global(s.ledge_target) if parent and not _actor.top_level else s.ledge_target
@@ -541,7 +518,7 @@ func solve(
 	if result.stair.y < 0 and _sweep(body, result.pose, Vector3.DOWN * _snap, true):
 		var footing := _hit.get_collider() as Node
 		prop_contact = (
-			footing is RigidBody3D or (footing and footing.get_parent() is CogitoPressureplate)
+			footing is RigidBody3D or (footing and footing.has_meta(&"cogito_walkable_box_top"))
 		)
 	result.pose.origin += result.stair
 	var motion := result.velocity * dt
@@ -573,7 +550,9 @@ func solve(
 		var remainder := _hit.get_remainder()
 		if normal.y >= _floor_cos:
 			result.floor_normal = normal
-			result.floor_support = _support_motion(_hit.get_collider())
+			result.floor_support = Support.for_contact(
+				_hit.get_collider(), _hit.get_collider_shape()
+			)
 			result.dynamic_floor = result.velocity.y <= 0 and _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
 			if result.velocity.y <= 0:
@@ -607,7 +586,9 @@ func solve(
 			prop_contact = prop_contact or _hit.get_collider() is RigidBody3D
 			result.legacy = result.legacy or _dynamic_contact()
 			result.floor_normal = normal
-			result.floor_support = _support_motion(_hit.get_collider())
+			result.floor_support = Support.for_contact(
+				_hit.get_collider(), _hit.get_collider_shape()
+			)
 			result.dynamic_floor = _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
 			var travel := _hit.get_travel()

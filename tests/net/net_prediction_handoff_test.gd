@@ -79,19 +79,26 @@ func test_suspending_ahead_of_last_pose_limits_the_first_render_step() -> void:
 	assert_float(actor.camera.global_position.distance_to(start)).is_less(0.075)
 
 
-func test_fixed_room_switch_blocks_motion_and_moved_switch_suspends() -> void:
+func test_scripted_switch_blocks_walking_until_authoritative_revision() -> void:
 	await _ticks(45)
 	_driver.walking = true
 	await _ticks(24)
 	var prediction := _owner.prediction
 	assert_bool(prediction.active).is_true()
 	assert_bool(prediction.state.on_wall).is_true()
-	var lamp: AnimatableBody3D = _client.player_world.active_level().get_node("FixedLamp")
-	lamp.position.z += 0.05
-	await _ticks(1)
-	await _ticks(1)
-	assert_bool(prediction.active).is_false()
-	assert_str(prediction.reason).is_equal("unsupported_contact")
+	var lamp: AnimatableBody3D = _server.player_world.active_level().get_node("FixedLamp")
+	var motion: RefCounted = lamp.get_meta(&"cogito_motion")
+	var tick: int = motion.world.support_tick
+	var end := lamp.transform
+	end.origin += Vector3.RIGHT * 3
+	var start_z := _owner.actor.position.z
+	motion.move_to(end, 0.25, 2.0)
+	await _ticks(36)
+	var copy: Node = _client.player_world.active_level().get_node("FixedLamp")
+	var replica: RefCounted = copy.get_meta(&"cogito_motion")
+	assert_vector(replica.pose(tick + 8).origin).is_equal(motion.pose(tick + 8).origin)
+	assert_bool(prediction.active).is_true()
+	assert_float(start_z - _owner.actor.position.z).is_greater(0.5)
 
 
 func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() -> void:

@@ -521,13 +521,15 @@ func apply_net_state(state: Dictionary, silent: bool) -> void:
 	var moved := is_open != bool(state.open)
 	is_open = state.open
 	is_locked = state.locked
-	if state.has("segment") and SupportMotion.accepts(self) and not multiplayer.is_server():
+	if state.has("segment") and not multiplayer.is_server():
 		var world: Node = get_meta(&"cogito_net_world")
 		if not net_support:
 			net_support = world.bind_support(self, world.entities.id_for(self))
 		world.observe_tick(state.get("sample_tick", state.segment.tick))
 	if moved or silent:
 		_net_motion.apply(self, state, silent)
+	elif net_support and state.has("segment"):
+		net_support.world._install_motion(net_support, state, silent)
 	interaction_text = interaction_text_when_open if is_open else interaction_text_when_closed
 	lock_interaction_text = (
 		interaction_text_when_locked if is_locked else interaction_text_when_unlocked
