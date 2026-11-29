@@ -334,6 +334,7 @@ metadata/cogito_persistent_id = "level:box"
 
 [node name="Vendor" parent="." instance=ExtResource("vendor")]
 position = Vector3(35, 0, 0)
+rotation = Vector3(0, 1.5707963, 0)
 
 [node name="West" type="StaticBody3D" parent="."]
 position = Vector3(-24, 1.5, -6)

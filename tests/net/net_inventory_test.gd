@@ -271,34 +271,6 @@ func test_container_grid_take_all_and_owner_quickslot_ui(_timeout := 15000) -> v
 	b.local_player().player_hud.set_inventory_visibility(false)
 
 
-func test_vendor_buys_and_sells_at_authored_price() -> void:
-	var server := _branch(1)
-	server.start_server({"save_dir": "user://net/trade"})
-	var level := _arena(server)
-	var client := _observer(2)
-	var actor := server.player_world.avatar_for(client.local_player_id()).actor
-	var vendor: Node = level.get_node("Vendor")
-	var check: CurrencyCheck = vendor.currency_check
-	var purchased: Array[Node] = []
-	check.transaction_success.connect(func(who: Node): purchased.append(who))
-	var wallet: CogitoCurrency = actor.player_currencies[check.currency_name]
-	wallet.value_current = 20
-	_near(server, client, Vector3(35.4, 0.1, 1.5))
-	await _ticks(3)
-	var button := "Vendor/GenericButton/BasicInteraction"
-	var stock: int = vendor.amount_remaining
-	_use(client, button)
-	assert_int(vendor.amount_remaining).is_equal(stock - 1)
-	assert_float(wallet.value_current).is_equal(15.0)
-	assert_int(client.local_player().inventory_data.find_slots("Health Potion").size()).is_equal(1)
-	vendor.cogito_button.cooldown = 0
-	_use(client, button, &"sell")
-	assert_int(vendor.amount_remaining).is_equal(stock)
-	assert_float(wallet.value_current).is_equal(20.0)
-	assert_array(purchased).contains_exactly([actor, actor])
-	assert_array(client.local_player().inventory_data.find_slots("Health Potion")).is_empty()
-
-
 func test_loot_bag_generated_without_players_and_late_join() -> void:
 	var server := _branch(1)
 	server.start_server({"save_dir": "user://net/zero-loot"})

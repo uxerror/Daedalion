@@ -16,6 +16,8 @@ const NET_VENDOR := preload("../Networking/net_vendor.gd")
 @export_group("Sound Settings")
 @export var dispensing_sound : AudioStream
 
+var _dispense_timer: Tween
+
 @onready var cogito_button = $GenericButton
 @onready var currency_check : CurrencyCheck = $GenericButton/CurrencyCheck
 @onready var spawn_point : Marker3D = $Spawnpoint
@@ -63,9 +65,12 @@ func _on_transaction_success(purchaser: Node) -> void:
 func net_trade(pic: PlayerInteractionComponent, selling: bool) -> Dictionary:
 	var result := NET_VENDOR.trade(self, pic, selling)
 	if result.ok:
-		net_changed.emit(&"stock")
-		var hint := "Sold item" if selling else purchased_hint_text
-		pic.send_hint(null, hint)
+		var event := &"stock" if selling else &"dispense"
+		if not selling:
+			var world: Node = get_meta(&"cogito_net_world")
+			if world.get_parent().peer_in_level(1):
+				present_net_event(event)
+		net_changed.emit(event)
 	return result
 
 
@@ -78,6 +83,39 @@ func net_state() -> Dictionary:
 func apply_net_state(state: Dictionary, _silent: bool) -> void:
 	amount_remaining = state.stock
 	_update_vendor_state()
+
+
+## The scene save restores is_dispensing before the authority binds the room.
+func net_bind_authority() -> void:
+	if is_dispensing:
+		begin_net_dispense()
+
+
+func begin_net_dispense() -> void:
+	is_dispensing = true
+	if not _dispense_timer:
+		_dispense_timer = create_tween()
+		_dispense_timer.tween_interval(spawn_delay)
+		_dispense_timer.tween_callback(_finish_net_dispense)
+
+
+func _finish_net_dispense() -> void:
+	_dispense_timer = null
+	var world: Node = get_meta(&"cogito_net_world")
+	var pose := Transform3D(Basis.from_euler(spawn_rotation), spawn_point.global_position)
+	is_dispensing = false
+	world.get_parent().spawner.spawn_dispensed(object_to_spawn, pose)
+
+
+func net_unbind() -> void:
+	if _dispense_timer:
+		_dispense_timer.kill()
+		_dispense_timer = null
+
+
+func present_net_event(event: StringName) -> void:
+	if event == &"dispense" and dispensing_sound:
+		CogitoAudio.play_sound_3d_in(self, dispensing_sound, spawn_point.global_position)
 
 
 func _delayed_object_spawn() -> void:
@@ -109,7 +147,11 @@ func set_state():
 	_update_vendor_state()
 	
 	if is_dispensing:
-		_delayed_object_spawn()
+		if has_meta(&"cogito_net_world"):
+			if multiplayer.is_server():
+				begin_net_dispense()
+		else:
+			_delayed_object_spawn()
 
 
 func save():

@@ -1,6 +1,7 @@
 extends Node
 ## Server-owned runtime pickups and loot bags. Lifecycle records share MP2's late-join barrier.
 
+const SpawnZone := preload("../Scripts/cogito_spawnzone.gd")
 const Corpse := preload("net_npc_corpse.gd")
 ## Level-root meta: NPC id -> spawn_on_death archetypes, cached before saved removals apply.
 const REMAINS_META := &"cogito_npc_remains"
@@ -12,11 +13,21 @@ var rng := RandomNumberGenerator.new()
 var _serial := 0
 var _live := {}
 var _bags := {}
+var _dispenser_scenes: Dictionary[String, PackedScene] = {}
+var _zone_links: Array[Dictionary] = []
 
 
 ## Bind authored bag archetypes before runtime spawns arrive.
 func bind(root: Node) -> void:
 	clear()
+	for device in CogitoLevel.nodes_in_group(root, &"save_object_state"):
+		if device.has_method("net_trade") and device.object_to_spawn:
+			_dispenser_scenes[device.object_to_spawn.resource_path] = device.object_to_spawn
+	for area: Area3D in root.find_children("*", "Area3D", true, false):
+		if area is SpawnZone and area.object_to_spawn and CogitoLevel.root_of(area) == root:
+			_dispenser_scenes[area.object_to_spawn.resource_path] = area.object_to_spawn
+			if multiplayer.is_server():
+				_bind_zone(root, area)
 	for component: LootComponent in root.find_children("*", "LootComponent", true, false):
 		if component.loot_bag_scene:
 			_bags[str(root.get_path_to(component))] = component.loot_bag_scene
@@ -24,8 +35,67 @@ func bind(root: Node) -> void:
 
 ## Release level-owned archetypes and runtime references when the instance unloads.
 func clear() -> void:
+	for link in _zone_links:
+		var pressed: Signal = link.signal
+		if link.callable.is_valid() and pressed.get_object() and pressed.is_connected(link.adapter):
+			pressed.disconnect(link.adapter)
+			pressed.connect(link.callable, link.flags)
+	_zone_links.clear()
+	_dispenser_scenes.clear()
 	_live.clear()
 	_bags.clear()
+
+
+# Interpose only on the authored button -> zone connection. A weapon can use the
+# very same projectile prefab without creating a collectible.
+func _bind_zone(root: Node, zone: SpawnZone) -> void:
+	for link in zone.get_incoming_connections():
+		var pressed: Signal = link.signal
+		if not pressed.get_object() is CogitoButton or pressed.get_name() != &"pressed":
+			continue
+		if link.callable != zone._on_generic_button_pressed:
+			continue
+		link.adapter = _dispense.bind(root, zone)
+		pressed.disconnect(link.callable)
+		pressed.connect(link.adapter, link.flags)
+		_zone_links.append(link)
+
+
+func _dispense(root: Node, zone: SpawnZone) -> void:
+	var watch := _zone_child_entered.bind(zone.object_to_spawn.resource_path)
+	root.child_entered_tree.connect(watch)
+	zone.spawn_objects()
+	root.child_entered_tree.disconnect(watch)
+
+
+# The authored zone chooses the count, random positions and scene. Adopt its actual
+# bodies before their first physics step. Restores and network spawns already have IDs.
+func _zone_child_entered(node: Node, scene_path: String) -> void:
+	if not node is Node3D or node.owner or node.has_meta(CogitoPersistentId.META_KEY):
+		return
+	if node.scene_file_path != scene_path:
+		return
+	_track_dispensed(node)
+
+
+func _track_dispensed(node: Node3D) -> void:
+	if node is CogitoProjectile and _pickup(node):
+		node.set_meta(&"cogito_item_drop", true)
+	node.ready.connect(_publish_dispensed.bind(node), CONNECT_ONE_SHOT)
+
+
+func _publish_dispensed(node: Node3D) -> void:
+	var spec := {"zone": node.scene_file_path, "pose": node.global_transform}
+	var pickup := _pickup(node)
+	if pickup and pickup.slot_data:
+		spec.merge(_stack_spec(pickup.slot_data, pickup.slot_data.quantity))
+	var id := _next_id()
+	CogitoPersistentId.restore(node, id)
+	var world: Node = get_parent().world
+	world.entities.register_runtime(id, node)
+	_live[id] = {"node": node, "spec": spec.duplicate()}
+	world.publish(id, spec)
+	node.tree_exiting.connect(_despawn.bind(id), CONNECT_ONE_SHOT)
 
 
 static func _pickup(node: Node) -> PickupComponent:
@@ -33,10 +103,8 @@ static func _pickup(node: Node) -> PickupComponent:
 	return null if components.is_empty() else components[0] as PickupComponent
 
 
-## Publish initial stack quantities independently of the body motion stream.
+## Bind loose authored ammo as pickups on both peers before publishing stack quantities.
 func track_authored() -> void:
-	if not multiplayer.is_server():
-		return
 	var world: Node = get_parent().world
 	for id: String in world.entities.objects:
 		var node: Node = world.entities.objects[id]
@@ -44,6 +112,12 @@ func track_authored() -> void:
 			continue
 		var pickup := _pickup(node)
 		if pickup and pickup.slot_data:
+			if node is CogitoProjectile:
+				node.set_meta(&"cogito_item_drop", true)
+				node.lifespan.stop()
+				node.can_pick_up = true
+			if not multiplayer.is_server():
+				continue
 			var spec := {"quantity": pickup.slot_data.quantity}
 			_live[id] = {"node": node, "spec": spec}
 			world.publish(id, spec.duplicate())
@@ -70,15 +144,26 @@ func spawn_item(stack: InventorySlotPD, count: int, pos: Vector3) -> Node3D:
 	var item := STOCK.definition(stack.inventory_item)
 	if item.resource_path.is_empty() or not item.drop_scene:
 		return null
+	return _spawn(_stack_spec(stack, count), pos)
+
+
+## The same authored-scene record serves button spawns, vending, baselines and restore.
+func spawn_dispensed(scene: PackedScene, pose: Transform3D) -> void:
+	var node := scene.instantiate() as Node3D
+	_track_dispensed(node)
+	_add_at_pose(node, pose)
+
+
+static func _stack_spec(stack: InventorySlotPD, count: int) -> Dictionary:
 	var spec := {
-		"item": item.resource_path,
+		"item": STOCK.definition(stack.inventory_item).resource_path,
 		"quantity": count,
 		"rotated": stack.inventory_item.rotated,
 	}
 	if stack.inventory_item is WieldableItemPD:
 		spec.charge = stack.inventory_item.charge_current
 		spec.ammo = stack.inventory_item.current_ammo_type
-	return _spawn(spec, pos)
+	return spec
 
 
 ## Convert a solo Persist instance to the same lifecycle record used by a live network spawn.
@@ -265,9 +350,13 @@ func spawn_npc_remains(npc: CogitoNPC) -> void:
 			_spawn(spec, npc.global_position)
 
 
-func _spawn(spec: Dictionary, pos: Vector3) -> Node3D:
+func _next_id() -> String:
 	_serial += 1
-	var id := "runtime:%d" % _serial
+	return "runtime:%d" % _serial
+
+
+func _spawn(spec: Dictionary, pos: Vector3) -> Node3D:
+	var id := _next_id()
 	spec.pose = Transform3D(spec.get("basis", Basis.IDENTITY), pos)
 	var node := _instantiate(id, spec)
 	if node:
@@ -303,7 +392,11 @@ func _corpse_scene(spec: Dictionary) -> PackedScene:
 func _instantiate(id: String, spec: Dictionary) -> Node3D:
 	var scene: PackedScene
 	var item: InventoryItemPD
-	if spec.has("corpse"):
+	if spec.has("zone"):
+		scene = _dispenser_scenes.get(spec.zone)
+		if spec.has("item"):
+			item = STOCK.load_definition(spec.item)
+	elif spec.has("corpse"):
 		scene = _corpse_scene(spec)
 	elif spec.has("bag"):
 		scene = _bags.get(spec.bag)
@@ -341,12 +434,17 @@ func _instantiate(id: String, spec: Dictionary) -> Node3D:
 	if node is CogitoProjectile:
 		# Some authored ammo drops reuse the projectile prefab as their pickup model.
 		node.set_meta(&"cogito_item_drop", true)
-	node.transform = world.entities.root.global_transform.affine_inverse() * spec.pose
 	CogitoPersistentId.restore(node, id)
-	world.entities.root.add_child(node)
+	_add_at_pose(node, spec.pose)
 	world.entities.register_runtime(id, node)
 	_live[id] = {"node": node, "spec": spec.duplicate()}
 	return node
+
+
+func _add_at_pose(node: Node3D, pose: Transform3D) -> void:
+	var root: Node3D = get_parent().world.entities.root
+	node.transform = pose if node.top_level else root.global_transform.affine_inverse() * pose
+	root.add_child(node)
 
 
 ## True for runtime objects created by this spawner, whose spec pose is global.

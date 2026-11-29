@@ -29,11 +29,16 @@ static func trade(vendor: Node, pic: PlayerInteractionComponent, selling: bool) 
 		if vendor.amount_remaining <= 0 or wallet.value_current < check.currency_cost:
 			var reason := "Sold out" if vendor.amount_remaining <= 0 else "Insufficient funds"
 			return {"ok": false, "reason": reason}
-		if GRID.insert(inventory, product, 1, false) == 0:
-			return {"ok": false, "reason": "Inventory full"}
+		if vendor.is_dispensing:
+			return {"ok": false, "reason": "Unavailable"}
 		wallet.value_current -= price
 		vendor.amount_remaining -= 1
+		vendor.begin_net_dispense()
 	vendor._update_vendor_state()
 	check.transaction_success.emit(pic.player)
 	inventory.inventory_updated.emit(inventory)
+	if selling:
+		pic.send_hint(product.inventory_item.square_icon, "Sold item")
+	else:
+		pic.send_hint(wallet.currency_icon, vendor.purchased_hint_text)
 	return {"ok": true}

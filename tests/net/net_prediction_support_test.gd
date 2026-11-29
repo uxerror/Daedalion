@@ -71,6 +71,69 @@ func _board(label: String) -> CogitoDoor:
 	return door
 
 
+# Sample the presentation transform at 60 render frames/s. Delay the world channel too:
+# movement-only latency never exercises a late door segment.
+func test_lift_first_frames(_timeout := 60000) -> void:
+	await _ticks(40)
+	var lift := await _board("Lift")
+	var observer := _branch(3)
+	observer.join("memory", 1933)
+	_level(observer)
+	_pump()
+	# Drive the render callback once per simulation tick at a controlled 60 Hz.
+	for branch in [_client, observer]:
+		branch.player_world.set_process(false)
+	var worst := 0.0
+	var backwards := 0.0
+	for rtt: int in [0, 16, 150]:
+		for peer: int in [2, 3]:
+			for channel: int in [1, 2]:
+				_network[peer].configure(1, channel, Schedule.profile(rtt))
+				_network[1].configure(peer, channel, Schedule.profile(rtt))
+		await _ticks(30)
+		for direction: int in [1, -1]:
+			var previous := [lift.position.y, lift.position.y, lift.position.y]
+			var start := lift.position.y
+			var eye_height := _owner.actor.eyes.global_position.y - start
+			var eye_error := 0.0
+			var peaks := [0.0, 0.0, 0.0]
+			var reverse := [0.0, 0.0, 0.0]
+			if direction > 0:
+				lift.open_door(null)
+			else:
+				lift.close_door(null)
+			for frame in 40:
+				await _ticks(1)
+				var values := [lift.position.y]
+				for branch in [_client, observer]:
+					var world: Node = branch.player_world.world
+					var tick: float = world.present_supports(1.0 / 60)
+					var visual: Transform3D = world.visual_pose(lift.net_support.key, tick)
+					values.append(visual.origin.y)
+					if branch == _client:
+						_owner.present(1.0 / 60, tick)
+						var height := _owner.actor.eyes.global_position.y - visual.origin.y
+						eye_error = maxf(eye_error, absf(height - eye_height))
+				for i in values.size():
+					var ratio: float = direction * (values[i] - previous[i]) / (2.614 / 180)
+					peaks[i] = maxf(peaks[i], ratio)
+					reverse[i] = minf(reverse[i], ratio)
+				previous = values
+			print("RC LIFT rtt=", rtt, " dir=", direction, " peak=", peaks, " min=", reverse)
+			print("RC rider eye relative error m=", eye_error)
+			for height: float in previous:
+				assert_float(direction * (height - start)).is_greater(0.25)
+			assert_float(eye_error).is_less(0.002)
+			worst = maxf(worst, peaks.max())
+			backwards = minf(backwards, reverse.min())
+			for frame in 155:
+				await _ticks(1)
+				for branch in [_client, observer]:
+					branch.player_world.world.present_supports(1.0 / 60)
+	assert_float(worst).is_less_equal(1.25)
+	assert_float(backwards).is_greater_equal(-0.001)
+
+
 func test_ride_reverse_and_jump_from_rising_and_falling_lift() -> void:
 	await _ticks(40)
 	var lift := await _board("Lift")
@@ -247,7 +310,9 @@ func test_silent_late_join_and_restart_mid_segment() -> void:
 		await _ticks(1)
 		var render_tick := _client.player_world.world.present_supports()
 		rider.present(1.0 / 60, render_tick)
-		worst = maxf(worst, absf(rider.actor.position.y - _owner.actor.position.y))
+		_owner.prediction.render(1.0 / 60)
+		var owner_height := _owner.actor.position.y + _owner.prediction.support_display_offset.y
+		worst = maxf(worst, absf(rider.actor.position.y - owner_height))
 	assert_float(worst).is_less(0.002)
 	print("PR8 co-rider max height difference=", worst)
 	var records := server.world.capture()

@@ -8,6 +8,7 @@ const Rotation := preload("net_support_rotation.gd")
 var body: AnimatableBody3D
 var door: CogitoDoor
 var key: int
+var shown: Transform3D
 var _curves: Dictionary[int, Rotation] = {}
 var _segments: Array[Dictionary] = []
 var _meshes: Array[Node] = []
@@ -15,6 +16,7 @@ var _sync: bool
 var _server: bool
 var _resting := false
 var _visual_offset := false
+var _follow_segment := false
 
 
 static func accepts(node: CogitoDoor) -> bool:
@@ -44,6 +46,7 @@ func _init(node: CogitoDoor, identity: int) -> void:
 
 
 func hold() -> void:
+	shown = body.global_transform
 	_resting = false
 	_curves.clear()
 	_segments.clear()
@@ -195,9 +198,26 @@ func drive(tick: int) -> void:
 		)
 
 
-func present(visual: Transform3D) -> void:
-	if _resting and not _visual_offset and visual == body.global_transform:
+## A live segment may arrive several predicted ticks into its travel. Advance translation
+## from the last displayed pose, with 15% headroom to recover the delay. Baselines snap.
+func follow_segment(live: bool) -> void:
+	_follow_segment = live and door.door_type == CogitoDoor.DoorType.SLIDING
+
+
+func present(visual: Transform3D, delta: float) -> void:
+	if _resting and not _visual_offset and shown == visual and visual == body.global_transform:
 		return
+	if _follow_segment:
+		var row := latest()
+		var origin: Transform3D = row.from
+		var end: Transform3D = row.to
+		var travel := end.origin - origin.origin
+		var parent := body.get_parent_node_3d()
+		if parent and not body.top_level:
+			travel = parent.global_basis * travel
+		var speed := travel.length() * Engine.physics_ticks_per_second / maxf(1.0, row.duration)
+		visual.origin = shown.origin.move_toward(visual.origin, 1.15 * speed * delta)
+	shown = visual
 	var offset := visual * body.global_transform.affine_inverse()
 	_visual_offset = not offset.is_equal_approx(Transform3D.IDENTITY)
 	for mesh: VisualInstance3D in _meshes:

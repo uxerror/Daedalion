@@ -813,7 +813,7 @@ func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> 
 
 func _process(delta: float) -> void:
 	bodies.present()
-	var render_tick := world.present_supports()
+	var render_tick := world.present_supports(delta)
 	for avatar in _avatars.values():
 		if avatar.timeline:
 			avatar.present(delta, render_tick)

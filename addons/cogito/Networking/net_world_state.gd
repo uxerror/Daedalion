@@ -96,18 +96,23 @@ func drive_supports(tick: int) -> void:
 		supports[key].drive(tick)
 
 
-func present_supports() -> float:
+func present_supports(delta := 1.0 / 60) -> float:
 	if supports.is_empty() or _sample_tick < 0:
 		return -1
 	var elapsed := (Time.get_ticks_usec() - _sample_time) / 1000000.0
 	var rate := Engine.physics_ticks_per_second
 	_render_tick = maxf(_render_tick, _sample_tick + (elapsed - Snapshot.DELAY) * rate)
 	for key: int in supports:
-		supports[key].present(visual_pose(key, _render_tick))
+		supports[key].present(_support_target(key, _render_tick), delta)
 	return _render_tick
 
 
-func visual_pose(key: int, remote_tick: float) -> Transform3D:
+## Riders and the platform mesh share the pose submitted on this render frame.
+func visual_pose(key: int, _remote_tick: float) -> Transform3D:
+	return supports[key].shown
+
+
+func _support_target(key: int, remote_tick: float) -> Transform3D:
 	var viewer: CogitoPlayerAdvanced = get_parent().local_actor
 	if viewer and viewer.owner_prediction and viewer.owner_prediction.active:
 		if viewer.owner_prediction.presented_support_key == key:

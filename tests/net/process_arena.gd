@@ -1,6 +1,7 @@
 extends Node3D
 ## The process harness observes actual Advanced bodies. Each drive file requests another lap.
 
+const DemoPickups := preload("process_demo_pickups.gd")
 const Avatar := preload("res://addons/cogito/Networking/net_avatar.gd")
 const GRID := preload("res://addons/cogito/Networking/net_grid.gd")
 const CHANNEL := preload("res://addons/cogito/Networking/net_command_channel.gd")
@@ -445,7 +446,7 @@ func _inventory_sample() -> Dictionary:
 	elif players.containers.local:
 		box = _contents(players.containers.local.data)
 	var dropped := players.world.entities.live_object("runtime:1") as RigidBody3D
-	return {
+	var data := {
 		"settled": dropped != null and dropped.sleeping,
 		"inventories": owners,
 		"box": box,
@@ -454,6 +455,8 @@ func _inventory_sample() -> Dictionary:
 		"drop": players.world.entities.live_object("runtime:1") != null,
 		"inventory_ready": players.inventory.local != null and players.inventory.local.revision > 0,
 	}
+	DemoPickups.sample_potion(data, players)
+	return data
 
 
 func _inventory_stage(order: Dictionary) -> void:
@@ -477,7 +480,15 @@ func _inventory_stage(order: Dictionary) -> void:
 			"box":
 				point.z = -0.5
 			"vendor":
-				point = Vector3(35.4 if first else 32.2, 0.1, 1.5)
+				point = $Vendor.to_global(Vector3(0.4, 0.1, 1.5)) if first else Vector3(31, 0.1, 2)
+			"potion":
+				var body := DemoPickups.runtime_pickup(players, "pickup_health_potion.tscn")
+				point = (
+					Vector3(31, 0.1, 2)
+					if first
+					else body.global_position + $Vendor.global_basis.z * 1.2
+				)
+				point.y = 0.8
 			"drop":
 				var object := players.world.entities.live_object("runtime:1") as Node3D
 				point = Vector3(24, 0.1, 3) if first else object.position + Vector3(0.5, 0, 0.8)
@@ -535,7 +546,7 @@ func _combat_sample() -> Dictionary:
 		"impacts": _impacts,
 		"west": $West/Health.value_current,
 		"east": $East/Health.value_current,
-		"dart": players.world.entities.live_object("runtime:2") != null,
+		"dart": DemoPickups.runtime_pickup(players, "pickup_dart.tscn") != null,
 	}
 
 
@@ -740,7 +751,7 @@ func _execute(order: Dictionary) -> void:
 				_loss.muted = false
 		"near_dart":
 			var players := CogitoNet.player_world
-			var dart := players.world.entities.live_object("runtime:2") as Node3D
+			var dart := DemoPickups.runtime_pickup(players, "pickup_dart.tscn") as Node3D
 			for record in CogitoNet.players():
 				if record.display_name == order.who:
 					var actor := players.avatar_for(record.player_id).actor
@@ -749,7 +760,7 @@ func _execute(order: Dictionary) -> void:
 					players.mark_teleport(record.player_id)
 		"take_dart":
 			var players := CogitoNet.player_world
-			var dart := players.world.entities.live_object("runtime:2")
+			var dart := DemoPickups.runtime_pickup(players, "pickup_dart.tscn")
 			players.interactions.submit(dart.get_node("PickupComponent"), &"interact")
 		"inventory_stage":
 			_inventory_stage(order)

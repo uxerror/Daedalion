@@ -91,6 +91,7 @@ var last_restore_tick := -1
 var support_changed := false
 var presented_support_key := 0
 var presented_support_pose := Transform3D.IDENTITY
+var support_display_offset := Vector3.ZERO
 var hard_resets := 0
 ## Optional timing for the process measurement fixture, in microseconds per owner tick.
 var measure_replay := false
@@ -221,6 +222,7 @@ func _suspend(why: String, collider_id := 0, seq := -1) -> void:
 			measured_reasons[why] = int(measured_reasons.get(why, 0)) + 1
 	presented_support_key = 0
 	presented_support_pose = Transform3D.IDENTITY
+	support_display_offset = Vector3.ZERO
 	_eye_staged = false
 	_simulation_eye.transform = Transform3D.IDENTITY
 	if active:
@@ -417,7 +419,7 @@ func begin_tick() -> void:
 	var started := Time.get_ticks_usec() if measure_replay else 0
 	var was_active := state != null
 	var old_origin := _actor.position
-	var old_eye := _actor.eyes.global_position
+	var old_eye := _actor.eyes.global_position - support_display_offset
 	state = _working
 	state.copy_from(block.state)
 	solver.profile.jump_cost = block.jump_cost
@@ -447,6 +449,16 @@ func begin_tick() -> void:
 	if was_active:
 		corrections += 1
 	if was_active or following_authority:
+		# A correction may replay a newly arrived floor segment. Its display offset
+		# already covers the displacement along that segment for the attached viewer.
+		if state.support_key and presented_support_key == state.support_key:
+			var world: Node = _actor.player_interaction_component.network_interactions.world
+			var motion: Variant = world.supports.get(state.support_key)
+			if motion and motion.door.door_type == CogitoDoor.DoorType.SLIDING:
+				var tick := block.tick + newest - block.ack
+				var shift: Vector3 = motion.world_pose(tick).origin - presented_support_pose.origin
+				old_origin += solver.world_from_room.basis.inverse() * shift
+				old_eye += shift
 		_smooth_restore(old_origin, old_eye)
 	_retire(block.ack)
 	if following_authority and measure_replay:
@@ -546,6 +558,10 @@ func live(raw: CogitoPlayerCommand) -> void:
 	_posts[slot].copy_from(state)
 	_post_valid[slot] = 1
 	_actor.transform = state.transform
+	if presented_support_key != state.support_key:
+		render_offset += support_display_offset
+		_rig_offset += support_display_offset
+		support_display_offset = Vector3.ZERO
 	presented_support_key = state.support_key
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
@@ -588,8 +604,17 @@ func render(delta: float) -> void:
 
 
 func _display_offset() -> void:
-	_rig.position = _rig_rest + _actor.global_basis.inverse() * _rig_offset
-	var local_offset := _actor.head.global_basis.inverse() * render_offset
+	if presented_support_key:
+		var world: Node = _actor.player_interaction_component.network_interactions.world
+		var motion: Variant = world.supports.get(presented_support_key)
+		if motion and motion.door.door_type == CogitoDoor.DoorType.SLIDING:
+			support_display_offset = motion.shown.origin - presented_support_pose.origin
+	_rig.position = (
+		_rig_rest + _actor.global_basis.inverse() * (_rig_offset + support_display_offset)
+	)
+	var local_offset := (
+		_actor.head.global_basis.inverse() * (render_offset + support_display_offset)
+	)
 	if active and state.mode in MOTION_EYE_MODES:
 		local_offset.y += state.eye_position.y
 	_actor.eyes.position = local_offset

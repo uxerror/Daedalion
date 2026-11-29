@@ -1,6 +1,7 @@
 extends Node
 ## Drives real demo doors using test-only files. All travel and gameplay use normal endpoints.
 
+const DemoPickups := preload("process_demo_pickups.gd")
 const LOBBY := "res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"
 const LAB := "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
 const TO_LAB := "MAIN_LOBBY/LAB_CONNECTOR/TransitionZone_LAB"
@@ -19,6 +20,11 @@ var _snapshot_gap := 0
 var _snapshot_count := 0
 var _route: PredictionRoute
 var _volume_driver: VolumeDriver
+var _probe_lift: CogitoDoor
+var _probe_last := 0.0
+var _probe_tick := 0
+var _probe_direction := 0
+var _lift_probe := {}
 
 
 class VolumeDriver:
@@ -97,6 +103,7 @@ class PredictionRoute:
 
 
 func _ready() -> void:
+	process_priority = 100
 	if CogitoNet.is_server():
 		var err: Error = CogitoNet.player_world.travel.start(CogitoNet.starting_level(LOBBY))
 		if err != OK:
@@ -161,12 +168,23 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 		CogitoNet.local_player().input_source = _volume_driver
 		_volume_driver.phase = cmd.phase
 		_volume_driver.lift_jump_ticks = 0
+	elif cmd.op == "lift_watch":
+		_probe_lift = travel.levels[LOBBY].active_level().get_node("Platform")
+		_probe_direction = cmd.direction
+		_probe_tick = Engine.get_physics_frames()
+		_probe_last = _lift_height(_probe_lift)
+		_lift_probe = {"distance": 0.0, "peak": 0.0, "back": 0.0, "frames": 0}
 	elif cmd.op == "lift_switch":
 		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
 		var switch := (
 			endpoint.active_level().get_node("Platform/GenericSwitch/BasicInteraction") as Node
 		)
 		endpoint.interactions.submit(switch, &"interact")
+	elif cmd.op == "use":
+		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
+		var component: Node = endpoint.active_level().get_node(cmd.component)
+		endpoint.interactions.result_received.connect(_result, CONNECT_ONE_SHOT)
+		endpoint.interactions.submit(component, StringName(cmd.get("action", "interact")))
 	elif cmd.op == "chair":
 		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
 		var interaction: Node = endpoint.active_level().get_node("CogitoSittable2/BasicInteraction")
@@ -196,9 +214,16 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 				_max_gap = 0
 				var zone := root.get_node(TO_LAB if root.scene_file_path == LOBBY else TO_LOBBY)
 				actor.global_position = zone.global_position
+			elif cmd.op == "demo_start":
+				DemoPickups.stage(endpoint, actor, cmd.path)
 			elif cmd.op == "lift_start":
 				var lift := root.get_node("Platform") as Node3D
-				actor.global_position = lift.to_global(Vector3(0.85, 0.96, -1.15))
+				var spot := (
+					Vector3(1.55, 0.96, -1.55)
+					if cmd.get("passenger")
+					else Vector3(0.85, 0.96, -1.15)
+				)
+				actor.global_position = lift.to_global(spot)
 				actor.main_velocity = Vector3.ZERO
 				actor.gravity_vec = Vector3.ZERO
 			elif cmd.op == "lane_start":
@@ -234,6 +259,36 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 			endpoint.mark_teleport(record.player_id)
 
 
+func _lift_height(lift: CogitoDoor) -> float:
+	if lift.net_support and not CogitoNet.is_server():
+		return lift.get_parent_node_3d().to_local(lift.net_support.shown.origin).y
+	return lift.position.y
+
+
+func _process(delta: float) -> void:
+	if not _probe_direction or not is_instance_valid(_probe_lift):
+		return
+	var height := _lift_height(_probe_lift)
+	var step := (height - _probe_last) * _probe_direction
+	var tick := Engine.get_physics_frames()
+	var elapsed := delta
+	if CogitoNet.is_server() or not _probe_lift.net_support:
+		elapsed = float(maxi(1, tick - _probe_tick)) / Engine.physics_ticks_per_second
+	var ratio := step / (2.614 / 3.0 * maxf(0.00001, elapsed))
+	_lift_probe.peak = maxf(_lift_probe.peak, ratio)
+	_lift_probe.back = minf(_lift_probe.back, ratio)
+	_lift_probe.frames += int(step > 0.00001)
+	_lift_probe.distance += step
+	_probe_last = height
+	_probe_tick = tick
+	if _lift_probe.distance > 0.35:
+		_probe_direction = 0
+
+
+func _result(reply: Dictionary) -> void:
+	print("NET RESULT ", JSON.stringify(reply))
+
+
 func _sample(travel: Node) -> void:
 	var actors := {}
 	var modes := {}
@@ -264,12 +319,14 @@ func _sample(travel: Node) -> void:
 	}
 	if lobby:
 		var lift: CogitoDoor = lobby.active_level().get_node("Platform")
+		data.lift_probe = _lift_probe
 		data.lift = lift.position.y
 		if lift.net_support and not CogitoNet.is_server() and lobby.world._render_tick >= 0:
 			var visual: Transform3D = lobby.world.visual_pose(
 				lift.net_support.key, lobby.world._render_tick
 			)
 			data.lift = lift.get_parent_node_3d().to_local(visual.origin).y
+	DemoPickups.sample(data, travel, LAB, LOBBY)
 	var player := local as CogitoPlayerAdvanced
 	data.seated = player != null and player.is_sitting
 	data.predicting = (

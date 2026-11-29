@@ -666,11 +666,17 @@ A jump inherits the vertical component allowed by Advanced. Leaving also applies
 CharacterBody platform-on-leave policy to resolved velocity.
 
 Remote meshes and riders use the same 100 ms playback clock. The public rider frame
-retains its support-relative position. When the viewer is also riding that support, both
-the platform mesh and the other rider use the support pose committed with the viewer’s latest live tick. An arriving revision updates both on the next live commit. Mesh display offsets
-are submitted to the renderer. Collision shapes, switches and gameplay markers remain
-on the simulation transform. Live door revisions produce sounds once and a silent
-baseline, segment evaluation and movement replay produce none.
+retains its support-relative position. When the viewer and another player share a support,
+the viewer’s latest predicted support pose supplies the render target for both riders. On a live
+sliding segment the mesh advances from its last displayed position by at most 1.15 times
+the authored speed times the render-frame duration. This absorbs a late start or a playback
+clock adjustment. The attached viewer’s eye and character model share the translation, and
+other riders use the displayed support for their footing. A silent baseline installs its
+current pose immediately. The predicted rider replays pending commands against the arriving
+segment before its next collision solve, so the camera never treats the newly advanced
+floor as a stair. The renderer applies the mesh display offsets. Collision shapes, switches
+and gameplay markers use the simulation transform. Each live door revision plays its sound once.
+Baseline installation, segment evaluation and movement replay are silent.
 
 #### Static movement and handoffs
 
@@ -993,9 +999,23 @@ players can hold grants to the same box. A transfer checks the token, reach and 
 revisions before editing the two inventories. Each viewer receives changes to the box.
 Take-all sends capacity hints to the actor. The vending machine's ordinary button buys one
 unit of the product in its authored pickup scene. Its `sell` action accepts the same product
-at the button's authored unit cost. Stock is public. The buyer's item and wallet are private.
+at the button's authored unit cost. Stock is public and each wallet is private.
+A successful purchase charges the buyer and decrements stock immediately. The buyer sees the
+machine's `purchased_hint_text` with the currency icon. Everyone in the room hears the dispensing
+sound once. After `spawn_delay` the server places one instance of `object_to_spawn` at the
+`Spawnpoint` with `spawn_rotation`, just like offline. The first player to pick it up gets it.
+Late joiners see any uncollected pickup. Restoring a pending purchase completes the dispense
+once, silently. Selling removes one owned unit, credits the seller and returns the unit to stock.
 `CurrencyCheck.transaction_success(purchaser)` identifies the player who completed the
 transaction, including on ordinary paid buttons.
+
+**Laboratory dispensers and loose ammo.** Each button on the Laboratory vending console
+activates its authored spawn zone synchronously on the server, just like offline. Laser ammo and
+foam rounds appear for everyone in the room and any player can collect them. The range console
+spawns three practice targets through the same lifecycle. The three stone rounds on the counter are
+loose inventory pickups. Only fired rounds run the projectile lifespan and impact logic.
+A successful pickup transfers the stack to its collector and removes it for all observers
+and later arrivals.
 
 **Reconnect.** The active server retains inventories, currencies and quickslot bindings by
 durable player id. An identity receives its starter items on its first spawn in that server

@@ -645,7 +645,16 @@ class Scenario:
         for role in (a, self.server):
             self.sample(role, lambda s: s["stock"] == 2 and
                         s["inventories"][first]["wallet"] == 15 and
-                        s["inventories"][first]["items"].get("Health Potion") == 1)
+                        "Health Potion" not in s["inventories"][first]["items"])
+        for role in (a, b, self.server):
+            self.sample(role, lambda s: s["stock"] == 2 and s["potion"])
+        self.sample(self.server, lambda s: s["potion_settled"])
+        component = b.samples[-1]["potion"]
+        self.order(self.server, op="inventory_stage", place="potion", first=first)
+        self.use(b, component, action="press")
+        for role in (a, b, self.server):
+            self.sample(role, lambda s: not s["potion"])
+        self.sample(b, lambda s: s["inventories"][second]["items"].get("Health Potion") == 1)
         return a.samples[-1]["inventories"][first]
 
     def combat(self, a, b, first, second):
@@ -1362,6 +1371,24 @@ class Scenario:
                                  and (role is not owner or s["predicting"] == enabled))
             starts[role] = staged["lift"]
             role.samples.clear()
+        listen = len(roles) == 2
+        if listen:
+            self.order(self.server, op="lift_start", who="Host", passenger=True)
+        for direction, end_height in ((1, 2.614), (-1, 0.0)):
+            for role in roles:
+                self.order(role, op="lift_watch", direction=direction)
+            operator = self.server if listen and direction < 0 else owner
+            self.order(operator, op="lift_switch")
+            for role in roles:
+                row = self.sample(role, lambda s: s["lift_probe"]["distance"] > 0.35)["lift_probe"]
+                print("RC LIFT PROCESS", role.directory.name, direction, row, flush=True)
+                if row["peak"] > 1.25 or row["back"] < -0.001 or row["frames"] < 4:
+                    raise CheckFailed(f"lift start, {role.directory.name}, direction {direction}: {row}")
+                self.sample(role, lambda s: abs(s["lift"] - end_height) < 0.001)
+            if listen:
+                self.sample(self.server, lambda s: abs(s["actors"]["Host"][2] - end_height - 0.90) < 0.05)
+        for role in roles:
+            role.samples.clear()
         self.order(owner, op="lift_switch")
 
         def riding(sample, role, distance):
@@ -1583,6 +1610,18 @@ class Scenario:
         at(b, lobby, 2)
         if preload:
             self.sample(self.server, lambda s: s["levels"] == 2 and s["lab_frozen"])
+        if not preload:
+            vendor = "BREAK_ROOM/VendingMachine/GenericButton"
+            self.order(self.server, op="demo_start", who="Ben", path=vendor)
+            self.use(b, vendor + "/BasicInteraction")
+            for role in (a, b, self.server):
+                self.sample(role, lambda s: s.get("potion"))
+            self.sample(self.server, lambda s: s["potion_settled"])
+            if "Health Potion" in b.samples[-1]["hud_items"]:
+                raise CheckFailed("purchase inserted a potion before pickup")
+            self.order(self.server, op="demo_start", who="Ben", path="potion")
+            self.use(b, b.samples[-1]["potion"], action="press")
+            self.sample(b, lambda s: "Health Potion" in s.get("hud_items", {}))
         self.order(b, op="watch")
         self.order(self.server, op="stage", who="Ben")
         self.order(self.server, op="cross", who=name)
@@ -1601,9 +1640,25 @@ class Scenario:
         if preload:
             print("PASS preloaded dedicated crossing, staying client in Lobby")
             return
-        if dedicated:
-            self.order(self.server, op="cross", who="Ben")
-            at(b, lab, 2)
+        self.order(self.server, op="cross", who="Ben")
+        at(b, lab, 2)
+        self.sample(b, lambda s: "Health Potion" in s.get("hud_items", {}))
+        stone = "NavigationRegion3D/SHOOTING_RANGE/pickup_stone_bullet"
+        self.order(self.server, op="demo_start", who="Ben", path=stone)
+        self.use(b, stone + "/ExtendedPickupInteraction", action="press")
+        for role in (a, b, self.server):
+            self.sample(role, lambda s: s.get("stone") is False)
+        self.sample(b, lambda s: "Stone Bullets" in s.get("hud_items", {}))
+        dispenser = "VendingMachine/GenericButton"
+        self.order(self.server, op="demo_start", who="Ben", path=dispenser)
+        self.use(b, dispenser + "/BasicInteraction")
+        for role in (a, b, self.server):
+            self.sample(role, lambda s: s.get("ammo") is True)
+        self.order(self.server, op="demo_start", who=name, path="ammo")
+        self.sample(a, lambda s: "Laser Ammo" in s.get("hud_items", {}) and not s["ammo"])
+        self.sample(b, lambda s: not s["ammo"])
+        print("RC GUI: physically collected potion survived travel, stone collected, laser ammo shared")
+
         self.order(self.server, op="cross", who=name)
         at(a, lobby, 1 if dedicated else 2)
         if dedicated:
@@ -1621,6 +1676,7 @@ class Scenario:
             b = self.fixture("Ben", "client", b, extra=extra)
             at(a, lobby, 1)
             at(b, lab, 1)
+            self.sample(b, lambda s: {"Health Potion", "Stone Bullets"} <= s.get("hud_items", {}).keys())
             restored = self.sample(self.server, lambda s: len(s["actors"]) == 2)["actors"]
             for identity, pose in poses.items():
                 other = restored[identity]
