@@ -99,6 +99,10 @@ func advance(s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerSt
 	return s.mode in SUPPORTED
 
 
+func touching_prop() -> bool:
+	return _contact.rigid_contact
+
+
 func close() -> void:
 	room.close()
 

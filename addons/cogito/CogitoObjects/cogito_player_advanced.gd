@@ -790,6 +790,9 @@ func _stair_origin() -> Transform3D:
 
 func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult):
 	var is_step: bool = false
+	var hull := (
+		crouching_collision_shape if standing_collision_shape.disabled else standing_collision_shape
+	)
 	
 	var step_height_main := Movement.Stairs.search_height(
 		is_in_air, is_enabled_stair_stepping_in_air, STEP_HEIGHT_DEFAULT, STEP_HEIGHT_IN_AIR_DEFAULT
@@ -827,9 +830,9 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 				is_player_collided = PhysicsServer3D.body_test_motion(self.get_rid(), test_motion_params, test_motion_result)
 				
 				if is_player_collided:
-					var rise := Movement.Stairs.rise(
-						test_motion_result.get_collision_normal(),
-						test_motion_result.get_remainder(), STEP_MAX_SLOPE_DEGREE
+					var rise := CogitoPressureplate.stair_rise(
+						test_motion_result, hull, transform3d.origin.y - step_height.y,
+						step_height.y, STEP_MAX_SLOPE_DEGREE, main_velocity.y > 0
 					)
 					if not is_nan(rise):
 						is_step = true
@@ -855,9 +858,9 @@ func step_check(delta: float, is_jumping_started_: bool, step_result: StepResult
 					is_player_collided = PhysicsServer3D.body_test_motion(self.get_rid(), test_motion_params, test_motion_result)
 					
 					if is_player_collided:
-						var rise := Movement.Stairs.rise(
-							test_motion_result.get_collision_normal(),
-							test_motion_result.get_remainder(), STEP_MAX_SLOPE_DEGREE
+						var rise := CogitoPressureplate.stair_rise(
+							test_motion_result, hull, transform3d.origin.y - step_height.y,
+							step_height.y, STEP_MAX_SLOPE_DEGREE, main_velocity.y > 0
 						)
 						if not is_nan(rise):
 							is_step = true
@@ -2565,11 +2568,28 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 
 #region PushingObjects State
 func _on_pushing_objects_state_physics_processing(delta: float) -> void:
-	# Pushing RigidBody3Ds
+	# A kernel tick already applied its push. The slide cache belongs to the previous chart solve.
+	if authority_movement and authority_movement.committed_tick == Engine.get_physics_frames():
+		return
 	for col_idx in get_slide_collision_count():
 		var col := get_slide_collision(col_idx)
 		if col.get_collider() is RigidBody3D:
 			col.get_collider().apply_central_impulse(-col.get_normal() * PLAYER_PUSH_FORCE)
+
+
+func push_rigid_prop(prop: RigidBody3D, normal: Vector3, requested: Vector3) -> void:
+	if prop.freeze or absf(normal.y) >= cos(floor_max_angle):
+		return
+	var inward := -normal.slide(Vector3.UP).normalized()
+	var approach := maxf(requested.dot(inward), 0.0)
+	var speed := requested.slide(Vector3.UP).length()
+	var fraction := clampf(approach / maxf(WALKING_SPEED, speed), 0, 1)
+	# Cap the additional speed per shove for light props. A tangential brush
+	# transfers little momentum, while sustained pressure can move a heavy prop.
+	var push_speed := WALKING_SPEED * 0.05 * fraction * fraction
+	var closing := minf(approach, push_speed) - prop.linear_velocity.dot(inward)
+	if closing > 0 and approach > 0:
+		prop.apply_central_impulse(inward * minf(prop.mass * closing, PLAYER_PUSH_FORCE * fraction))
 #endregion
 
 #endregion

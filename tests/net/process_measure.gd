@@ -4,6 +4,8 @@ extends Node
 const Travel := preload("process_travel.gd")
 const Schedule := preload("packet_schedule.gd")
 
+const PropRoute := preload("res://tests/player/prop_route.gd")
+
 var args: Dictionary
 var _actor: CogitoPlayerAdvanced
 var _control := OS.get_environment("COGITO_TEST_CONTROL")
@@ -35,6 +37,14 @@ var _staged := {}
 var _events: Array[Dictionary] = []
 var _authority_contacts := {}
 var _first_sequence := 0
+var _prop_driver := PropRoute.new()
+var _target_name := ""
+var _previous_eye := Vector3.ZERO
+var _camera_step := 0.0
+var _start_point := Vector3.ZERO
+var _rise := 0.0
+var _pressed := false
+var _prop_start := Vector3.ZERO
 
 
 class Route:
@@ -79,6 +89,10 @@ class Route:
 
 func _ready() -> void:
 	process_physics_priority = 2147483647
+	process_priority = 2147483647
+	_prop_driver.route = args.get("--measure-route", "")
+	if _prop_driver.route in PropRoute.ROUTES:
+		_target_name = "Host" if args.get("--topology") == "listen-host" else "P1"
 	get_tree().physics_frame.connect(_frame_start)
 	if CogitoNet.is_server():
 		if int(args["--players"]) > 2:
@@ -110,15 +124,23 @@ func _prepare() -> void:
 	var server := CogitoNet.is_server()
 	if server and int(args["--players"]) > 2:
 		_stage_arrivals()
-	if _room._avatars.size() != int(args["--players"]):
+	var host := int(args.get("--topology", "dedicated") != "dedicated")
+	if _room._avatars.size() != int(args["--players"]) + host:
 		return
 	var peer := multiplayer.multiplayer_peer
 	if server:
 		if _room.observers().size() != int(args["--players"]):
 			return
 		for record in CogitoNet.players():
-			if peer.has_method("configure"):
+			if record.peer_id != 1 and peer.has_method("configure"):
 				peer.configure(record.peer_id, 1, Schedule.profile(int(args["--rtt"])))
+			if _target_name and record.display_name == _target_name:
+				var player: CogitoPlayerAdvanced = _room.avatar_for(record.player_id).actor
+				player.global_position = PropRoute.start(_room.active_level(), _prop_driver.route)
+				player.velocity = Vector3.ZERO
+				_room.mark_teleport(record.player_id)
+				if record.peer_id == 1:
+					_actor = player
 			if record.display_name == "P1" and args["--measure-scene"] == Travel.LOBBY:
 				var actor: CogitoPlayerAdvanced = _room.avatar_for(record.player_id).actor
 				var lift: Node3D = _room.active_level().get_node("Platform")
@@ -203,6 +225,8 @@ func _begin() -> void:
 	_running = true
 	_start = Time.get_ticks_usec()
 	_bytes = _traffic()
+	if _target_name:
+		_prop_start = PropRoute.target(_room.active_level(), _prop_driver.route).global_position
 	if not _actor:
 		return
 	if _rider():
@@ -210,11 +234,17 @@ func _begin() -> void:
 		_lift_origin = lift.position.y
 		_driver.wait_ticks = 90
 		_room.interactions.submit(lift.get_node("GenericSwitch/BasicInteraction"), &"interact")
+	_start_point = _actor.global_position
+	_previous_eye = _actor.camera.global_position
 	_last_point = _actor.global_position
 	_driver.anchor = _actor.global_position
 	_driver.bounded = args.get("--measure-route", "steady") == "steady"
 	_first_sequence = _actor.last_consumed_sequence + 1
-	_actor.input_source = _driver
+	if _target_name:
+		if args["--name"] == _target_name:
+			_actor.input_source = _prop_driver
+	else:
+		_actor.input_source = _driver
 	var prediction := _actor.owner_prediction
 	if prediction:
 		prediction.measurement_event.connect(_record_event)
@@ -236,7 +266,9 @@ func _record_event(kind: String, detail: String, seq: int, collider_id: int) -> 
 	var t := seq - _first_sequence - _driver.wait_ticks
 	var phase := posmod(t, 120)
 	var action := "sprint"
-	if t < 0:
+	if _target_name:
+		action = _prop_driver.action_at(t)
+	elif t < 0:
 		action = "ride"
 	elif phase == 40:
 		action = "jump"
@@ -277,6 +309,13 @@ func _record_authority() -> void:
 			contacts.append({"start": tick, "end": tick, "collider": body})
 
 
+func _process(_delta: float) -> void:
+	if _running and _actor:
+		var eye := _actor.camera.global_position
+		_camera_step = maxf(_camera_step, eye.distance_to(_previous_eye))
+		_previous_eye = eye
+
+
 func _tick() -> void:
 	_ticks.append(Time.get_ticks_usec() - _tick_start)
 	var physics_us := roundi(Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1e6)
@@ -284,8 +323,12 @@ func _tick() -> void:
 	if _previous_start:
 		_worst_interval = maxi(_worst_interval, _tick_start - _previous_start)
 	_previous_start = _tick_start
+	if _target_name:
+		var plate := _room.active_level().get_node("Cogito_Pressureplate") as CogitoPressureplate
+		_pressed = _pressed or plate.is_activated
 	if _actor:
 		var point := _actor.global_position
+		_rise = maxf(_rise, point.y - _start_point.y)
 		_walked += Vector2(point.x - _last_point.x, point.z - _last_point.z).length()
 		_last_point = point
 		var prediction := _actor.owner_prediction
@@ -315,6 +358,7 @@ func _tick() -> void:
 
 
 func _finish() -> void:
+	set_process(false)
 	set_physics_process(false)
 	var elapsed := (Time.get_ticks_usec() - _start) * 0.000001
 	var traffic := _traffic() - _bytes
@@ -349,6 +393,9 @@ func _finish() -> void:
 				"rider_travel_m": _lift_travel
 			}
 		)
+		data.camera_max_cm = _camera_step * 100
+		data.travel_z = _actor.global_position.z - _start_point.z
+		data.rise = _rise
 		var prediction := _actor.owner_prediction
 		if prediction:
 			data.causes = prediction.restore_samples
@@ -358,4 +405,8 @@ func _finish() -> void:
 		data.predictor_installed = prediction != null
 		data.predicted_ticks = _predicted_ticks
 		data.step_us = _steps
+	if _target_name:
+		var prop := PropRoute.target(_room.active_level(), _prop_driver.route)
+		data.prop_travel = prop.global_position.distance_to(_prop_start)
+		data.pressed = _pressed
 	print("NET MEASURE RESULT ", JSON.stringify(data))

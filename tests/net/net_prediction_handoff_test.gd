@@ -16,6 +16,69 @@ func _level(branch: Facade, key: String = "arena") -> Node:
 	return root
 
 
+func test_ascending_jump_keeps_its_height_at_the_side_of_a_rigid_prop() -> void:
+	await _ticks(45)
+	var crate := RigidBody3D.new()
+	crate.freeze = true
+	var hull := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(1, 1, 2)
+	hull.shape = box
+	crate.add_child(hull)
+	crate.position = Vector3(1, 0.5, 0)
+	_client.player_world.active_level().add_child(crate)
+	await _ticks(1)
+	var solver := _owner.prediction.solver
+	var state := CogitoMovementState.new()
+	state.copy_from(_owner.prediction.state)
+	state.mode = CogitoMovementState.Mode.JUMPING
+	state.on_floor = false
+	state.air_steps_enabled = true
+	state.main_velocity = Vector3(4, 1.8, 0)
+	state.requested_velocity = state.main_velocity
+	var origin := Transform3D(Basis.IDENTITY, Vector3(0.199, 1.5, 0))
+	var hit := solver.room.solve(origin, state, solver.profile, 1.0 / 60)
+	assert_float(hit.pose.origin.y - origin.origin.y).is_less(0.04)
+
+
+func test_large_replay_on_rigid_footing_preserves_the_visible_eye() -> void:
+	await _ticks(45)
+	var prediction := _owner.prediction
+	var actor := _owner.actor
+	var crate := RigidBody3D.new()
+	crate.freeze = true
+	var hull := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3, 0.2, 3)
+	hull.shape = box
+	crate.add_child(hull)
+	crate.position = actor.position + Vector3.DOWN * 0.76
+	_client.player_world.active_level().add_child(crate)
+	await _ticks(4)
+	var eye := actor.camera.global_position
+	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	block.state.copy_from(prediction.state)
+	block.state.transform.origin.x += 0.65
+	block.tick += 1
+	block.ack = prediction.newest
+	block.disposition = NetOwnerState.Disposition.FRESH
+	prediction.queued = block
+	prediction.begin_tick()
+	prediction.live(actor.neutral_command(prediction.newest + 1))
+	assert_float(absf(actor.camera.global_position.x - eye.x)).is_less(0.002)
+	assert_float(actor.camera.global_position.distance_to(eye)).is_less(0.075)
+
+
+func test_suspending_ahead_of_last_pose_limits_the_first_render_step() -> void:
+	await _ticks(45)
+	var actor := _owner.actor
+	actor.position.x += 0.7
+	_owner.prediction._suspend("dynamic_support")
+	var start := actor.camera.global_position
+	_owner.present(1.0 / 60)
+	assert_float(actor.camera.global_position.distance_to(start)).is_less(0.075)
+
+
 func test_fixed_room_switch_blocks_motion_and_moved_switch_suspends() -> void:
 	await _ticks(45)
 	_driver.walking = true
@@ -108,3 +171,60 @@ func test_failed_resume_waits_for_entire_untrusted_tail() -> void:
 	prediction.queued = block
 	prediction.begin_tick()
 	assert_bool(prediction.active).is_true()
+
+
+func test_rigid_wall_graze_predicts_without_a_handoff() -> void:
+	await _ticks(45)
+	var obstacle := RigidBody3D.new()
+	obstacle.freeze = true
+	var hull := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(0.5, 2, 1)
+	hull.shape = box
+	obstacle.add_child(hull)
+	obstacle.position = _owner.actor.position + Vector3(0.45, 0, -0.95)
+	_client.player_world.active_level().add_child(obstacle)
+	_driver.walking = true
+	_owner.prediction.measure_replay = true
+	await _ticks(20)
+	assert_dict(_owner.prediction.measured_reasons).is_empty()
+	assert_bool(_owner.prediction.state.on_wall).is_true()
+
+
+func test_resume_beyond_offset_cap_keeps_the_eye_continuous() -> void:
+	await _ticks(45)
+	var prediction := _owner.prediction
+	var actor := _owner.actor
+	var eye := actor.camera.global_position
+	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	block.state.copy_from(prediction.state)
+	block.state.transform.origin.x += 0.7
+	block.tick += 1
+	block.ack = prediction.newest
+	block.disposition = NetOwnerState.Disposition.FRESH
+	prediction._suspend("dynamic_support")
+	prediction.queued = block
+	prediction.begin_tick()
+	prediction.live(actor.neutral_command(prediction.newest + 1))
+	assert_vector(actor.camera.global_position).is_equal_approx(eye, Vector3.ONE * 0.001)
+	prediction.render(1.0 / 60.0)
+	assert_float(actor.camera.global_position.distance_to(eye)).is_less(0.035)
+
+
+func test_replica_motion_only_suspends_when_the_rigid_is_footing() -> void:
+	await _ticks(45)
+	var crate := RigidBody3D.new()
+	crate.freeze = true
+	var hull := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(3, 0.2, 3)
+	hull.shape = box
+	crate.add_child(hull)
+	crate.position = _owner.actor.position + Vector3.DOWN * 0.76
+	_client.player_world.active_level().add_child(crate)
+	crate.set_meta(&"cogito_replica_moving", false)
+	await _ticks(3)
+	assert_bool(_owner.prediction.active).is_true()
+	crate.set_meta(&"cogito_replica_moving", true)
+	await _ticks(2)
+	assert_str(_owner.prediction.reason).is_equal("dynamic_support")

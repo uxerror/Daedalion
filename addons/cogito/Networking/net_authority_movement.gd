@@ -350,6 +350,8 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 		_clock(actor, false)
 		return
 	_clock(actor, true)
+	if hit.pushed_body:
+		actor.push_rigid_prop(hit.pushed_body, hit.push_normal, s.requested_velocity)
 	var parent := actor.get_parent_node_3d()
 	var room_from_world := Transform3D.IDENTITY
 	if parent and not actor.top_level:

@@ -352,7 +352,7 @@ func test_step_off_and_back_onto_translating_floor(
 	assert_int(_ear.feet.footsteps).is_greater(0)
 	await _ticks(8)
 	if rigid:
-		assert_str(_owner.prediction.reason).is_equal("dynamic_support")
+		assert_bool(_owner.prediction.active).is_true()
 	_driver.reverse = true
 	await _crossing(true, rigid, platform.net_support.key)
 	# The capsule can straddle the seam. Clear the crate's edge before braking.

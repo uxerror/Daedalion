@@ -1,0 +1,47 @@
+extends CogitoPlayerInputSource
+## Straight approaches from the clear floor on the north side of the Laboratory props.
+
+const ACTION := CogitoPlayerCommand.Action
+const ROUTES := ["plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint"]
+var route: String
+var ticks := 0
+
+
+static func target(level: Node, lane: String) -> Node3D:
+	return level.get_node("Cogito_Pressureplate" if lane.begins_with("plate") else "barrel2")
+
+
+static func start(level: Node, lane: String) -> Vector3:
+	var point := target(level, lane).global_position
+	var offset := 0.58 if lane in ["barrel_graze", "barrel_sprint"] else 0.0
+	var distance := 0.801 if lane == "plate_jump" else 1.5
+	return Vector3(point.x + offset, level.global_position.y + 0.801, point.z - distance)
+
+
+func action_at(tick: int) -> String:
+	if tick < 0:
+		return "idle"
+	if route == "plate_jump":
+		if tick == 4:
+			return "jump"
+		return "walk" if tick > 4 and tick < 19 else "idle"
+	if tick >= 41:
+		return "idle"
+	return "sprint" if route == "barrel_sprint" else "walk"
+
+
+func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+	var cmd := super.sample(actor, seq)
+	cmd.yaw = PI - actor.global_basis.get_euler().y
+	cmd.pitch = 0
+	cmd.neck_yaw = 0
+	var action := action_at(ticks)
+	if action != "idle":
+		cmd.move = Vector2.UP
+		if action == "sprint":
+			cmd.held = 1 << ACTION.SPRINT
+		if action == "jump":
+			cmd.held = 1 << ACTION.JUMP
+			cmd.add_edge(ACTION.JUMP)
+	ticks += 1
+	return cmd

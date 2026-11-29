@@ -34,6 +34,7 @@ var player_interaction_component : PlayerInteractionComponent
 var _sensor: Area3D
 var _occupants: Array[PhysicsBody3D] = []
 var _was_frozen := false
+var _plate_visuals: Dictionary[Node3D, Vector3] = {}
 
 @onready var base: StaticBody3D = $Base
 
@@ -46,6 +47,33 @@ func _ready():
 	
 	if audio_stream_player_3d:
 		audio_stream_player_3d.stream = activation_sound
+
+
+## At the shallow lip Jolt can return the rounded box edge rather than its top face.
+## Use the authored face only for the two plate bodies and within this tested step.
+static func stair_rise(hit: PhysicsTestMotionResult3D, player_hull: CollisionShape3D,
+		origin_y: float, height: float, max_slope: float, rising: bool) -> float:
+	var normal := hit.get_collision_normal()
+	var rise := CogitoMovementStep.Stairs.rise(normal, hit.get_remainder(), max_slope)
+	var body := hit.get_collider() as CollisionObject3D
+	var on_plate := body != null and body.get_parent() is CogitoPressureplate
+	if rising and (body is RigidBody3D or on_plate):
+		# A jump clears a prop with its vertical velocity. An air stair here can
+		# add a whole STEP_HEIGHT at a barrel rim and change which side lands.
+		return NAN
+	if not on_plate or not is_nan(rise) or normal.y <= 0 or not player_hull.shape is BoxShape3D:
+		return rise
+	var owner_id := body.shape_find_owner(hit.get_collider_shape())
+	var hull := body.shape_owner_get_owner(owner_id) as CollisionShape3D
+	if hull and hull.shape is BoxShape3D:
+		var up := hull.global_basis.y.normalized()
+		var top := hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
+		var half_height := (player_hull.shape as BoxShape3D).size.y * 0.5
+		var feet_y := origin_y + player_hull.position.y - half_height
+		var lift := top.y - feet_y
+		if up.angle_to(Vector3.UP) <= deg_to_rad(max_slope) and lift > 0 and lift <= height:
+			rise = lift
+	return rise
 
 
 func weigh_down():
@@ -93,10 +121,16 @@ func weight_lifted():
 
 
 func set_state():
-	if is_activated:
-		plate_node.position = weighted_down_plate_position
+	var target := weighted_down_plate_position if is_activated else unweighted_plate_position
+	if _plate_visuals.is_empty():
+		plate_node.position = target
 	else:
-		plate_node.position = unweighted_plate_position
+		# A foot or weight rests on the depressed tread. Replicated switch events
+		# animate the cap without raising a collision shape into an occupant.
+		plate_node.position = weighted_down_plate_position
+		var offset := plate_node.basis.inverse() * (target - weighted_down_plate_position)
+		for visual in _plate_visuals:
+			visual.position = _plate_visuals[visual] + offset
 
 
 func save():
@@ -135,7 +169,11 @@ func _on_plate_body_entered(body: Node) -> void:
 	CogitoGlobals.debug_log(true,"cogito_pressure_plate.gd","Detected " + body.name)
 	if body is CogitoPlayer:
 		CogitoGlobals.debug_log(true,"cogito_pressure_plate.gd", "Player detected. applying force.")
-		plate_node.add_constant_central_force(Vector3(0,-3,0))
+		var plate := plate_node as RigidBody3D
+		var gravity := float(ProjectSettings.get_setting("physics/3d/default_gravity"))
+		# Overcome the upward return force of the slider when a player loads it.
+		plate.constant_force = Vector3.DOWN * plate.mass * gravity * (1.0 + absf(plate.gravity_scale))
+
 
 ## Use an overlap above the moving plate to count simultaneous authoritative occupants.
 func net_bind_authority() -> void:
@@ -148,6 +186,7 @@ func net_bind_authority() -> void:
 		var copy := CollisionShape3D.new()
 		copy.shape = shape.shape
 		copy.transform = global_transform.affine_inverse() * shape.global_transform
+		copy.position += unweighted_plate_position - plate_node.position
 		copy.position.y += 0.10
 		_sensor.add_child(copy)
 	_sensor.body_entered.connect(_net_enter)
@@ -184,6 +223,10 @@ func net_unbind() -> void:
 		_sensor.queue_free()
 		_sensor = null
 	_occupants.clear()
+	for visual in _plate_visuals:
+		visual.position = _plate_visuals[visual]
+	_plate_visuals.clear()
+	set_state()
 	set_physics_process(true)
 	if plate_node is RigidBody3D:
 		plate_node.freeze = _was_frozen
@@ -195,6 +238,10 @@ func net_bind_replica() -> void:
 	if plate_node is RigidBody3D:
 		_was_frozen = plate_node.freeze
 		plate_node.freeze = true
+		for child in plate_node.get_children():
+			if child is VisualInstance3D:
+				_plate_visuals[child as Node3D] = child.position
+		set_state()
 
 
 ## State of the authoritative plate sensor.

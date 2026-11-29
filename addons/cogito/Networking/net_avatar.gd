@@ -177,10 +177,17 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 		revision = frame.revision
 		var snap := not prediction or not prediction.active
 		if prediction and prediction.following_authority:
-			snap = prediction.fallback_snap(frame.position)
+			snap = not last.is_empty() and prediction.fallback_snap(frame.position, last.position)
 		if snap:
 			apply_pose(frame, 1.0, force_look)
 			actor.reset_physics_interpolation()
+	elif (
+		prediction
+		and not last.is_empty()
+		and prediction.fallback_snap(frame.position, last.position)
+	):
+		apply_pose(frame, 1.0, false)
+		actor.reset_physics_interpolation()
 	if prediction:
 		if checkpoint:
 			prediction.queued = checkpoint
@@ -224,6 +231,11 @@ func present(delta: float, render_tick := -1.0) -> void:
 		var weight := 1.0 - exp(-22.0 * delta) if actor.is_local_presentation else 1.0
 		if prediction and prediction.fallback_snap(frame.position):
 			weight = 1.0
+		elif prediction and prediction.following_authority and prediction.contact_handoff:
+			var gap := actor.position.distance_to(frame.position)
+			var speed := maxf(actor.WALKING_SPEED, frame.velocity.length())
+			if gap > 0:
+				weight = minf(weight, speed * delta / gap)
 		apply_pose(frame, weight, false)
 		if prediction and prediction.following_authority:
 			prediction.render(delta)

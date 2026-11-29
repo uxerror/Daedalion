@@ -25,6 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = "res://tests/net/process_peer.tscn"
 SCENARIO_SECONDS = 103
+PROP_ROUTES = ("plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint")
 
 
 class CheckFailed(Exception):
@@ -84,7 +85,8 @@ def report_measurements(reports):
                     f"{run['engine_peak_us']} | {run['worst_frame_interval_us']} | {run['server_egress_Bps']} |")
     rows += ["", "| Scene | Client | Replay µs/correction p50/p95/p99/max | Replay µs/tick "
              "p50/p95/p99/max | Replay µs/command p50/p95/p99/max | Depth p50/p95/max | Correction cm p50/p95/p99/max | Replays/min (%) | Hard resets / resumes | "
-             "Suspensions | Up/down B/s | Checkpoint B | Lift m |", "|---|---|---|---|---|---|---|---:|---:|---|---|---|---:|"]
+             "Suspensions | Up/down B/s | Checkpoint B | Lift m | Camera cm/frame max |",
+             "|---|---|---|---|---|---|---|---:|---:|---|---|---|---:|---:|"]
     for run in reports:
         for c in run["clients"]:
             rows.append(f"| {run['scene']} | {c['client']} | {stats(c['replay_per_correction_us'])} | "
@@ -92,7 +94,7 @@ def report_measurements(reports):
                         f"{stats(c['correction_cm'])} | {c['replays_per_min']} ({c['replay_pct']}) | "
                         f"{c['hard_resets']}/{c['resumes']} | "
                         f"{json.dumps(c['suspensions'])} | {c['up_Bps']}/{c['down_Bps']} | "
-                        f"{c['checkpoint_B']} | {c['lift_m']} |")
+                        f"{c['checkpoint_B']} | {c['lift_m']} | {c['camera_max_cm']:.3f} |")
     rows += ["", "| Scene | Client | Matched acks | Error cm p50/p95/p99/max | Horizontal m | First restore causes (count) |",
              "|---|---|---:|---|---:|---|"]
     for run in reports:
@@ -338,6 +340,8 @@ class Scenario:
             self.next_line()
 
     def start(self, dedicated, restart=False, friendly_fire=True, world="default", host_identity=None, autosave=60):
+        if restart:
+            self.deadline = time.monotonic() + self.timeout_seconds
         for attempt in range(3):
             if not restart:
                 self.port = 17777 if self.file_transport else available_port()
@@ -1292,6 +1296,15 @@ class Scenario:
                 raise CheckFailed("authority allocated owner prediction")
             for role in reversed(viewers):
                 self.stop(role)
+        for topology in ("dedicated", "listen-client", "listen-host"):
+            for route in ("plate_walk", "barrel_graze"):
+                metrics = self.measure(1, 16, 3, route, topology)
+                if route == "plate_walk" and (not metrics["pressed"] or metrics["travel_z"] < 1.6):
+                    raise CheckFailed(f"failed to walk onto the Laboratory plate: {metrics}")
+                if route == "barrel_graze" and metrics["travel_z"] < 2:
+                    raise CheckFailed(f"failed to graze the Laboratory barrel: {metrics}")
+                if metrics["hard_resets"] or metrics["suspensions"]:
+                    raise CheckFailed(f"prop contact interrupted the driver: {metrics}")
         print("PASS prediction: dedicated and listen, dropped jump tap, movement and observer agreement")
 
     def prediction_boundaries(self):
@@ -1448,19 +1461,22 @@ class Scenario:
             deltas.append(round(pose["actors"]["Ada"][2] - height, 4))
         return deltas
 
-    def measure(self, players, rtt, seconds, route):
+    def measure(self, players, rtt, seconds, route, topology="dedicated"):
+        targeted = route in PROP_ROUTES
         reports = []
-        for scene in ("COGITO_4_Laboratory", "COGITO_3_Lobby"):
+        for scene in (("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")):
             self.timeout_seconds = 90 + seconds + 6 * players
             self.deadline = time.monotonic() + self.timeout_seconds
             self.port = 17777 if self.file_transport else available_port()
             if self.file_transport:
-                self.bus = self.directory / scene
+                self.bus = self.directory / f"{scene}-{len(self.roles)}"
                 self.bus.mkdir()
             extra = ("--measure-scene", f"res://addons/cogito/DemoScenes/{scene}.tscn",
                      "--players", str(players), "--rtt", str(rtt), "--seconds", str(seconds),
-                     "--measure-route", route)
-            self.server = self.fixture("Server", "authority", extra=extra, world=scene)
+                     "--measure-route", route, "--topology", topology)
+            role = "authority" if topology == "dedicated" else "host"
+            label = "Server" if topology == "dedicated" else "Host"
+            self.server = self.fixture(label, role, extra=extra, world=f"{scene}-{len(self.roles)}")
             self.wait_line(self.server, lambda s: s.startswith("NET READY"))
             port = self.port
             clients, relays = [], []
@@ -1519,13 +1535,20 @@ class Scenario:
                         "resumes": data["resumes"], "replays_per_min": round(len(data["depth"]) * 60 / data["seconds"], 2),
                         "replay_pct": round(100 * len(data["depth"]) / data["predicted_ticks"], 3)
                         if data["predicted_ticks"] else None, "events": data["events"], "authority_contacts": contacts,
-                        "owner_seconds": data["seconds"], "lift_m": round(data["rider_travel_m"], 3),
+                        "camera_max_cm": data["camera_max_cm"], "owner_seconds": data["seconds"], "lift_m": round(data["rider_travel_m"], 3),
                     })
+                if targeted:
+                    result = server if topology == "listen-host" else data
+                    metrics = {k: result[k] for k in ("travel_z", "rise", "camera_max_cm", "hard_resets", "suspensions")}
+                    metrics.update(pressed=server["pressed"], prop_travel=server["prop_travel"],
+                                   replay=percentiles(result["depth"]), corrections=percentiles(result["error_cm"]),
+                                   matched=percentiles(result["ack_cm"]))
+                    print("PROP ROUTE", route, topology, rtt, json.dumps(metrics), flush=True)
                 if self.prediction_enabled() and not all(c["predicted_ticks"] for c in owners):
                     raise CheckFailed(f"no predicted movement during the route in {scene}")
                 egress = (sum(r.payload[1] for r in relays) / seconds if relays else server["sent_Bps"])
                 reports.append({
-                    "scene": scene, "route": route, "players": players, "rtt_ms": rtt, "seconds": server["seconds"],
+                    "scene": scene, "route": route, "topology": topology, "driver": metrics if targeted else None, "players": players, "rtt_ms": rtt, "seconds": server["seconds"],
                     "transport": "file" if self.file_transport else "enet", "cpu": server["cpu"],
                     "logical_cpus": server["logical_cpus"], "physical_cores": physical_cores(), "affinity": sorted(os.sched_getaffinity(0))
                     if hasattr(os, "sched_getaffinity") else None, "godot": server["godot"],
@@ -1538,6 +1561,8 @@ class Scenario:
                 for role in reversed(roles):
                     self.stop(role)
         report_measurements(reports)
+        if targeted:
+            return metrics
 
     def latency(self):
         self.timeout_seconds = 60
@@ -1711,19 +1736,24 @@ def main():
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")
     parser.add_argument("--players", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--rtt", type=int, choices=(0, 16, 150), default=16)
-    parser.add_argument("--measure-route", choices=("steady", "contacts"), default="steady",
+    parser.add_argument("--measure-route", choices=("steady", "contacts", *PROP_ROUTES), default="steady",
                         help="bounded steady route or original PR9 contact stress drive")
+    parser.add_argument("--topology", choices=("dedicated", "listen-client", "listen-host"), default="dedicated")
     parser.add_argument("--seconds", type=int, help="measurement seconds per demo room (default 60, gate 4)")
     args = parser.parse_args()
     if args.seconds is not None and args.seconds < 3:
         parser.error("--seconds must be at least 3 for the lift and walking route")
+    if args.measure_route in PROP_ROUTES and args.players != 1:
+        parser.error("a targeted route requires one remote player")
+    if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES:
+        parser.error("--topology applies to targeted prop routes")
     for name in ([args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios):
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix=f"cogito-{name}-") as directory:
             scenario = Scenario(Path(directory), args.file_transport)
             try:
                 if name == "measure":
-                    scenario.measure(args.players, args.rtt, args.seconds or (60 if args.scenario else 4), args.measure_route)
+                    scenario.measure(args.players, args.rtt, args.seconds or (60 if args.scenario else 4), args.measure_route, args.topology)
                 elif args.survival_only and name != "friendly_fire_off":
                     scenario.survival(listen=name == "listen")
                 else:

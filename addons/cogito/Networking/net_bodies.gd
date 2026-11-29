@@ -8,6 +8,7 @@ const INTEREST := 96.0
 var _bodies: Dictionary[String, Node3D] = {}
 var _npc_poses := {}
 var _original := {}
+var _visuals := {}
 var _observers := {}
 var _timelines: Dictionary[String, TIMELINE] = {}
 var _tick := 0
@@ -70,6 +71,8 @@ func track(id: String, body: Node3D) -> void:
 		_original[id] = [
 			body.freeze, body.freeze_mode, body.contact_monitor, body.is_physics_processing()
 		]
+		_visuals[id] = body.find_children("*", "GeometryInstance3D", true, false)
+		body.set_meta(&"cogito_replica_moving", false)
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		body.freeze = true
 		body.contact_monitor = false
@@ -83,6 +86,9 @@ func _untrack(id: String) -> void:
 	if _original.has(id):
 		var rigid := body as RigidBody3D
 		var old: Array = _original[id]
+		rigid.remove_meta(&"cogito_replica_moving")
+		_present_rigid(id, rigid.global_transform)
+		_visuals.erase(id)
 		rigid.freeze_mode = old[1]
 		rigid.freeze = old[0]
 		rigid.contact_monitor = old[2]
@@ -219,6 +225,15 @@ func _receive(key: String, epoch: int, tick: int, rows: Array) -> void:
 			var bytes: PackedByteArray = row[7]
 			if bytes.size() != corpse.bones.size() * NetNpcCorpse.Codec.STRIDE:
 				continue
+		if tick <= _timelines[id].tick:
+			continue
+		if _visuals.has(id):
+			var moving: bool = (
+				not row[6]
+				and (row[2].length_squared() > 0.0001 or row[3].length_squared() > 0.0001)
+			)
+			_bodies[id].set_meta(&"cogito_replica_moving", moving)
+			_bodies[id].global_transform = row[1]
 		if _timelines[id].push(tick, row):
 			if corpse:
 				_timelines[id].snap_corpse(corpse)
@@ -226,6 +241,8 @@ func _receive(key: String, epoch: int, tick: int, rows: Array) -> void:
 				continue
 			_bodies[id].global_transform = row[1]
 			_bodies[id].reset_physics_interpolation()
+			if _visuals.has(id):
+				_present_rigid(id, row[1])
 
 
 ## Apply client presentation only. Gameplay collisions keep their server geometry.
@@ -234,8 +251,20 @@ func present() -> void:
 		if _timelines[id].tick >= 0 and not _timelines[id].resting:
 			var corpse := _bodies[id] as NetNpcCorpse
 			var pose := _timelines[id].pose(Engine.physics_ticks_per_second, corpse)
-			if not corpse:
+			if _visuals.has(id):
+				_present_rigid(id, pose)
+			elif not corpse:
 				_bodies[id].global_transform = pose
+
+
+func _present_rigid(id: String, pose: Transform3D) -> void:
+	var offset := pose * _bodies[id].global_transform.affine_inverse()
+	for mesh: GeometryInstance3D in _visuals[id]:
+		if is_instance_valid(mesh) and mesh.is_inside_tree():
+			mesh.force_update_transform()
+			RenderingServer.instance_set_transform(
+				mesh.get_instance(), offset * mesh.global_transform
+			)
 
 
 ## Publish a live sound selected by the registered body's authored ImpactSounds component.

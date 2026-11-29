@@ -565,7 +565,7 @@ generation, a discontinuity or a new support segment requires reconciliation.
 
 | Checkpoint fields | Matching rule |
 |---|---|
-| Transform origin | Euclidean distance ≤ 0.02 m. |
+| Transform origin | Euclidean distance ≤ 0.02 m, tightened to 0.001 m for an acknowledged rigid contact. |
 | Velocity, requested, main, last and support velocity, `gravity_vec`, current, jump-target and bunny-hop speeds | ≤ 0.10 m/s. The gravity accumulator is already multiplied by the fixed step. |
 | Head position and offset, local support point, ledge target, previous Y | ≤ 0.01 m. The simulation head is compared in every mode. |
 | Eye position | Compare Y within 0.01 m in ladder, swim, ledge and roll. These modes consume the vertical eye offset. Ground head bob and lateral camera animation are presentation. |
@@ -596,7 +596,7 @@ Set `COGITO_PREDICTION_DEBUG=1` on the client to print transitions and their seq
 | `fallback` | Authority supplied a legacy checkpoint, including free fall and seats. |
 | `unsupported_mode`, `unsupported_contact` | Pending force, invalidated pose, unsupported mode, dynamic obstruction, or a failed contact solve. |
 | `awaiting_boundary_ack` | A scoped checkpoint predates the boundary command. After a failed resume require the server to cover the attempted tail and one more input horizon of the same length (at most 24 additional commands). |
-| `dynamic_support` | The floor is a rigid body, NPC or unknown kinematic support, or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
+| `dynamic_support` | The floor is a moving rigid body, NPC or unknown kinematic support, or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
 | `moving_ledge` | A capture on an unsupported collider or a continued climb observes nonzero linear or angular physics velocity in the bound room, or a restored collider is unavailable. Authority advances the moving target in Advanced. Resume from an eligible checkpoint covering the crossing command. |
 | `missing_history`, `replay_budget` | A command or required post-state has expired, the tail has a hole or replay needs more than 24 ticks. |
 | `impossible_ack`, `physics_rate` | The ack exceeds the live sequence, regresses within the scope or the physics rates differ. |
@@ -609,8 +609,11 @@ tail resumes prediction. After a local unsupported contact the ack must also cov
 boundary command. Failed speculative posts are discarded and pending commands are retained.
 On an ordinary handoff the camera and mannequin keep their world-space visual offsets.
 Resume moves the simulation immediately and decays the visual error with the 50 ms half-life.
-The offset is capped at 0.25 m and the camera offset is checked against clearance. Errors
-over 1 m snap. The visual offsets do not enter predicted commands or the collision solve.
+Ordinary corrections cap the offset at 0.25 m. A larger continuous handoff or a divergent
+replay across a rigid prop preserves the visible eye. The excess closes at up to half walking
+speed before ordinary decay resumes. Clearance also limits the camera offset. A root
+discontinuity over 1 m can snap. The check uses the
+pre-replay baseline on resume or the matched command error during prediction. The visual offsets do not enter predicted commands or the collision solve.
 A room-mounted, unanimated CogitoSwitch can use its bound stationary pose as collision
 geometry while its basis matches at engine precision, its displacement stays within 10 µm,
 and physics reports at most 0.00001 m/s and 0.00001 rad/s. This accommodates Jolt
@@ -625,15 +628,15 @@ spawn clears the replica collider (33 in Advanced). The clearance query retains 
 prefab cast mask (3). Both exclude the actor and its held body. Replaying updates
 value states. The replica receives only the final live transform, and the physical
 carried object continues following the server anchor. Owner-side carry presentation for
-held props and corpse grips is deferred to a later release. Seats, vehicles and rigid-body
-footing stay server-driven. Standing on a loose body suspends prediction with
+held props and corpse grips is deferred to a later release. Seats, vehicles and moving rigid-body
+footing stay server-driven. Standing on a moving loose body suspends prediction with
 `dynamic_support`. Static ledges, landing rolls and door-driven lifts and platforms
 use the same movement step as walking, sprinting, jumping, crouching, stairs, slides,
 ladders and swimming.
 
 Gameplay aims from the simulation head. Interaction and carry markers follow this eye.
 The camera and wieldable model share the rendered eye. A correction preserves visual
-continuity with a world-space offset capped at 0.25 m, decaying with a 50 ms half-life.
+continuity using the world-space offset and handoff rules above.
 A swept eye clearance sphere shortens the offset at obstructions. An error over 1 m,
 unsafe clearance or a forced pose, seat, room or life change clears the offset. Live
 look remains on the actor through ordinary corrections.
@@ -645,7 +648,7 @@ parent in the bound room and a unique persistent object identity. Select sliding
 motion and author the closed/open positions or angles. A switch can operate the normal
 door interaction. The Lobby Platform uses a 3 s sliding segment for a rise of 2.614 m.
 The server chooses bidirectional swing, accepts open/close and lock operations and runs
-auto-close. A custom animation, scripted motion with no segment, rigid prop, NPC or seat
+auto-close. A custom animation, scripted motion with no segment, moving rigid footing, NPC or seat
 uses the existing authority handoff.
 
 With authority movement enabled, a reliable door revision contains the start room tick,
@@ -1117,12 +1120,15 @@ can publish their result with the MP2 state adapter contract above.
 ## Rigid bodies, carry and seats
 
 Protocol 7 adds the level-scoped `Session/Players/Bodies` stream. Both server topologies
-run Godot physics at the project physics rate. The Advanced avatar's slide contacts apply
-the ordinary push impulse. Buoyancy, impact damage, hearing stimuli and authored carry
+run Godot physics at the project physics rate. The movement kernel applies a bounded
+horizontal push on the authority after committing the contact. Buoyancy, impact damage, hearing stimuli and authored carry
 callbacks run on the server. Client rigid bodies are frozen in kinematic mode with contact
 reporting and their physics callbacks disabled. Their shapes and layers remain available
 to local rays. The owning player collides with simulated bodies during server movement
-and displays the resulting translation on the client. A dynamic contact suspends owner speculation.
+and displays the resulting translation on the client. Each accepted body sample places the
+replica collider. Its meshes follow the interpolated presentation pose. Side contact and stationary footing remain predictable.
+A floor moving faster than 0.01 m/s or rotating faster than 0.01 rad/s triggers the
+moving-support handoff.
 
 | Body and observer | Delivery |
 | --- | --- |

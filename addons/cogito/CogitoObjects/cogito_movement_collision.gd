@@ -61,6 +61,9 @@ class Contact:
 	var floor_support: Support
 	var carried := Vector3.ZERO
 	var dynamic_floor := false
+	var rigid_contact := false
+	var pushed_body: RigidBody3D
+	var push_normal := Vector3.ZERO
 	var legacy := false
 	var stair := Vector3.ZERO
 	var stair_normal := Vector3.ZERO
@@ -197,7 +200,7 @@ func support(pose: Transform3D, standing: bool) -> Contact:
 		var normal := _hit.get_collision_normal()
 		if normal.y >= _floor_cos:
 			result.floor_normal = normal
-			result.dynamic_floor = _dynamic_contact()
+			result.dynamic_floor = _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
 			result.floor_support = _support_motion(_hit.get_collider())
 	PhysicsServer3D.body_set_collision_mask(body, 0)
@@ -293,7 +296,11 @@ func _observe_ledge(
 
 
 func _moving_ledge(body: PhysicsBody3D) -> bool:
-	return not _support_motion(body) and LEDGE.moving(body)
+	return (
+		_moving_rigid(body)
+		if body is RigidBody3D
+		else not _support_motion(body) and LEDGE.moving(body)
+	)
 
 
 ## A newly bound owner can first see a climb halfway up the wall.
@@ -359,12 +366,19 @@ func _step_probe(
 	if not _sweep(body, pose, -height, not up):
 		return false
 	var normal := _hit.get_collision_normal()
-	var rise := STAIRS.rise(normal, _hit.get_remainder(), profile.step_max_slope_degree)
+	var hull := (
+		_actor.standing_collision_shape if body == _standing else _actor.crouching_collision_shape
+	)
+	# A moving loose prop has no stable tread for a speculative stair.
+	var tread := _hit.get_collider() as RigidBody3D
+	var rise := CogitoPressureplate.stair_rise(
+		_hit, hull, pose.origin.y - height.y, height.y, profile.step_max_slope_degree, forward.y > 0
+	)
 	if not up:
 		rise = STAIRS.descent(
 			normal, _hit.get_travel(), profile.step_down_margin, profile.step_max_slope_degree
 		)
-	if is_nan(rise):
+	if is_nan(rise) or (tread and _moving_rigid(tread)):
 		return false
 	result.legacy = result.legacy or _dynamic_contact()
 	result.stair = Vector3.UP * rise
@@ -373,14 +387,16 @@ func _step_probe(
 	return true
 
 
-func _dynamic_contact() -> bool:
+func _dynamic_contact(floor_hit := false) -> bool:
 	var object := _hit.get_collider()
 	var dynamic := false
 	if _support_motion(object):
 		return false
-	if is_instance_valid(_climb_body) and object == _climb_body and not LEDGE.moving(_climb_body):
+	if is_instance_valid(_climb_body) and object == _climb_body and not _moving_ledge(_climb_body):
 		return false
-	if object is StaticBody3D:
+	if object is RigidBody3D:
+		dynamic = floor_hit and _moving_rigid(object)
+	elif object is StaticBody3D:
 		dynamic = (
 			(object is AnimatableBody3D and not _fixed_switch(object))
 			or object.constant_linear_velocity != Vector3.ZERO
@@ -391,6 +407,18 @@ func _dynamic_contact() -> bool:
 	if dynamic:
 		boundary_collider_id = object.get_instance_id()
 	return dynamic
+
+
+func _moving_rigid(body: RigidBody3D) -> bool:
+	if body.has_meta(&"cogito_replica_moving"):
+		return body.get_meta(&"cogito_replica_moving")
+	return (
+		not body.freeze
+		and (
+			body.linear_velocity.length_squared() > 0.0001
+			or body.angular_velocity.length_squared() > 0.0001
+		)
+	)
 
 
 func _fixed_switch(body: AnimatableBody3D) -> bool:
@@ -493,6 +521,7 @@ func solve(
 	result.floor_support = null
 	result.carried = Vector3.ZERO
 	result.dynamic_floor = false
+	result.pushed_body = null
 	result.legacy = false
 	result.stair = Vector3.ZERO
 	result.stair_normal = Vector3.ZERO
@@ -508,12 +537,29 @@ func solve(
 	_params.margin = 0.001  # PhysicsTestMotionParameters3D default used for Advanced's steps.
 	if state.mode not in [MODE.LADDER_CLIMBING, MODE.SWIMMING, MODE.LEDGE_CLIMBING]:
 		_stairs(body, state, profile, dt, result)
+	var prop_contact := false
+	if result.stair.y < 0 and _sweep(body, result.pose, Vector3.DOWN * _snap, true):
+		var footing := _hit.get_collider() as Node
+		prop_contact = (
+			footing is RigidBody3D or (footing and footing.get_parent() is CogitoPressureplate)
+		)
 	result.pose.origin += result.stair
 	var motion := result.velocity * dt
 	_params.margin = _margin
 	for i in _slides:
 		var collided := _sweep(body, result.pose, motion, true)
 		var travel := _hit.get_travel()
+		if collided and _hit.get_collider() is RigidBody3D:
+			prop_contact = true
+			# A rolling prop or the trailing lip of a step-down may overlap the
+			# hull before travel. Recovery must not supply extra horizontal speed.
+			var flat := motion.slide(Vector3.UP)
+			if absf(_hit.get_collision_normal().y) < _floor_cos:
+				travel.y = clampf(travel.y, minf(motion.y, 0), maxf(motion.y, 0))
+			var along_flat := flat.normalized()
+			var moved := along_flat * clampf(travel.dot(along_flat), 0, flat.length())
+			travel.x = moved.x
+			travel.z = moved.z
 		# CharacterBody cancels small lateral recovery on its first grounded sweep.
 		var along := motion.normalized()
 		var projected := along * travel.dot(along)
@@ -528,7 +574,8 @@ func solve(
 		if normal.y >= _floor_cos:
 			result.floor_normal = normal
 			result.floor_support = _support_motion(_hit.get_collider())
-			result.dynamic_floor = _dynamic_contact()
+			result.dynamic_floor = result.velocity.y <= 0 and _dynamic_contact(true)
+			result.legacy = result.legacy or result.dynamic_floor
 			if result.velocity.y <= 0:
 				result.velocity.y = 0
 			if motion.slide(Vector3.UP).is_zero_approx():
@@ -540,6 +587,9 @@ func solve(
 			result.velocity.y = minf(0.0, result.velocity.y)
 		else:
 			result.wall_normal = normal
+			if not result.pushed_body and _hit.get_collider() is RigidBody3D:
+				result.pushed_body = _hit.get_collider()
+				result.push_normal = normal
 			var horizontal := normal.slide(Vector3.UP).normalized()
 			if result.velocity.dot(horizontal) < 0:
 				result.velocity = result.velocity.slide(horizontal)
@@ -554,13 +604,25 @@ func solve(
 	):
 		var normal := _hit.get_collision_normal()
 		if normal.y >= _floor_cos:
+			prop_contact = prop_contact or _hit.get_collider() is RigidBody3D
 			result.legacy = result.legacy or _dynamic_contact()
 			result.floor_normal = normal
 			result.floor_support = _support_motion(_hit.get_collider())
-			result.dynamic_floor = _dynamic_contact()
+			result.dynamic_floor = _dynamic_contact(true)
+			result.legacy = result.legacy or result.dynamic_floor
 			var travel := _hit.get_travel()
 			if travel.length() > _margin:
 				result.pose.origin.y += travel.y
+	result.rigid_contact = prop_contact
+	if prop_contact:
+		# The downward stair probe tested the destination. Its starting pose
+		# can still overlap the trailing edge and add recovery to forward travel.
+		var start := origin.origin + result.carried
+		var flat := (result.pose.origin - start).slide(Vector3.UP)
+		var allowed := state.requested_velocity.slide(Vector3.UP).length() * dt
+		flat = flat.limit_length(allowed)
+		result.pose.origin.x = start.x + flat.x
+		result.pose.origin.z = start.z + flat.z
 	_attachment(state, result, dt)
 	if state.support_key and not result.support_key and not result.floor_normal:
 		var inherited := state.support_velocity
