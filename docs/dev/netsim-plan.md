@@ -31,6 +31,7 @@ Numbers labelled **measured here**, **archived** and **target** have different m
 | Extensibility | A capability declares its simulation class, state and collision participation. A game profile selects capabilities. Preserve the custom controller, interaction and scene-manager APIs. `docs/dev/multiplayer-plan.md:178–192`, `docs/player-controller.md:45–56`. |
 | Sign-off | NS0–NS9 are required. NS10 is a 2.0 option. Thresholds, set sizes and fairness windows below are recommended engineering defaults for review. |
 | Maintainer answers (2026-11-29) | All of NS0–NS9 before the 1.4 tag. Players stay pass-through to each other in locomotion with independent hittable shapes. PvP lag compensation rewinds up to 200 ms (shooter hits what he saw; a target can occasionally be hit just after reaching cover). Other section 8 defaults accepted as recommended. |
+| Carry feel (2026-11-29, maintainer) | Online carry = the offline spring without network delay; NS5 acceptance compares with the offline trace, not with the hand target. Offline carry tuning unchanged. |
 
 ## 1. RC inventory and migration ledger
 
@@ -519,7 +520,7 @@ profile and delete the old online path in the stage that proves its replacement.
 
 | Stage and release | Size | Principal files and work | Automated acceptance | Manual GUI test |
 |---|---|---|---|---|
-| **NS0 — baseline and fixtures · 1.4** | M | `tests/net/{process_measure,memory_peer}.gd`, `tests/player/prop_route.gd`, `tools/check_multiplayer.py`. Add grip error, contact membership, observed tick, per-correction CPU and outcome counts. Preserve original routes. | Reproduce v20, distinguish 68/568 B, repeat section 3 probes, capture offline digest, capture 16/150 ms carry and shield baselines. New regression fixtures record known RC outcomes until their owning stage switches them. | Film owner and observer turning with the box, crossing the sofa, plate and barrel, and firing at moving cover. |
+| **NS0 — baseline and fixtures · 1.4 · implemented** | M | `tests/net/{process_measure,memory_peer}.gd`, `tests/player/prop_route.gd`, `tools/check_multiplayer.py`. Add grip error, contact membership, observed tick, per-correction CPU and outcome counts. Preserve original routes. | Reproduce v20, distinguish 68/568 B, repeat section 3 probes, capture offline digest, capture 16/150 ms carry and shield baselines. New regression fixtures record known RC outcomes until their owning stage switches them. | Film owner and observer turning with the box, crossing the sofa, plate and barrel, and firing at moving cover. |
 | **NS1 — declarations and room time · 1.4** | L | New simulation profile/registry and room clock. Adapt `Networking/{net_entities,net_players,net_snapshot,net_bodies,net_body_timeline,net_world_state}.gd`. Audit shipped scenes and runtime archetypes. | Every shipped blocking shape resolves once. Body/avatar/attachment at the same observation tick agree under reorder. Sleep, freeze/wake, interest, late join and independent travel pass. Offline allocates zero simulation services. | Ride the Lobby lift with another player, switch rooms, return and compare rider, mesh and markers. |
 | **NS2 — coherent checkpoint and feedback · 1.4** | L | `Networking/{net_config,net_session,net_owner_state,net_command_channel,net_players,net_prediction,net_interactions}.gd`. Introduce v6 framing, action results, scoped history and generic tentative effects. | Round-trip a mixed set and independently advance the next commands. Drop/reorder whole and partial batches, repeat an ack, wrap sequences, replace a lifetime. No private records to observer, no duplicate effect. Old protocol rejected before spawn. | Reconnect with held input, open a UI during a prediction, travel while an action is pending. |
 | **NS3 — tick-addressable colliders · 1.4** | L | Generalize `Networking/{net_support_motion,net_support_rotation,net_door_motion,net_world_state}.gd`, `CogitoObjects/{cogito_door,cogito_pressure_plate,cogito_movement_collision}.gd`. Add constant, segment and baked-track adapters. | Sofa brush gives zero suspension. Compare door/lift/track poses at T−1/T/T+1, including reversal, parent motion and late join. Plate walk, jump and multiple occupancy pass, cap and tread agree. Remove the frozen tread and fixed-switch test. | Reverse a lift under two riders, squeeze past an animated door, step onto/off the plate with a crate left on it. |
@@ -539,14 +540,96 @@ independent. Continue testing explicit server/client prediction opt-outs and a l
 `Networking/net_config.gd:5–7,39–52`, `Networking/net_session.gd:100–107`,
 `tests/net/net_owner_codec_test.gd:21–114`, `tools/check_multiplayer.py:1267–1308`.
 
+### NS0 baseline numbers
+
+**Sandbox, file transport, 2026-11-29.** Godot 4.7.2/Jolt on a Ryzen 7 5800X3D,
+dedicated server, movement defaults on. P1 carried the crate. Shield added P2 as the
+shooter. Carry and shield measured seven seconds each, the Lobby and Laboratory prop
+routes three. Carry achieved mean upstream/downstream delays of 16.8/16.7 ms at nominal
+16 ms RTT and 83.3/83.5 ms at 150 ms RTT (±10 ms one-way jitter on the latter).
+
+Each cell below gives **p50/p95/max in cm**. Offline measures the physical spring on the
+same scripted route. Server measures its own body and carry destination at each tick.
+Display measures the submitted crate pose against the owner's predicted hand each frame.
+All three use the body origin, which is the attachment driven by CarryableComponent.
+
+| Route | Held phase | Offline | Server 16 | Display 16 | Server 150 | Display 150 |
+|---|---|---:|---:|---:|---:|---:|
+| carry | pickup | 13.6/81.5/81.6 | 9.6/68.0/81.5 | 48.8/81.4/81.4 | 9.6/68.0/81.5 | 56.9/81.4/81.4 |
+| carry | walk | 34.9/45.2/45.5 | 36.7/45.5/45.8 | 65.4/109.6/111.7 | 36.7/45.5/45.8 | 67.2/136.5/141.0 |
+| carry | turn | 92.8/103.2/103.5 | 94.3/104.5/104.7 | 197.4/241.3/244.1 | 94.3/104.5/104.7 | 210.4/308.1/313.1 |
+| carry | crouch | 69.2/96.0/98.6 | 69.4/101.2/103.6 | 167.7/239.3/241.8 | 69.4/101.2/103.6 | 234.0/310.8/311.6 |
+| carry | rest | 27.9/91.0/91.0 | 25.7/90.8/90.8 | 130.9/236.7/236.7 | 25.7/90.8/90.8 | 240.5/310.1/310.1 |
+| carry | wall | 72.6/72.8/85.1 | 50.2/50.2/85.5 | 50.2/165.0/231.6 | 50.2/50.2/85.5 | 50.2/266.6/306.8 |
+| carry | release | — | — | 50.2/50.2/50.2 | — | 50.2/50.2/50.2 |
+| shield | pickup | 13.6/81.5/81.6 | 9.6/68.0/81.5 | 45.0/81.4/81.4 | 9.6/68.0/81.5 | 56.7/81.4/81.4 |
+| shield | walk | 45.1/46.8/46.8 | 45.3/46.8/46.8 | 109.7/120.1/120.2 | 45.3/46.8/46.8 | 142.5/173.2/173.5 |
+| shield | turn | 91.1/97.2/97.4 | 91.1/97.2/97.3 | 183.5/238.9/239.6 | 91.1/97.2/97.3 | 185.6/312.9/321.2 |
+| shield | rest | 1.7/45.7/83.5 | 1.7/43.6/83.5 | 1.5/165.0/227.9 | 1.7/43.6/83.5 | 4.8/261.6/309.0 |
+
+The previous `server_anchor_cm` paired the client's delayed display with a cached server
+destination. Measuring both endpoints on the server gives carry p50/p95/max of
+50.2/98.7/104.7 cm across all held ticks at either RTT. Open-space display error remains
+130.9/239.3/244.1 cm at 16 ms and 187.3/308.1/313.1 cm at 150 ms. A 90° turn in 24 ticks
+moves the target along a 2.3 m radius (1.8 m marker plus half the crate width). The spring
+drives velocity at 10 times the positional error. With movement, the offline turn alone
+reaches 103.5 cm. Online, command delivery and 100 ms of rigid-body playback delay add
+visible lag. Median observed crate age was 7 and 12 physics ticks, respectively.
+
+The carry stop lasts 19 commands. At its last command the errors were 8.6 cm solo, 7.8 cm
+on the server and 39.4/119.2 cm on display. For a settled comparison, the 30 shield frames
+at commands 380–409 had p95 of 1.64 cm solo and on the server, and 0.97/0.98 cm on display.
+Across the full shield route, display p50/p95/max was 45.3/217.9/239.6 cm at 16 ms
+and 74.1/274.4/321.2 cm at 150 ms. Server p95 was 94.4 cm at each RTT.
+
+The wall row includes approach and contact. In the held position the crate centre stopped
+at z = −6.425 m. The online ray clamped the hand to the wall face at −6.925 m. The shorter
+offline interaction ray left the hand at −7.152 m. These are distances to the current
+CarryHandler target. NS5 specifies a separate feasible target for its wall test.
+
+| Route | RTT ms | Held solo frames / server ticks / display frames | Excluded without local hold or grant, same order | Additional display frames outside server grant |
+|---|---:|---:|---:|---:|
+| carry | 16 | 275 / 275 / 274 | 145 / 146 / 146 | 1 |
+| carry | 150 | 275 / 276 / 270 | 145 / 145 / 145 | 6 |
+| shield | 16 | 395 / 393 / 391 | 25 / 28 / 30 | 0 |
+| shield | 150 | 395 / 390 / 382 | 25 / 30 / 38 | 0 |
+
+Carry had 85 held wall-contact ticks and one confirmed throw per run. The release row
+covers 3/6 client frames after the throw command while the server still held the grant.
+
+| P1 route | RTT ms | Active suspensions | Resets/resumes | Correction µs p95 (n) |
+|---|---:|---|---:|---:|
+| `carry` | 16 | 0 | 0/0 | 886 (1) |
+| `carry` | 150 | 0 | 0/0 | 1824 (1) |
+| `shield` | 16 | 0 | 0/0 | — (0) |
+| `shield` | 150 | 0 | 0/0 | — (0) |
+| `sofa` | 16 | unsupported_contact ×2 | 0/2 | 1432 (10) |
+| `sofa` | 150 | unsupported_contact ×1 | 0/1 | 2924 (10) |
+| `plate_walk` | 16 | 0 | 0/0 | — (0) |
+| `plate_walk` | 150 | 0 | 0/0 | 2496 (2) |
+| `plate_jump` | 16 | 0 | 0/0 | — (0) |
+| `plate_jump` | 150 | 0 | 0/0 | — (0) |
+| `barrel_graze` | 16 | 0 | 0/0 | — (0) |
+| `barrel_graze` | 150 | 0 | 0/0 | 1165 (1) |
+
+The shooter's four viewed blockers were holder, holder, crate, crate. The accepted RC
+results were holder, miss, crate, holder. Both reload sequences yielded one confirmed
+start and one rejection. The sofa route crossed 4.60 m and also brushed the planter
+beyond the sofa. Plate walk travelled 2.55 m, plate jump rose 0.85 m and barrel graze
+travelled 2.79 m. Empty correction populations have no percentile. See the
+[fixture definitions and reproduction commands](../testing.md#ns0-regression-routes).
+
 ### Quantitative acceptance
 
-- **Carry.** At 60 physics Hz, test 16 and 150 ms RTT with ±10 ms WAN jitter, 90° turns, walking,
-  crouch and stop. Measure displayed attachment point to the intended predicted hand target each rendered
-  frame in unobstructed space after grant. **p95 ≤2 cm, max ≤5 cm** at both RTTs. First turn response
-  by the next rendered frame, including while new body packets are withheld. In the wall fixture compare
-  to the independently calculated feasible target, with ≤5 mm penetration. Test both a thin door and a
-  rotating long box. A frozen box and a metric comparing the mesh to itself must fail.
+- **Carry (maintainer, 2026-11-29).** Online keeps the offline carry feel: the same spring
+  (`CarryableComponent`), without the network delay. At 60 physics Hz, test 16 and 150 ms RTT with
+  ±10 ms WAN jitter, 90° turns, walking, crouch and stop. Each rendered frame after grant, compare the
+  owner's displayed attachment point with the OFFLINE reference trace of the same command sequence
+  (`tests/player/offline_grip_runner`): **p95 ≤2 cm, max ≤5 cm** at both RTTs, per phase. The absolute
+  distance to the hand target is reported as a diagnostic only (offline itself reaches ~1 m on a
+  90°/0.4 s turn). First turn response by the next rendered frame, including while new body packets are
+  withheld. In the wall fixture compare to the offline wall trace, with ≤5 mm penetration. Test both a
+  thin door and a rotating long box. A frozen box and a metric comparing the mesh to itself must fail.
 - **Push/brush.** Preserve `plate_walk` travel ≥1.6 m and `barrel_graze` travel ≥2 m. On a level
   floor with no other forces, a grazing/sprinting brush gives no upward shove, ≤2 cm unintended rise
   and no throw event. The incremental horizontal push obeys the authored bounded normal law.

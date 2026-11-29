@@ -2,16 +2,20 @@ extends CogitoPlayerInputSource
 ## Straight approaches from the clear floor on the north side of the Laboratory props.
 
 const ACTION := CogitoPlayerCommand.Action
-const ROUTES := ["plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint"]
+const ROUTES := ["plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint", "sofa"]
 var route: String
 var ticks := 0
 
 
 static func target(level: Node, lane: String) -> Node3D:
+	if lane == "sofa":
+		return level.get_node("ENTRANCE_AREA/loungeDesignSofa2")
 	return level.get_node("Cogito_Pressureplate" if lane.begins_with("plate") else "barrel2")
 
 
 static func start(level: Node, lane: String) -> Vector3:
+	if lane == "sofa":
+		return target(level, lane).to_global(Vector3(-1.15, 0.801, -0.35))
 	var point := target(level, lane).global_position
 	var offset := 0.58 if lane in ["barrel_graze", "barrel_sprint"] else 0.0
 	var distance := 0.801 if lane == "plate_jump" else 1.5
@@ -21,6 +25,8 @@ static func start(level: Node, lane: String) -> Vector3:
 func action_at(tick: int) -> String:
 	if tick < 0:
 		return "idle"
+	if route == "sofa":
+		return "jump" if tick in [34, 83] else ("walk" if tick < 155 else "idle")
 	if route == "plate_jump":
 		if tick == 4:
 			return "jump"

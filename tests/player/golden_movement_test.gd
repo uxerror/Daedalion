@@ -1,6 +1,7 @@
 extends GdUnitTestSuite
 
 const RUNNER := "res://tests/player/golden_runner.tscn"
+const RC_DIGEST := "a0f2bf7a14e28601964cf21e41c199ec2345268b6cb399920cb4a7f0f0e9dc86"
 
 
 func test_offline_trace_repeats_within_and_across_processes(_timeout := 90000) -> void:
@@ -28,3 +29,4 @@ func test_offline_trace_repeats_within_and_across_processes(_timeout := 90000) -
 	assert_int(digests.size()).is_equal(2)
 	if digests.size() == 2:
 		assert_str(digests[0]).is_equal(digests[1])
+		assert_str(digests[0]).is_equal(RC_DIGEST)

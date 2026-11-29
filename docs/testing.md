@@ -412,3 +412,85 @@ with up to 10 ms jitter at 150 ms.
 - The allocation suite measures transient Godot object construction around live prediction,
   a forced 12-command replay and a committed authority solve. It uses ObjectID generation
   counters on the pinned engine. Native heap calls during physics queries are separate.
+
+### NS0 regression routes
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns0` for the dedicated
+16 and 150 ms matrix. The full multiplayer check also runs it. To repeat one cell, use
+one of the commands below. Each starts fresh peers and a fresh world. At 150 ms the
+seeded schedule adds uniform ±10 ms jitter to each one-way delay. Carry and shield
+delay channels 0, 1 and 2 after admission, including grant, release and wield events.
+Each grip cell first runs the same holder commands offline at 60 fixed frames/s in
+`grip_room`, with the player prefab, crate and CarryHandler. To inspect a solo trace,
+run `nice -n 19 godot --headless --path . --fixed-fps 60 res://tests/player/offline_grip_runner.tscn -- carry`
+(use `shield` for the other holder route).
+
+```sh
+python3 tools/check_multiplayer.py --file-transport --scenario measure --measure-route carry --rtt 16 --seconds 7
+python3 tools/check_multiplayer.py --file-transport --scenario measure --measure-route shield --players 2 --rtt 150 --seconds 7
+python3 tools/check_multiplayer.py --file-transport --scenario measure --measure-route sofa --rtt 150 --seconds 3
+```
+
+| Route | RC fixture and owning stage |
+|---|---|
+| `carry` | One owner grabs the authored crate on the test floor, walks through 90° turns, crouches, stops, carries it against a wall and throws once. The RC displays delayed body playback. The fixture requires visible travel, open-space p95 above 2 cm, a held wall contact and the server's throw signal. NS5 changes the grip assertion. |
+| `shield` | P1 raises the crate between two players. P2 fires the equipped rifle along recorded sightlines. The four RC outcomes are holder, miss on the moving holder, crate and holder. In the last shot P2 still sees the shield as P1 lowers it. The test pairs accepted command sequences with the shooter's avatar and box view ticks. NS8 changes the present-time hit assertions. The subsequent two reload presses produce one confirmed start and one rejection while busy. NS6 adds tentative owner feedback to this baseline. |
+| `sofa` | A walk and two jumps cross the Lobby's actual `ENTRANCE_AREA/loungeDesignSofa2`. The server records footing on the sofa. The predicting owner suspends on `unsupported_contact`. NS3 changes that assertion. |
+| `plate_walk`, `plate_jump`, `barrel_graze` | The Laboratory routes reuse `prop_route.gd`. The owner stands on the loaded plate and walks at least 1.6 m. The jump touches the plate assembly and rises at least 0.5 m. The graze pushes `barrel2` and travels at least 2 m. NS3 owns the plate implementation and NS4 the barrel. These travel floors continue to apply. |
+
+The JSON reports retain the following samples and counts for later comparisons.
+
+- `offline_grip.frames`, `server_grip.frames` and `grip_frames` each store
+  `[seconds, phase, attachment_xyz_m, destination_xyz_m, route_command_index, distance_cm]`.
+  Offline time starts at route command zero. Online time starts at the first measured server tick.
+  The solo and server attachment is the crate body origin driven by CarryableComponent. Each
+  role obtains its own fresh world-space destination from CarryHandler, including the crate's
+  distance offset, size and the role's obstruction query. The client samples the body frame
+  reconstructed from the mesh transform submitted to RenderingServer after presentation.
+  Its carry marker follows the simulation eye when owner prediction is active.
+- Each solo rendered frame, authority physics tick and owner rendered frame contributes once.
+  The server uses the consumed command sequence to look up the owner's route phase.
+  `phases_cm` (client: `grip_phases_cm`) gives nearest-rank distances by phase. The initial
+  pickup window ends before command 48. In open space a crouch takes priority over a turn,
+  then walking, then rest. Rest starts on the first stationary input and includes deceleration.
+  Carry commands 180–299 cover the wall approach and hold. Command 300 requests the throw.
+  A still-confirmed grip during the release round trip is labelled `release`. The open
+  `grip_cm` and `wall_grip_cm` summaries omit this phase.
+- `excluded.no_local_grant` counts frames/ticks without a local hold or grant. On the client,
+  `grip_excluded.outside_server_grant` also counts frames outside the measured authority
+  window or with a token different from the latest completed server tick. The distance in
+  `server_anchor_cm` now uses the server body and destination from the same tick.
+- At 16 ms, carry turn p95 was 103.2 cm solo, 104.5 cm on the server and 241.3 cm on display.
+  At 150 ms it was 103.2, 104.5 and 308.1 cm. At settled rest (shield commands 380–409)
+  p95 was 1.64 cm solo and on the server and below 1 cm on display at both RTTs. The
+  metric self-test submits the crate at the independently placed hand target and then
+  1 m away, with a displaced collider and offset mesh. It requires 0±0.5 and 100±0.5 cm.
+  The NS5 open-space limits remain absolute distances of p95 ≤2 cm and max ≤5 cm.
+  The offline trace measures spring lag for comparison. See the
+  [phase distributions](dev/netsim-plan.md#ns0-baseline-numbers).
+- `membership` lists inclusive server-tick intervals with identical sets, including empty
+  sets. `contact_ticks` counts ticks per body path. Touch uses a 5 mm hull margin plus slide
+  and support contacts. Footing uses a 12 mm downward sweep and the actor's walkable slope.
+  `push_targets` identifies bodies selected by the committed kernel or chart slide path.
+  `pushed` counts those with an observed positive velocity change along the push normal in
+  the callback. This measures net motion when several forces act in one tick. Listen
+  runs include the local host's membership and counts in `host_contacts`.
+- `observed_ticks` rows contain the concurrent server room tick, server tick in the entity's
+  stream, displayed fractional tick and latest delivered tick. Avatar and rigid streams have
+  separate RC clocks. Playback clamps at the retained history and extrapolation limit. Each
+  resting pose contributes its first sampled frame. `observed_age_ticks` summarizes stream tick
+  minus displayed tick per entity. `link_ms` gives measured mean movement-channel delays
+  upstream and downstream on the file bus.
+- `nonempty_correction_us` times corrections with at least one replayed command. It adds
+  elapsed main-thread time for receipt and decode of that checkpoint to preparation,
+  comparison, installation, replay and the final visual handoff (including failed replay).
+  The existing replay columns keep their original timing boundaries. An empty organic
+  sample has count zero and null percentiles. Reload counts use fresh consumed edges
+  and actual server timer starts. The RC plays accepted reload feedback on confirmation.
+
+The gdUnit suite `res://tests/net/jolt_space_test.gd` repeats the private-space, immediate
+query, contact cache and public-restore probes. Its cost test warms 32 batches, then times
+240 batches of 12 ticks for K = 1, 5 and 20. Each batch checks the downward hits and final
+poses. The coarse p95 guard is 100 ms per batch. The protocol and owner-codec suites pin
+v20 and the 68/568 B blocks. The fixed-fps golden suite checks the RC digest after replaying
+the offline routes. See the sandbox measurements in the [simulation plan](dev/netsim-plan.md).

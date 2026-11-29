@@ -9,6 +9,7 @@ var _bodies: Dictionary[String, Node3D] = {}
 var _npc_poses := {}
 var _original := {}
 var _visuals := {}
+var _presented: Dictionary[String, Transform3D] = {}
 var _observers := {}
 var _timelines: Dictionary[String, TIMELINE] = {}
 var _tick := 0
@@ -89,6 +90,7 @@ func _untrack(id: String) -> void:
 		rigid.remove_meta(&"cogito_replica_moving")
 		_present_rigid(id, rigid.global_transform)
 		_visuals.erase(id)
+		_presented.erase(id)
 		rigid.freeze_mode = old[1]
 		rigid.freeze = old[0]
 		rigid.contact_monitor = old[2]
@@ -257,14 +259,25 @@ func present() -> void:
 				_bodies[id].global_transform = pose
 
 
+## Recover the grip frame from the first mesh's submitted rendering transform.
+## Its Node3D transform still follows the snapped collider.
+func displayed_rigid_pose(id: String) -> Transform3D:
+	var body := _bodies[id]
+	if not _presented.has(id):
+		return body.global_transform
+	var mesh: GeometryInstance3D = _visuals[id][0]
+	return _presented[id] * (mesh.global_transform.affine_inverse() * body.global_transform)
+
+
 func _present_rigid(id: String, pose: Transform3D) -> void:
 	var offset := pose * _bodies[id].global_transform.affine_inverse()
 	for mesh: GeometryInstance3D in _visuals[id]:
 		if is_instance_valid(mesh) and mesh.is_inside_tree():
 			mesh.force_update_transform()
-			RenderingServer.instance_set_transform(
-				mesh.get_instance(), offset * mesh.global_transform
-			)
+			var displayed := offset * mesh.global_transform
+			RenderingServer.instance_set_transform(mesh.get_instance(), displayed)
+			if mesh == _visuals[id][0]:
+				_presented[id] = displayed
 
 
 ## Publish a live sound selected by the registered body's authored ImpactSounds component.

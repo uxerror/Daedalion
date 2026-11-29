@@ -2,6 +2,7 @@
 """Exercise CogitoNet over loopback ENet in fresh Godot processes, after project import."""
 
 import argparse
+from bisect import bisect_right
 import contextlib
 import heapq
 import json
@@ -26,6 +27,9 @@ ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = "res://tests/net/process_peer.tscn"
 SCENARIO_SECONDS = 103
 PROP_ROUTES = ("plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint")
+
+
+NS0_ROUTES = ("carry", "shield", "sofa")
 
 
 class CheckFailed(Exception):
@@ -62,6 +66,148 @@ def percentiles(values, digits=3):
         name: round(values[math.ceil(len(values) * q) - 1], digits) if values else None
         for name, q in (("p50", .5), ("p95", .95), ("p99", .99), ("max", 1))
     }}
+
+
+def contact_membership(server, name):
+    runs = server["membership"][name]
+    totals = {"touched": {}, "stood": {}, "push_targets": {}, "pushed": {}}
+    for run in runs:
+        ticks = run["end"] - run["start"] + 1
+        for kind, paths in run["members"].items():
+            for path in paths:
+                totals[kind][path] = totals[kind].get(path, 0) + ticks
+    return {"membership": runs, "contact_ticks": totals}
+
+
+def grip_summary(rows, phases, first_sequence, server_rows=None, origin=0):
+    """Rows come from one role. Only grant validity needs a cross-process time join."""
+    server_stamps = [row[0] for row in server_rows or ()]
+    excluded = {"no_local_grant": 0, "outside_server_grant": 0}
+    frames, phases_cm = [], {}
+    for stamp, sequence, token, *sample in rows:
+        if not token:
+            excluded["no_local_grant"] += 1
+            continue
+        if server_rows is not None:
+            index = bisect_right(server_stamps, stamp) - 1
+            if index < 0 or stamp > server_stamps[-1] or server_rows[index][2] != token:
+                excluded["outside_server_grant"] += 1
+                continue
+        tick = sequence - first_sequence
+        if not 0 <= tick < len(phases):
+            raise CheckFailed(f"held grip at unmapped command {sequence}")
+        point, hand, cm = sample
+        phase = phases[tick]
+        phases_cm.setdefault(phase, []).append(cm)
+        frames.append([round(stamp - origin, 6), phase, point, hand, tick, cm])
+    return {
+        "frames": frames, "excluded": excluded,
+        "phases_cm": {phase: percentiles(values) for phase, values in phases_cm.items()},
+    }
+
+
+def offline_grip(route, seconds, directory):
+    ticks = seconds * 60
+    scene = "res://tests/player/offline_grip_runner.tscn"
+    cmd = [*shlex.split(os.getenv("NICE", "nice -n 19")),
+           os.getenv("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),
+           "--fixed-fps", "60", "--quit-after", str(ticks + 60), scene, "--", route, str(ticks)]
+    proc = subprocess.run(cmd, env={**os.environ, "XDG_DATA_HOME": str(directory / "solo")},
+                          capture_output=True, text=True, timeout=40 + seconds)
+    rows = [line for line in proc.stdout.splitlines() if line.startswith("OFFLINE GRIP ")]
+    if proc.returncode or "SCRIPT ERROR" in proc.stderr or len(rows) != 1:
+        raise CheckFailed(f"offline {route}: {proc.stderr[-2000:]} {proc.stdout[-500:]}")
+    data = json.loads(rows[0].removeprefix("OFFLINE GRIP "))
+    return grip_summary(data["grip"], data["phases"], data["first_sequence"])
+
+
+def joined_samples(server, owner, name):
+    clock = server["clock"]
+    stamps = [row[0] for row in clock]
+    authority_rows = server["grip"] if name == "P1" else []
+    def summarize(rows, window=None):
+        return grip_summary(rows, owner["phases"], owner["first_sequence"], window, stamps[0])
+    display = summarize(owner["grip"], authority_rows)
+    authority = summarize(authority_rows)
+    frames = display["frames"]
+    excursion = max((math.dist(row[2], frames[0][2]) for row in frames), default=0)
+    ages, ticks = {}, {}
+    for entity, samples in owner["observations"].items():
+        age, pairs = [], []
+        column = 2 if entity.startswith("body/") else 1
+        for stamp, observed, latest in samples:
+            i = bisect_right(stamps, stamp) - 1
+            if i >= 0 and stamp <= stamps[-1]:
+                age.append(clock[i][column] - observed)
+                pairs.append([clock[i][1], clock[i][column], round(observed, 3), latest])
+        if age:
+            ages[entity] = percentiles(age)
+            ticks[entity] = pairs
+    return {
+        "grip_frames": frames,
+        "display_excursion_m": round(excursion, 3),
+        "grip_cm": percentiles(row[-1] for row in frames if row[1] not in ("wall", "release")),
+        "wall_grip_cm": percentiles(row[-1] for row in frames if row[1] == "wall"),
+        "grip_phases_cm": display["phases_cm"],
+        "grip_excluded": display["excluded"],
+        "server_grip": authority,
+        "server_anchor_cm": percentiles(row[-1] for row in authority["frames"]),
+        "observed_age_ticks": ages,
+        "observed_ticks": ticks,
+        "link_ms": [server["link_ms"].get(name), owner["link_ms"].get("server")],
+        **contact_membership(server, name),
+        "reload": server["reloads"][name],
+        "nonempty_correction_us": percentiles(owner["nonempty_us"]),
+    }
+
+
+def check_rc_route(run):
+    """Baseline, expected to change in NS3 (sofa), NS5 (grip) and NS8 (hitscan)."""
+    owner = run["clients"][0]
+    route = run["route"]
+    if route in ("carry", "shield"):
+        expected = {"pickup", "walk", "turn", "rest"}
+        if route == "carry":
+            expected.update(("wall", "crouch"))
+        for phases in (run["offline_grip"]["phases_cm"], owner["server_grip"]["phases_cm"],
+                       owner["grip_phases_cm"]):
+            if not expected.issubset(phases):
+                raise CheckFailed(f"{route}: missing held phases {expected - phases.keys()}")
+    if route == "carry":
+        if (owner["grip_cm"]["n"] < 30 or owner["grip_cm"]["p95"] <= 2
+                or owner["display_excursion_m"] < 2 or not owner["server_anchor_cm"]["n"]
+                or not run["wall_ticks"] or run["throws"] != 1):
+            raise CheckFailed(f"NS5 carry baseline: {owner['grip_cm']}, "
+                              f"wall ticks {run['wall_ticks']}, throws {run['throws']}")
+    if route == "shield":
+        hits = [shot["hit"] for shot in run["shots"]]
+        reloads = run["clients"][1]["reload"]
+        views = run["clients"][1]["view_shots"]
+        if ([s["sequence"] for s in views] != [s["sequence"] for s in run["shots"]]
+                or [s["blocker"] for s in views] != ["holder", "holder", "crate", "crate"]
+                or hits != ["holder", "miss", "crate", "holder"] or not owner["grip_cm"]["n"]):
+            raise CheckFailed(
+                f"NS8 present-time shield: {hits}, views {views}, grip {owner['grip_cm']}"
+            )
+        if reloads != {"confirmed": 1, "rejected": 1}:
+            raise CheckFailed(f"NS6 reload baseline: {reloads}")
+    contacts = (run["host_contacts"] if run["topology"] == "listen-host" else owner)["contact_ticks"]
+    if route == "plate_jump" and (run["driver"]["rise"] < 0.5
+                                  or not any(p.startswith("Cogito_Pressureplate/") for p in contacts["touched"])):
+        raise CheckFailed(f"NS3 plate jump: {run['driver']}")
+    if route == "plate_walk" and (not run["driver"]["pressed"] or run["driver"]["travel_z"] < 1.6
+                                  or "Cogito_Pressureplate/Plate" not in contacts["stood"]):
+        raise CheckFailed(f"NS3 plate walk: {run['driver']}")
+    if route == "barrel_graze" and (run["driver"]["travel_z"] < 2 or "barrel2" not in contacts["pushed"]):
+        raise CheckFailed(f"NS4 barrel graze: {run['driver']}")
+    sofa = "ENTRANCE_AREA/loungeDesignSofa2"
+    if route == "sofa" and (run["driver"]["travel_z"] < 3.5
+                            or sofa not in owner["contact_ticks"]["stood"]):
+        raise CheckFailed(f"NS3 sofa crossing: {run['driver']}, {owner['contact_ticks']}")
+    if route == "sofa" and owner["predicted_ticks"]:
+        if not any("loungeDesignSofa2" in e["collider"] for e in owner["events"]
+                   if e["kind"] == "suspend" and e["reason"] == "unsupported_contact"):
+            raise CheckFailed(f"NS3 sofa baseline: {owner['suspensions']}, {owner['contact_ticks']}")
 
 
 def report_measurements(reports):
@@ -103,6 +249,26 @@ def report_measurements(reports):
             causes = {k: v["n"] for k, v in client["restore_causes"].items()}
             rows.append(f"| {run['scene']} | {client['client']} | {ack['n']} | {stats(ack)} | "
                         f"{client['horizontal_m']} | {json.dumps(causes)} |")
+    rows += ["", "| Scene | Owner | Grip cm open p50/p95/max | Grip cm wall p95 | "
+             "Server anchor cm p95 | Nonempty correction µs p50/p95/p99/max | Reload confirmed/rejected |",
+             "|---|---|---|---:|---:|---|---|"]
+    for run in reports:
+        for c in run["clients"]:
+            rows.append(f"| {run['scene']} | {c['client']} | {stats(c['grip_cm'], ('p50','p95','max'))} | "
+                        f"{stats(c['wall_grip_cm'], ('p95',))} | {stats(c['server_anchor_cm'], ('p95',))} | "
+                        f"{stats(c['nonempty_correction_us'])} | {c['reload']['confirmed']}/{c['reload']['rejected']} |")
+    for run in reports:
+        if not run.get("offline_grip"):
+            continue
+        client = run["clients"][0]
+        rows += ["", "| Held phase | Offline cm p50/p95/max | Server cm p50/p95/max | Display cm p50/p95/max |",
+                 "|---|---|---|---|"]
+        groups = (run["offline_grip"]["phases_cm"], client["server_grip"]["phases_cm"],
+                  client["grip_phases_cm"])
+        for phase in dict.fromkeys(phase for group in groups for phase in group):
+            values = [stats(group[phase], ("p50", "p95", "max")) if phase in group else "—"
+                      for group in groups]
+            rows.append("| " + " | ".join([phase, *values]) + " |")
     root.with_suffix(".md").write_text("\n".join(rows) + "\n")
     print(*rows, sep="\n")
     print("PASS measurement:", root.with_suffix(".json").relative_to(ROOT))
@@ -308,7 +474,7 @@ class Scenario:
             if not role.stopping or (rc != role.expected_exit and not role.killed):
                 raise CheckFailed(f"{role.directory.name} exited ({rc})")
             return
-        role.tail.append(line)
+        role.tail.append(line[:240] + " …" if line.startswith("NET MEASURE RESULT ") else line)
         if "SCRIPT ERROR" in line or "Parse Error" in line or '"!is_inside_tree()"' in line:
             detail = [line]
             for _ in range(10):
@@ -1461,17 +1627,32 @@ class Scenario:
             deltas.append(round(pose["actors"]["Ada"][2] - height, 4))
         return deltas
 
+    def ns0(self):
+        for rtt in (16, 150):
+            for route in (*NS0_ROUTES, "plate_walk", "plate_jump", "barrel_graze"):
+                self.measure(2 if route == "shield" else 1, rtt,
+                             7 if route in ("carry", "shield") else 3, route)
+
     def measure(self, players, rtt, seconds, route, topology="dedicated"):
-        targeted = route in PROP_ROUTES
+        targeted = route in (*PROP_ROUTES, "sofa")
         reports = []
-        for scene in (("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")):
+        scenes = ("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")
+        reference = None
+        if route in ("carry", "shield"):
+            reference = offline_grip(route, seconds, self.directory)
+            scenes = ("grip_room",)
+        elif route == "sofa":
+            scenes = ("COGITO_3_Lobby",)
+        for scene in scenes:
             self.timeout_seconds = 90 + seconds + 6 * players
             self.deadline = time.monotonic() + self.timeout_seconds
             self.port = 17777 if self.file_transport else available_port()
             if self.file_transport:
                 self.bus = self.directory / f"{scene}-{len(self.roles)}"
                 self.bus.mkdir()
-            extra = ("--measure-scene", f"res://addons/cogito/DemoScenes/{scene}.tscn",
+            path = ("res://tests/net/grip_room.tscn" if scene == "grip_room"
+                    else f"res://addons/cogito/DemoScenes/{scene}.tscn")
+            extra = ("--measure-scene", path,
                      "--players", str(players), "--rtt", str(rtt), "--seconds", str(seconds),
                      "--measure-route", route, "--topology", topology)
             role = "authority" if topology == "dedicated" else "host"
@@ -1515,7 +1696,7 @@ class Scenario:
                         raise CheckFailed(f"unexpected movement negotiation for P{i+1}")
                     if not data["checkpoint_bytes"] or min(data["sent_Bps"], data["received_Bps"]) <= 0:
                         raise CheckFailed(f"missing owner checkpoint or traffic for P{i+1}")
-                    if scene.endswith("Lobby") and i == 0 and data["rider_travel_m"] < 0.2:
+                    if scene.endswith("Lobby") and route != "sofa" and i == 0 and data["rider_travel_m"] < 0.2:
                         raise CheckFailed("Lobby owner did not ride the moving lift")
                     contacts = server["contacts"].get(f"P{i+1}", [])
                     for event in data["events"]:
@@ -1523,6 +1704,7 @@ class Scenario:
                             event["collider"] = next((c["collider"] for c in contacts
                                                       if c["start"] <= event["tick"] <= c["end"]), "")
                     owners.append({
+                        **joined_samples(server, data, f"P{i+1}"), "view_shots": data["view_shots"],
                         "client": f"P{i+1}", "predicted_ticks": data["predicted_ticks"], "up_Bps": round(data["sent_Bps"]),
                         "down_Bps": round(data["received_Bps"]), "checkpoint_B": data["checkpoint_bytes"],
                         "replay_per_tick_us": percentiles(data["replay_us"]),
@@ -1549,6 +1731,8 @@ class Scenario:
                 egress = (sum(r.payload[1] for r in relays) / seconds if relays else server["sent_Bps"])
                 reports.append({
                     "scene": scene, "route": route, "topology": topology, "driver": metrics if targeted else None, "players": players, "rtt_ms": rtt, "seconds": server["seconds"],
+                    "offline_grip": reference, "shots": server["shots"], "wall_ticks": server["wall_ticks"], "throws": server["throws"],
+                    "host_contacts": contact_membership(server, "Host") if topology != "dedicated" else None,
                     "transport": "file" if self.file_transport else "enet", "cpu": server["cpu"],
                     "logical_cpus": server["logical_cpus"], "physical_cores": physical_cores(), "affinity": sorted(os.sched_getaffinity(0))
                     if hasattr(os, "sched_getaffinity") else None, "godot": server["godot"],
@@ -1560,6 +1744,8 @@ class Scenario:
                 })
                 for role in reversed(roles):
                     self.stop(role)
+        for run in reports:
+            check_rc_route(run)
         report_measurements(reports)
         if targeted:
             return metrics
@@ -1730,20 +1916,24 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")
     parser.add_argument("--players", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--rtt", type=int, choices=(0, 16, 150), default=16)
-    parser.add_argument("--measure-route", choices=("steady", "contacts", *PROP_ROUTES), default="steady",
-                        help="bounded steady route or original PR9 contact stress drive")
+    parser.add_argument("--measure-route", choices=("steady", "contacts", *PROP_ROUTES, *NS0_ROUTES), default="steady",
+                        help="steady drive, PR9 contacts, or a named regression fixture")
     parser.add_argument("--topology", choices=("dedicated", "listen-client", "listen-host"), default="dedicated")
     parser.add_argument("--seconds", type=int, help="measurement seconds per demo room (default 60, gate 4)")
     args = parser.parse_args()
     if args.seconds is not None and args.seconds < 3:
         parser.error("--seconds must be at least 3 for the lift and walking route")
-    if args.measure_route in PROP_ROUTES and args.players != 1:
+    if args.measure_route == "shield" and args.players != 2:
+        parser.error("shield needs two remote players (--players 2)")
+    if args.measure_route in ("carry", "shield") and args.seconds is not None and args.seconds < 7:
+        parser.error("carry and shield need at least 7 seconds")
+    if args.measure_route in (*PROP_ROUTES, "sofa", "carry") and args.players != 1:
         parser.error("a targeted route requires one remote player")
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES:
         parser.error("--topology applies to targeted prop routes")

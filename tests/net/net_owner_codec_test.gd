@@ -22,7 +22,7 @@ func test_legacy_alignment_and_framing() -> void:
 	var block := _block()
 	block.dynamic_support = true
 	var wire := Codec.encode(block)
-	assert_int(wire.size()).is_equal(Codec.HEADER_BYTES)
+	assert_int(wire.size()).is_equal(68)
 	var copy := Codec.decode(wire)
 	assert_object(copy).is_not_null()
 	assert_object(copy.state).is_null()

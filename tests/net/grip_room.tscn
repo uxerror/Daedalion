@@ -1,0 +1,24 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/player/movement_level.tscn" id="room"]
+[ext_resource type="Script" path="res://addons/cogito/SceneManagement/cogito_scene.gd" id="level"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/carriable_box.tscn" id="box"]
+
+[sub_resource type="BoxShape3D" id="wall"]
+size = Vector3(12, 3, 0.15)
+
+[node name="GripRoom" instance=ExtResource("room")]
+script = ExtResource("level")
+
+[node name="Player" type="Marker3D" parent="."]
+position = Vector3(0, 1, 0)
+
+[node name="Crate" parent="." instance=ExtResource("box")]
+position = Vector3(1.5, 1.35, 0)
+freeze = true
+
+[node name="Wall" type="StaticBody3D" parent="."]
+position = Vector3(1, 1.5, -7)
+
+[node name="Shape" type="CollisionShape3D" parent="Wall"]
+shape = SubResource("wall")

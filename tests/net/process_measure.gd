@@ -6,6 +6,10 @@ const Schedule := preload("packet_schedule.gd")
 
 const PropRoute := preload("res://tests/player/prop_route.gd")
 
+const GripRoute := preload("res://tests/player/grip_route.gd")
+const Samples := preload("measure_samples.gd")
+const Grid := preload("res://addons/cogito/Networking/net_grid.gd")
+
 var args: Dictionary
 var _actor: CogitoPlayerAdvanced
 var _control := OS.get_environment("COGITO_TEST_CONTROL")
@@ -45,6 +49,14 @@ var _start_point := Vector3.ZERO
 var _rise := 0.0
 var _pressed := false
 var _prop_start := Vector3.ZERO
+var _samples := Samples.new()
+var _grip_driver := GripRoute.new()
+var _shots := []
+var _hit := "miss"
+var _accepted := -1
+var _throws := 0
+var _wall_ticks := 0
+var _nonempty_cpu := PackedInt64Array()
 
 
 class Route:
@@ -91,6 +103,8 @@ func _ready() -> void:
 	process_physics_priority = 2147483647
 	process_priority = 2147483647
 	_prop_driver.route = args.get("--measure-route", "")
+	if _prop_driver.route in ["carry", "shield"]:
+		_grip_driver.route = _prop_driver.route
 	if _prop_driver.route in PropRoute.ROUTES:
 		_target_name = "Host" if args.get("--topology") == "listen-host" else "P1"
 	get_tree().physics_frame.connect(_frame_start)
@@ -103,6 +117,8 @@ func _ready() -> void:
 
 
 func _frame_start() -> void:
+	if _running and CogitoNet.is_server():
+		_samples.before_authority(_room)
 	_tick_start = Time.get_ticks_usec()
 
 
@@ -133,7 +149,7 @@ func _prepare() -> void:
 			return
 		for record in CogitoNet.players():
 			if record.peer_id != 1 and peer.has_method("configure"):
-				peer.configure(record.peer_id, 1, Schedule.profile(int(args["--rtt"])))
+				_impair(peer, record.peer_id)
 			if _target_name and record.display_name == _target_name:
 				var player: CogitoPlayerAdvanced = _room.avatar_for(record.player_id).actor
 				player.global_position = PropRoute.start(_room.active_level(), _prop_driver.route)
@@ -141,7 +157,9 @@ func _prepare() -> void:
 				_room.mark_teleport(record.player_id)
 				if record.peer_id == 1:
 					_actor = player
-			if record.display_name == "P1" and args["--measure-scene"] == Travel.LOBBY:
+			if _grip_driver.route:
+				_stage_grip(record)
+			if record.display_name == "P1" and _rider_room():
 				var actor: CogitoPlayerAdvanced = _room.avatar_for(record.player_id).actor
 				var lift: Node3D = _room.active_level().get_node("Platform")
 				actor.global_position = lift.to_global(Vector3(0.85, 0.96, -1.15))
@@ -152,7 +170,7 @@ func _prepare() -> void:
 		if not _actor or not _room.avatar_for(CogitoNet.local_player_id()).latest_owner_baseline():
 			return
 		if peer.has_method("configure"):
-			peer.configure(1, 1, Schedule.profile(int(args["--rtt"])))
+			_impair(peer, 1)
 		if _rider():
 			var lift: Node3D = _room.active_level().get_node("Platform")
 			if _actor.global_position.distance_to(lift.to_global(Vector3(0.85, 0.96, -1.15))) > 0.5:
@@ -161,8 +179,50 @@ func _prepare() -> void:
 	print("NET MEASURE READY")
 
 
+func _impair(peer: MultiplayerPeer, source: int) -> void:
+	var channels := [0, 1, 2] if _grip_driver.route else [1]
+	for channel: int in channels:
+		peer.configure(source, channel, Schedule.profile(int(args["--rtt"])))
+
+
 func _rider() -> bool:
-	return args["--measure-scene"] == Travel.LOBBY and args["--name"] == "P1"
+	return _rider_room() and args["--name"] == "P1"
+
+
+func _rider_room() -> bool:
+	return args["--measure-scene"] == Travel.LOBBY and _prop_driver.route != "sofa"
+
+
+func _stage_grip(record: Dictionary) -> void:
+	var avatar = _room.avatar_for(record.player_id)
+	var actor: CogitoPlayerAdvanced = avatar.actor
+	var shooter: bool = record.display_name == "P2"
+	actor.position = Vector3(0, 0.801, -4.35 if shooter else 0.0)
+	actor.velocity = Vector3.ZERO
+	actor.player_attributes.strength.value_current = 6
+	_room.mark_teleport(record.player_id)
+	if shooter:
+		for item: String in ["LaserRifle", "LaserAmmo"]:
+			var slot := InventorySlotPD.new()
+			slot.inventory_item = load(
+				"res://addons/cogito/InventoryPD/Items/Cogito_%s.tres" % item
+			)
+			Grid.insert(actor.inventory_data, slot, 1, false)
+			if item == "LaserRifle":
+				avatar.wield.equip(actor.inventory_data.find_slots(slot.inventory_item.name)[0])
+		_room.inventory.flush_actor(actor)
+	else:
+		var crate: Node = _room.active_level().get_node("Crate")
+		crate.damage_received.connect(_crate_damage)
+		crate.get_node("CarryableComponent").thrown.connect(func(_impulse): _throws += 1)
+		actor.elemental_damage_received.connect(func(_amount, _kind, _source): _hit = "holder")
+
+
+func _crate_damage(
+	_amount: float, source: Node, _dir := Vector3.ZERO, _pos := Vector3.ZERO
+) -> void:
+	if source is CogitoPlayer:
+		_hit = "crate"
 
 
 ## Admit at the authored safe marker. Assign separate floor positions on the next physics tick.
@@ -222,6 +282,9 @@ func _traffic() -> Vector2i:
 
 
 func _begin() -> void:
+	var peer := multiplayer.multiplayer_peer
+	if peer.has_method("configure") and peer.schedule:
+		peer.schedule.reset_stats()
 	_running = true
 	_start = Time.get_ticks_usec()
 	_bytes = _traffic()
@@ -240,7 +303,15 @@ func _begin() -> void:
 	_driver.anchor = _actor.global_position
 	_driver.bounded = args.get("--measure-route", "steady") == "steady"
 	_first_sequence = _actor.last_consumed_sequence + 1
-	if _target_name:
+	if _grip_driver.route:
+		_grip_driver.room = _room
+		_grip_driver.shooter = args["--name"] == "P2"
+		if _grip_driver.shooter:
+			for record in CogitoNet.players():
+				if record.display_name == "P1":
+					_grip_driver.target = _room.avatar_for(record.player_id).actor
+		_actor.input_source = _grip_driver
+	elif _target_name:
 		if args["--name"] == _target_name:
 			_actor.input_source = _prop_driver
 	else:
@@ -266,7 +337,9 @@ func _record_event(kind: String, detail: String, seq: int, collider_id: int) -> 
 	var t := seq - _first_sequence - _driver.wait_ticks
 	var phase := posmod(t, 120)
 	var action := "sprint"
-	if _target_name:
+	if _grip_driver.route:
+		action = _grip_driver.actions[t] if t >= 0 and t < _grip_driver.actions.size() else "idle"
+	elif _target_name:
 		action = _prop_driver.action_at(t)
 	elif t < 0:
 		action = "ride"
@@ -311,6 +384,8 @@ func _record_authority() -> void:
 
 func _process(_delta: float) -> void:
 	if _running and _actor:
+		if not CogitoNet.is_server():
+			_samples.frame(_room, _actor, _grip_driver.route != "" and not _grip_driver.shooter)
 		var eye := _actor.camera.global_position
 		_camera_step = maxf(_camera_step, eye.distance_to(_previous_eye))
 		_previous_eye = eye
@@ -323,7 +398,10 @@ func _tick() -> void:
 	if _previous_start:
 		_worst_interval = maxi(_worst_interval, _tick_start - _previous_start)
 	_previous_start = _tick_start
-	if _target_name:
+	if CogitoNet.is_server():
+		_samples.authority(_room, _grip_driver.route != "")
+		_record_grip_outcome()
+	if _target_name and _prop_driver.route != "sofa":
 		var plate := _room.active_level().get_node("Cogito_Pressureplate") as CogitoPressureplate
 		_pressed = _pressed or plate.is_activated
 	if _actor:
@@ -338,6 +416,8 @@ func _tick() -> void:
 			_ack_errors.append(prediction.last_position_error * 100)
 		if prediction and prediction.replay_steps >= 0:
 			_corrections.append(prediction.replay_usec)
+			if prediction.replay_steps > 0:
+				_nonempty_cpu.append(prediction.correction_usec)
 			_steps.append_array(prediction.replay_step_times)
 			_depths.append(prediction.replay_steps)
 			_errors.append(prediction.last_position_error * 100)
@@ -357,6 +437,40 @@ func _tick() -> void:
 		_finish()
 
 
+func _record_grip_outcome() -> void:
+	if not _grip_driver.route:
+		return
+	var crate: RigidBody3D = _room.active_level().get_node("Crate")
+	if _grip_driver.route == "carry":
+		var wall := _room.active_level().get_node("Wall") as StaticBody3D
+		if crate.has_meta(&"net_carrier") and wall in crate.get_colliding_bodies():
+			_wall_ticks += 1
+	else:
+		for record in CogitoNet.players():
+			if record.display_name == "P2":
+				var avatar = _room.avatar_for(record.player_id)
+				if avatar.wield.accepted_sequence > _accepted:
+					_accepted = avatar.wield.accepted_sequence
+					_shots.append({"tick": _room._tick, "sequence": _accepted, "hit": _hit})
+					_hit = "miss"
+
+
+func _link_delay() -> Dictionary:
+	var delays := {}
+	var peer := multiplayer.multiplayer_peer
+	if peer.has_method("configure") and peer.schedule:
+		for record in CogitoNet.players():
+			if record.peer_id != 1 and CogitoNet.is_server():
+				delays[record.display_name] = peer.schedule.mean_delay_ms(
+					record.peer_id, 1, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED
+				)
+		if not CogitoNet.is_server():
+			delays["server"] = peer.schedule.mean_delay_ms(
+				1, 1, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE
+			)
+	return delays
+
+
 func _finish() -> void:
 	set_process(false)
 	set_physics_process(false)
@@ -364,6 +478,19 @@ func _finish() -> void:
 	var traffic := _traffic() - _bytes
 	var data := {
 		"seconds": elapsed,
+		"clock": _samples.clock,
+		"link_ms": _link_delay(),
+		"phases": _grip_driver.phases,
+		"first_sequence": _grip_driver.first_sequence,
+		"grip": _samples.grip,
+		"observations": _samples.observations,
+		"membership": _samples.membership,
+		"reloads": _samples.reloads,
+		"shots": _shots,
+		"view_shots": _grip_driver.shots,
+		"throws": _throws,
+		"wall_ticks": _wall_ticks,
+		"nonempty_us": _nonempty_cpu,
 		"contacts": _authority_contacts,
 		"ticks_us": _ticks,
 		"worst_interval_us": _worst_interval,

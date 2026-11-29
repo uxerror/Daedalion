@@ -797,6 +797,8 @@ func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> 
 	var avatar := avatar_for(id)
 	if avatar and avatar.timeline and avatar.lifetime == life:
 		var checkpoint: NetOwnerState
+		var measure := avatar.prediction != null and avatar.prediction.measure_replay
+		var started := Time.get_ticks_usec() if measure else 0
 		if avatar.actor == local_actor:
 			checkpoint = _owner_checkpoint(frame, life)
 			if not checkpoint or (avatar.actor.is_dead and checkpoint.state):
@@ -809,6 +811,9 @@ func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> 
 			avatar.wield.reconcile(frame.ack, accepted)
 		if avatar.actor == local_actor and avatar.revision != previous_revision:
 			command_channel.clear()
+		if measure:
+			avatar.prediction.measured_receive_tick = checkpoint.tick
+			avatar.prediction.measured_receive_usec = Time.get_ticks_usec() - started
 
 
 func _process(delta: float) -> void:

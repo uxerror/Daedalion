@@ -101,6 +101,10 @@ var measured_resumes := 0
 var measured_reasons := {}
 var restore_samples := {}
 var replay_step_times := PackedInt64Array()
+## Opt-in timing for the accepted owner row and its synchronous correction callback.
+var measured_receive_tick := -1
+var measured_receive_usec := 0
+var correction_usec := 0
 var replay_usec := 0
 var replay_steps := -1
 var corrections := 0
@@ -395,10 +399,12 @@ func _continuous_matches(post: CogitoMovementState, s: CogitoMovementState, rate
 
 ## Called before Advanced samples the live input source. Keep current look on scene nodes.
 func begin_tick() -> void:
+	var correction_start := Time.get_ticks_usec() if measure_replay and queued else 0
 	replay_usec = 0
 	replay_steps = -1
 	compared_post = false
 	if measure_replay:
+		correction_usec = 0
 		replay_step_times.clear()
 	solver.prepare()
 	if not queued or in_transfer:
@@ -458,6 +464,8 @@ func begin_tick() -> void:
 				replay_steps = seq - first + 1
 				replay_step_times.append(Time.get_ticks_usec() - step_start)
 			_suspend(solver.suspend_reason, solver.room.boundary_collider_id, seq)
+			if measure_replay:
+				_time_correction(correction_start, block.tick)
 			return
 		_store_post(slot)
 		rigid_restore = rigid_restore or solver.touching_prop()
@@ -490,6 +498,14 @@ func begin_tick() -> void:
 	_present_predicted(true)
 	_eye_staged = true
 	sync_eye()
+	if measure_replay:
+		_time_correction(correction_start, block.tick)
+
+
+func _time_correction(started: int, tick: int) -> void:
+	correction_usec = Time.get_ticks_usec() - started
+	if measured_receive_tick == tick:
+		correction_usec += measured_receive_usec
 
 
 func _hard_reset(detail: String) -> void:
