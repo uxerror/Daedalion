@@ -47,7 +47,7 @@ func test_authority_push_while_turning_in_air() -> void:
 	assert_float(rifle.charge_current).is_equal(initial_charge - 1)
 	var offset := _owner.prediction.render_offset.length()
 	assert_float(offset).is_between(0.249, 0.250001)
-	_owner.present(0.25)
+	_client.player_world._process(0.25)
 	assert_float(_owner.prediction.render_offset.length()).is_less(0.01)
 	print("PR3 DECAY ", offset, " -> ", _owner.prediction.render_offset.length())
 	_driver.walking = false

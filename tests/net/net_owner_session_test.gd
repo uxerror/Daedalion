@@ -185,13 +185,15 @@ func test_remote_presentation_clock_through_mode_and_seat_boundaries() -> void:
 			latest + Vector3.RIGHT * 0.05, Vector3.ONE * 1e-5
 		)
 		var start_usec := Time.get_ticks_usec()
-		remote.timeline._arrival_usec = start_usec
-		remote.present(1.0 / 60)
+		endpoint.world.clock._arrival_usec = start_usec
+		endpoint._process(1.0 / 60)
 		var elapsed := (Time.get_ticks_usec() - start_usec) * 0.000001
 		var lagged_tick := float(frame.tick) - 6.0
-		assert_float(remote.timeline._render_tick).is_greater_equal(lagged_tick)
-		assert_float(remote.timeline._render_tick).is_less_equal(lagged_tick + elapsed * 60 + 1e-6)
-		var displayed := remote.timeline.at_tick(remote.timeline._render_tick, 60)
+		assert_float(endpoint.world.clock.displayed).is_greater_equal(lagged_tick)
+		assert_float(endpoint.world.clock.displayed).is_less_equal(
+			lagged_tick + elapsed * 60 + 1e-6
+		)
+		var displayed := remote.timeline.at_tick(endpoint.world.clock.displayed, 60)
 		assert_vector(remote.actor.position).is_equal(displayed.position)
 		assert_bool(remote.actor.is_sitting).is_equal(seated)
 		if mode == MODE.ROLLING:
@@ -247,7 +249,7 @@ func test_newer_held_state_and_rejected_wield_ack() -> void:
 	view.wield = original
 
 
-func test_protocol_18_is_rejected_at_admission() -> void:
+func test_previous_protocol_is_rejected_at_admission() -> void:
 	_start(false)
 	var old := _branch(3)
 	var failures: Array[String] = []
@@ -255,9 +257,55 @@ func test_protocol_18_is_rejected_at_admission() -> void:
 	assert_int(old.join("memory", 1863)).is_equal(OK)
 	var session := old._session
 	old.multiplayer.connected_to_server.disconnect(session._connected)
-	var hello := func(): session._hello.rpc_id(1, 18, session.config.content_version, "")
+	var hello := func(): session._hello.rpc_id(1, 20, session.config.content_version, "")
 	old.multiplayer.connected_to_server.connect(hello, CONNECT_ONE_SHOT)
 	_pump()
 	assert_array(failures).contains_exactly(["Protocol version mismatch"])
 	assert_int(_server.players().size()).is_equal(1)
 	assert_object(_owner.local_player()).is_not_null()
+
+
+func test_remote_holder_body_and_marker_share_render_time_after_reorder() -> void:
+	_start(false)
+	var endpoint := _join(3, 1862).player_world
+	var remote := endpoint.avatar_for(_id)
+	var body := RigidBody3D.new()
+	var mesh := MeshInstance3D.new()
+	mesh.mesh = BoxMesh.new()
+	body.add_child(mesh)
+	var grip := Marker3D.new()
+	grip.position = Vector3.UP * 0.25
+	body.add_child(grip)
+	endpoint.active_level().add_child(body)
+	endpoint.bodies.track("crate", body)
+	var entities := endpoint.world.entities
+	endpoint.world.holders["crate"] = _id
+	var frame := remote.timeline.latest().duplicate()
+	var marker := remote.actor.player_interaction_component.carryable_position
+	var offset := marker.global_position - remote.actor.global_position
+	var base: Vector3 = remote.actor.global_position
+	var stamp: int = frame.tick + 60
+	frame.revision += 1
+	for step: int in [0, 12, 8]:
+		frame.tick = stamp + step
+		frame.position = base + Vector3.RIGHT * step * 0.1
+		endpoint._receive_pose(_id, remote.lifetime, frame.duplicate())
+	for step: int in [0, 9, 5]:
+		var pose := Transform3D(Basis.IDENTITY, base + offset + Vector3.RIGHT * step * 0.1)
+		var row := ["crate", pose, Vector3.RIGHT * 6, Vector3.ZERO, step == 0, stamp, false]
+		endpoint.bodies._receive(entities.level_key, endpoint.world.binding(), stamp + step, [row])
+	endpoint._process(1.0 / 60)
+	var displayed := endpoint.bodies.displayed_rigid_pose("crate")
+	assert_float(remote.actor.global_position.x - base.x).is_between(0.59, 0.65)
+	assert_float(displayed.origin.distance_to(marker.global_position)).is_less(0.002)
+	var shown_grip := endpoint.bodies.displayed_rigid_pose("crate", grip)
+	var expected := marker.global_position + grip.position
+	assert_float(shown_grip.origin.distance_to(expected)).is_less(0.002)
+	var relative: Transform3D = endpoint.bodies.observed_grip("crate", grip)
+	assert_float((marker.global_transform * relative).origin.distance_to(expected)).is_less(0.002)
+	endpoint.world.holders.erase("crate")
+	assert_that(endpoint.bodies.observed_grip("crate", grip)).is_null()
+	# A delayed sample from an earlier visit to this resident epoch cannot reseed playback.
+	var stale := ["crate", Transform3D.IDENTITY, Vector3.ZERO, Vector3.ZERO, true, stamp, true]
+	endpoint.bodies._receive(entities.level_key, endpoint.world.binding() - 1, stamp + 99, [stale])
+	assert_int(endpoint.bodies._timelines["crate"].tick).is_equal(stamp + 9)

@@ -31,6 +31,14 @@ func test_offline_has_local_authority_and_no_work() -> void:
 	assert_array(CogitoNet.players()).is_empty()
 	assert_str(CogitoNet.local_player_id()).is_empty()
 	assert_object(CogitoNet.local_player()).is_null()
+	assert_object(CogitoNet.player_world).is_null()
+	var level := preload("res://addons/cogito/SceneManagement/cogito_scene.gd").new()
+	# As in the PR9 allocation probe, adjacent ObjectID serials catch temporary services too.
+	var first := (RefCounted.new().get_instance_id() >> 24) & 0x7fffffffff
+	level.bind_network_players()
+	var last := (RefCounted.new().get_instance_id() >> 24) & 0x7fffffffff
+	level.free()
+	assert_int(last - first - 1).is_zero()
 
 
 func test_cli_overrides_config_independent_of_argument_order() -> void:
@@ -72,9 +80,9 @@ func test_transport_ceiling_allows_a_local_listen_host() -> void:
 func test_protocol_and_content_are_checked_separately() -> void:
 	var version := NetConfig.content_version()
 	assert_str(version).is_not_empty()
-	assert_int(NetConfig.PROTOCOL_VERSION).is_equal(20)
-	assert_str(NetConfig.version_error(20, version, version)).is_empty()
-	assert_str(NetConfig.version_error(19, version, version)).is_equal("Protocol version mismatch")
+	assert_int(NetConfig.PROTOCOL_VERSION).is_equal(21)
+	assert_str(NetConfig.version_error(21, version, version)).is_empty()
+	assert_str(NetConfig.version_error(20, version, version)).is_equal("Protocol version mismatch")
 	assert_str(NetConfig.version_error(0, version, version)).is_equal("Protocol version mismatch")
 	var reason := NetConfig.version_error(NetConfig.PROTOCOL_VERSION, "old", version)
 	assert_str(reason).is_equal("Content version mismatch")

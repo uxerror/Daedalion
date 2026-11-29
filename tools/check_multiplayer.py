@@ -135,7 +135,7 @@ def joined_samples(server, owner, name):
     for entity, samples in owner["observations"].items():
         age, pairs = [], []
         column = 2 if entity.startswith("body/") else 1
-        for stamp, observed, latest in samples:
+        for stamp, observed, latest, _bracketed in samples:
             i = bisect_right(stamps, stamp) - 1
             if i >= 0 and stamp <= stamps[-1]:
                 age.append(clock[i][column] - observed)
@@ -143,6 +143,12 @@ def joined_samples(server, owner, name):
         if age:
             ages[entity] = percentiles(age)
             ticks[entity] = pairs
+    # Match independently sampled poses in the same rendered frame of the shield fixture.
+    streams = owner["observations"]
+    avatars = [samples for entity, samples in streams.items() if entity.startswith("avatar/")]
+    avatar_ticks = {s[0]: s[1] for s in avatars[0] if s[3]} if len(avatars) == 1 else {}
+    skew = percentiles(abs(s[1] - avatar_ticks[s[0]]) for s in streams.get("body/level:Crate", [])
+                       if s[3] and s[0] in avatar_ticks)
     return {
         "grip_frames": frames,
         "display_excursion_m": round(excursion, 3),
@@ -153,6 +159,7 @@ def joined_samples(server, owner, name):
         "server_grip": authority,
         "server_anchor_cm": percentiles(row[-1] for row in authority["frames"]),
         "observed_age_ticks": ages,
+        "bracketed_grip_skew_ticks": skew,
         "observed_ticks": ticks,
         "link_ms": [server["link_ms"].get(name), owner["link_ms"].get("server")],
         **contact_membership(server, name),
@@ -183,6 +190,9 @@ def check_rc_route(run):
         hits = [shot["hit"] for shot in run["shots"]]
         reloads = run["clients"][1]["reload"]
         views = run["clients"][1]["view_shots"]
+        skew = run["clients"][1]["bracketed_grip_skew_ticks"]
+        if skew["n"] < 100 or skew["max"] > 0.001:
+            raise CheckFailed(f"holder/crate render tick disagreement: {skew}")
         if ([s["sequence"] for s in views] != [s["sequence"] for s in run["shots"]]
                 or [s["blocker"] for s in views] != ["holder", "holder", "crate", "crate"]
                 or hits != ["holder", "miss", "crate", "holder"] or not owner["grip_cm"]["n"]):
@@ -1627,6 +1637,50 @@ class Scenario:
             deltas.append(round(pose["actors"]["Ada"][2] - height, 4))
         return deltas
 
+    def ns1(self):
+        lobby = "res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"
+        lab = "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
+        extra = ("--travel", "ns1")
+        self.port = 17777 if self.file_transport else available_port()
+        if self.file_transport:
+            self.bus = self.directory / "bus"
+            self.bus.mkdir()
+        self.server = self.fixture("Host", "authority", extra=extra)
+        self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+        owner = self.fixture("Ada", "client", extra=extra)
+        self.sample(owner, lambda s: s["local"] == lobby)
+        self.order(owner, op="volume_input", phase="idle")
+        self.order(self.server, op="lift_start", who="Ada")
+        viewer = self.fixture("Ben", "client", extra=extra)
+        start = self.sample(viewer, lambda s: "Ada" in s["actors"] and s["local"] == lobby
+                            and abs(s["actors"]["Ada"][2] - 0.90) < 0.02)
+        binding = start["binding"]
+        for direction in (1, -1):
+            if direction < 0:
+                self.order(self.server, op="cross", who="Ben")
+                self.sample(viewer, lambda s: s["local"] == lab and "Ada" not in s["actors"])
+                self.order(self.server, op="cross", who="Ben")
+                self.sample(viewer, lambda s: s["local"] == lobby and s["binding"] != binding
+                            and "Ada" in s["actors"] and s["observation"] >= 0)
+            viewer.samples.clear()
+            self.order(owner, op="lift_switch")
+            endpoint = 2.614 if direction > 0 else 0.0
+            self.sample(viewer, lambda s: abs(s["lift"] - endpoint) < 0.002)
+            moving = [s for s in viewer.samples if 0.15 < s["lift"] < 2.45 and "Ada" in s["actors"]]
+            if len(moving) < 8:
+                raise CheckFailed(f"insufficient moving rider observations: {len(moving)}")
+            errors = [abs(s["actors"]["Ada"][2] - start["actors"]["Ada"][2]
+                          - s["mesh_y"] + start["mesh_y"]) for s in moving]
+            marker = max(abs(s["marker_y"] - start["marker_y"] - s["mesh_y"] + start["mesh_y"])
+                         for s in moving)
+            ticks = [s["observation"] for s in moving]
+            p95 = percentiles(errors)["p95"]
+            print(f"NS1 lift direction={direction} samples={len(moving)} rider_p95_m={p95}"
+                  f" marker_max_m={marker:.5f}", flush=True)
+            if ticks != sorted(ticks) or p95 > 0.02 or marker > 0.002:
+                raise CheckFailed("room observation disagreement on the Lobby lift")
+        print("PASS NS1 late observer, independent return, rider, platform mesh and switch marker")
+
     def ns0(self):
         for rtt in (16, 150):
             for route in (*NS0_ROUTES, "plate_walk", "plate_jump", "barrel_graze"):
@@ -1916,7 +1970,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

@@ -117,7 +117,7 @@ func _physics_process(_delta: float) -> void:
 	var travel: Node = CogitoNet.player_world.travel
 	if _watch_snapshots:
 		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
-		var arrival: int = endpoint.avatar_for(CogitoNet.local_player_id()).timeline._arrival_usec
+		var arrival: int = endpoint.avatar_for(CogitoNet.local_player_id()).timeline.arrival_usec
 		if arrival > _last_snapshot:
 			if _last_snapshot:
 				_snapshot_gap = maxi(_snapshot_gap, arrival - _last_snapshot)
@@ -321,11 +321,27 @@ func _sample(travel: Node) -> void:
 		var lift: CogitoDoor = lobby.active_level().get_node("Platform")
 		data.lift_probe = _lift_probe
 		data.lift = lift.position.y
-		if lift.net_support and not CogitoNet.is_server() and lobby.world._render_tick >= 0:
+		if lift.net_support and not CogitoNet.is_server() and lobby.world.clock.displayed >= 0:
 			var visual: Transform3D = lobby.world.visual_pose(
-				lift.net_support.key, lobby.world._render_tick
+				lift.net_support.key, lobby.world.clock.displayed
 			)
 			data.lift = lift.get_parent_node_3d().to_local(visual.origin).y
+		if "--travel" in OS.get_cmdline_user_args() and "ns1" in OS.get_cmdline_user_args():
+			var mesh: Node3D = lift.get_node("floorFull(Clone)")
+			var marker: Node3D = lift.get_node("GenericSwitch")
+			var mesh_pose := mesh.global_transform
+			var marker_pose := marker.global_transform
+			if lift.net_support:
+				mesh_pose = lift.net_support.displayed_attachment(mesh)
+				marker_pose = lift.net_support.displayed_attachment(marker)
+			var id: String = lobby.world.entities.id_for(lift)
+			if not lift.net_support and lobby.bodies._timelines.has(id):
+				mesh_pose = lobby.bodies.displayed_rigid_pose(id, mesh)
+				marker_pose = lobby.bodies.displayed_rigid_pose(id, marker)
+			data.mesh_y = mesh_pose.origin.y
+			data.marker_y = marker_pose.origin.y
+			data.binding = lobby.world.binding()
+			data.observation = lobby.world.clock.displayed
 	DemoPickups.sample(data, travel, LAB, LOBBY)
 	var player := local as CogitoPlayerAdvanced
 	data.seated = player != null and player.is_sitting

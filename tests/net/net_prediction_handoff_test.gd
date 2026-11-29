@@ -75,7 +75,7 @@ func test_suspending_ahead_of_last_pose_limits_the_first_render_step() -> void:
 	actor.position.x += 0.7
 	_owner.prediction._suspend("dynamic_support")
 	var start := actor.camera.global_position
-	_owner.present(1.0 / 60)
+	_client.player_world._process(1.0 / 60)
 	assert_float(actor.camera.global_position.distance_to(start)).is_less(0.075)
 
 

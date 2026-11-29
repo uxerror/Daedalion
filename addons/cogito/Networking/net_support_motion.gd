@@ -9,6 +9,8 @@ var body: AnimatableBody3D
 var door: CogitoDoor
 var key: int
 var shown: Transform3D
+var _first_mesh_pose: Transform3D
+var _submitted := false
 var _curves: Dictionary[int, Rotation] = {}
 var _segments: Array[Dictionary] = []
 var _meshes: Array[Node] = []
@@ -223,7 +225,19 @@ func present(visual: Transform3D, delta: float) -> void:
 	_visual_offset = not offset.is_equal_approx(Transform3D.IDENTITY)
 	for mesh: VisualInstance3D in _meshes:
 		mesh.force_update_transform()
-		RenderingServer.instance_set_transform(mesh.get_instance(), offset * mesh.global_transform)
+		var submitted := offset * mesh.global_transform
+		RenderingServer.instance_set_transform(mesh.get_instance(), submitted)
+		if mesh == _meshes[0]:
+			_first_mesh_pose = submitted
+			_submitted = true
+
+
+## Transform of an authored child in the submitted platform mesh's frame.
+func displayed_attachment(marker: Node3D) -> Transform3D:
+	if not _submitted:
+		return marker.global_transform
+	var mesh: VisualInstance3D = _meshes[0]
+	return _first_mesh_pose * (mesh.global_transform.affine_inverse() * marker.global_transform)
 
 
 func close() -> void:

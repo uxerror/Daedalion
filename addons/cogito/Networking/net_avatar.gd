@@ -2,6 +2,7 @@ extends RefCounted
 ## One incarnation of an Advanced avatar. Only replicas have a pose timeline.
 
 const Config := preload("net_config.gd")
+const Registry := preload("net_sim_registry.gd")
 const Prediction := preload("net_prediction.gd")
 const MovementAudio := preload("net_movement_audio.gd")
 const WIELD := preload("net_wield.gd")
@@ -58,7 +59,8 @@ func spawn(
 	local: bool,
 	server: bool,
 	dedicated := false,
-	server_kernel := false
+	server_kernel := false,
+	registry: Registry = null
 ) -> void:
 	actor = prefab.instantiate()
 	actor.name = "Player_" + id.sha256_text()
@@ -110,6 +112,8 @@ func spawn(
 		skeleton.add_child(look)
 		var mesh := skeleton.get_node("Mannequin") as MeshInstance3D
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if registry:
+		registry.bind_tree(actor)
 	var authored_mask := actor.collision_mask
 	if not server:
 		timeline = SNAPSHOT.new()
@@ -209,16 +213,14 @@ func clear_baseline(crossing := false) -> void:
 
 
 ## Updates visible pose only. The owner keeps its event-frequency look between resets.
-func present(delta: float, render_tick := -1.0) -> void:
+func present(delta: float, render_tick: float) -> void:
 	if prediction and prediction.active:
 		prediction.render(delta)
 		return
 	var frame := timeline.latest()
 	if not actor.is_local_presentation:
 		var rate := Engine.physics_ticks_per_second
-		frame = (
-			timeline.at_tick(render_tick, rate) if render_tick >= 0 else timeline.presentation(rate)
-		)
+		frame = timeline.presentation(render_tick, rate)
 	if render_tick >= 0 and not actor.is_local_presentation and frame.has("support"):
 		var api := actor.player_interaction_component.network_interactions
 		var motion: Variant = api.world.supports.get(frame.support)

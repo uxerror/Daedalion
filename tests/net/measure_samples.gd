@@ -1,8 +1,7 @@
 extends RefCounted
 ## Read-only measurements taken after the authority tick or the client's presentation pass.
-## Cross-process joins use the same host's wall clock. Avatar and body ticks have separate origins.
+## Cross-process joins use the same host's wall clock. Both wire streams use authority room ticks.
 
-const Snapshot := preload("res://addons/cogito/Networking/net_snapshot.gd")
 const ACTION := CogitoPlayerCommand.Action
 var clock := []
 var grip := []
@@ -130,29 +129,25 @@ func _gained_speed(body: RigidBody3D, normal: Vector3) -> bool:
 
 func frame(room: Node, actor: CogitoPlayerAdvanced, measure_holder: bool) -> void:
 	var stamp := Time.get_unix_time_from_system()
-	var rate := Engine.physics_ticks_per_second
 	for id: String in room.bodies._timelines:
 		var line = room.bodies._timelines[id]
-		var observed: float = line.tick
-		if not line.resting:
-			observed = clampf(
-				line._render, line._frames.front()[0], line.tick + Snapshot.MAX_EXTRAPOLATION * rate
-			)
-		_observe("body/" + id, stamp, observed, line.tick, line.resting)
+		var bracketed: bool = (
+			not line.resting
+			and line._frames.front()[0] <= room.world.clock.displayed
+			and room.world.clock.displayed <= line.tick
+		)
+		_observe("body/" + id, stamp, line.displayed_tick, line.tick, line.resting, bracketed)
 	for id: String in room._avatars:
 		var avatar = room.avatar_for(id)
 		if avatar.actor == actor or not avatar.timeline or avatar.timeline.latest().is_empty():
 			continue
-		var observed: float = room.world._render_tick
-		if observed < 0:
-			observed = avatar.timeline._render_tick
+		var observed: float = avatar.timeline.displayed_tick
 		var latest: int = avatar.timeline.latest().tick
-		observed = clampf(
-			observed,
-			avatar.timeline._frames.front().tick,
-			latest + Snapshot.MAX_EXTRAPOLATION * rate
+		var bracketed: bool = (
+			avatar.timeline._frames.front().tick <= room.world.clock.displayed
+			and room.world.clock.displayed <= latest
 		)
-		_observe("avatar/" + id, stamp, observed, latest, false)
+		_observe("avatar/" + id, stamp, observed, latest, false, bracketed)
 	if measure_holder:
 		var handler := actor.player_interaction_component.carrying
 		var row := [stamp, actor.last_consumed_sequence, room.carry._local_token]
@@ -175,9 +170,11 @@ static func grip_sample(handler: CarryHandler, pose: Transform3D) -> Array:
 	return [[point.x, point.y, point.z], [hand.x, hand.y, hand.z], 100.0 * point.distance_to(hand)]
 
 
-func _observe(id: String, stamp: float, observed: float, latest: int, resting: bool) -> void:
+func _observe(
+	id: String, stamp: float, observed: float, latest: int, resting: bool, bracketed: bool
+) -> void:
 	var samples: Array = observations.get_or_add(id, [])
 	# A rest baseline holds one pose indefinitely. Record its installation once.
 	if resting and samples and samples.back()[2] == latest:
 		return
-	samples.append([stamp, observed, latest])
+	samples.append([stamp, observed, latest, bracketed])

@@ -8,7 +8,7 @@ const Config := preload("net_config.gd")
 const ANIMATION := preload("net_animation.gd")
 const ENTITIES := preload("net_entities.gd")
 const Support := preload("net_support_motion.gd")
-const Snapshot := preload("net_snapshot.gd")
+const Clock := preload("net_room_clock.gd")
 const CHUNK_SIZE := 32
 
 ## Identity bindings for this level.
@@ -19,11 +19,8 @@ var revisions := {}
 var holders: Dictionary[String, String] = {}
 var supports: Dictionary[int, Support] = {}
 var support_tick := 0
+var clock: Clock
 var _ambiguous := {}
-var _sample_tick := -1
-var _sample_frame := 0
-var _sample_time := 0
-var _render_tick := -1.0
 var _animations: Array[ANIMATION] = []
 var _states := {}
 var _subscribers := {}
@@ -68,10 +65,7 @@ func _remove_support(node: CogitoDoor, key: int) -> void:
 
 
 func observe_tick(tick: int) -> void:
-	if tick > _sample_tick:
-		_sample_tick = tick
-		_sample_frame = Engine.get_physics_frames()
-		_sample_time = Time.get_ticks_usec()
+	clock.observe(tick)
 
 
 func _physics_process(_dt: float) -> void:
@@ -79,7 +73,7 @@ func _physics_process(_dt: float) -> void:
 		return
 	if multiplayer.is_server():
 		drive_supports(get_parent()._tick + 1)
-	elif _sample_tick >= 0:
+	elif clock.latest >= 0:
 		var viewer: CogitoPlayerAdvanced = get_parent().local_actor
 		if viewer and viewer.owner_prediction and viewer.owner_prediction.active:
 			var prediction := viewer.owner_prediction
@@ -87,7 +81,7 @@ func _physics_process(_dt: float) -> void:
 				prediction.baseline.tick + prediction.newest - prediction.baseline.ack + 1
 			)
 		else:
-			drive_supports(_sample_tick + Engine.get_physics_frames() - _sample_frame)
+			drive_supports(clock.latest + Engine.get_physics_frames() - clock.physics_frame)
 
 
 func drive_supports(tick: int) -> void:
@@ -97,14 +91,11 @@ func drive_supports(tick: int) -> void:
 
 
 func present_supports(delta := 1.0 / 60) -> float:
-	if supports.is_empty() or _sample_tick < 0:
-		return -1
-	var elapsed := (Time.get_ticks_usec() - _sample_time) / 1000000.0
-	var rate := Engine.physics_ticks_per_second
-	_render_tick = maxf(_render_tick, _sample_tick + (elapsed - Snapshot.DELAY) * rate)
-	for key: int in supports:
-		supports[key].present(_support_target(key, _render_tick), delta)
-	return _render_tick
+	var render_tick := clock.sample(Engine.physics_ticks_per_second)
+	if render_tick >= 0:
+		for key: int in supports:
+			supports[key].present(_support_target(key, render_tick), delta)
+	return render_tick
 
 
 ## Riders and the platform mesh share the pose submitted on this render frame.
@@ -170,6 +161,7 @@ func restore(records: Dictionary) -> Error:
 
 ## Bind once per live instance. The client learns the authority epoch from its baseline.
 func bind(root: Node, key: String) -> void:
+	clock = Clock.new()
 	_generation = get_parent().travel.next_serial()
 	_client_binding = _generation
 	entities.registered.connect(_runtime_registered)
@@ -185,8 +177,12 @@ func bind(root: Node, key: String) -> void:
 		if node is CogitoSwitch and node is AnimatableBody3D:
 			if node.get_parent() == root and not node.animation_player:
 				node.set_meta(&"cogito_fixed_switch_pose", node.global_transform)
-		if enabled and node is CogitoDoor and Support.accepts(node):
-			node.net_support = bind_support(node, id)
+		if multiplayer.is_server() and node is CogitoDoor and Support.accepts(node):
+			if enabled:
+				node.net_support = bind_support(node, id)
+			else:
+				# Observe the legacy tween without driving its collider.
+				get_parent().bodies.track(id, node)
 		revisions[id] = 0
 		_watch_area(id, node)
 		if node.has_method("net_state"):
@@ -271,8 +267,7 @@ func clear() -> void:
 	_ambiguous.clear()
 	set_physics_process(false)
 	support_tick = 0
-	_sample_tick = -1
-	_render_tick = -1
+	clock = null
 	_awaiting_avatar = false
 	entities = ENTITIES.new()
 	revisions.clear()

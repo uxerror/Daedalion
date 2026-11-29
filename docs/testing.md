@@ -207,7 +207,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 19 peer by a protocol 20 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 20 peer by a protocol 21 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -492,5 +492,78 @@ The gdUnit suite `res://tests/net/jolt_space_test.gd` repeats the private-space,
 query, contact cache and public-restore probes. Its cost test warms 32 batches, then times
 240 batches of 12 ticks for K = 1, 5 and 20. Each batch checks the downward hits and final
 poses. The coarse p95 guard is 100 ms per batch. The protocol and owner-codec suites pin
-v20 and the 68/568 B blocks. The fixed-fps golden suite checks the RC digest after replaying
+the current admission version and the 68/568 B blocks. The fixed-fps golden suite checks the RC digest after replaying
 the offline routes. See the sandbox measurements in the [simulation plan](dev/netsim-plan.md).
+
+
+## NS1 declarations and room observation
+
+Regenerate the blocking-shape table with the following command from the project root.
+
+```sh
+nice -n 19 godot --headless --path . res://tests/net/run_sim_audit.tscn
+```
+
+The audit loads all 269 shipped Cogito scenes plus the arena, grip and two travel
+fixtures. It walks expanded prefab instances off-tree and includes inactive posture
+shapes, CSG collision, runtime pickup prefabs, actors and ragdoll bones. Counts are
+per scene instance and shape, so the same prefab can appear both alone and inside a level.
+Commit actions own no blocking shapes. The reviewed 2,340 rows comprise 26 Input,
+190 Contact, 2,072 Scripted and 52 Observed shapes. The test regenerates the table in
+memory and checks its digest. [Full declaration table](../tests/net/ns1-shapes.tsv)
+
+`net_simulation_test.gd` checks the custom component hook, unique claims, legacy
+fallback, lifecycle cleanup, a recovered projectile and its separate flight rule.
+`net_owner_session_test.gd` delivers remote avatar steps 0, 12, 8 and held-body steps
+0, 9, 5, then renders one frame. It compares the submitted mesh and child grip against
+the avatar's actual carry marker. On NS0 the original assertion measured **0.300354 m**
+against a **0.002 m** limit. The shared room clock passes the same comparison. A delayed
+batch from a previous subscription cannot change the new timeline.
+
+Run the independent travel scenario with the following command.
+
+```sh
+nice -n 19 python3 tools/check_multiplayer.py --file-transport --scenario ns1
+```
+
+Ada boards the Lobby lift. A late observer watches the ascent, travels to Laboratory,
+returns to the resident Lobby and watches the descent. Each leg samples the rider,
+platform mesh and switch marker in motion. The p95 rider-height error ceiling is 2 cm
+and the maximum marker error is 2 mm in all three movement configurations.
+The shield measurement also pairs actual body and avatar samples by render-frame time.
+It requires at least 100 frames bracketed by both histories and at most 0.001 ticks
+of skew. Rest baselines and exhausted history still contribute to the NS0 observed-age
+diagnostic, with each settled body baseline recorded once.
+
+In a paired NS0/NS1 run of the seven-second fixtures, the NS0 observed-age metric
+gave the following p50/p95 in physics ticks. P1 carried the box. P2 observed P1
+and the box. The 150 ms route includes the NS0 ±10 ms one-way jitter.
+
+| RTT, ms | Carry P1 crate NS0 → NS1 | Shield P2 holder NS0 → NS1 | Shield P2 crate NS0 → NS1 | Shield P2 bracketed frames / max skew, NS1 |
+|---:|---|---|---|---|
+| 16 | 6.999/7.039 → 6.999/7.008 | 6.989/7.037 → 6.994/7.039 | 6.999/7.042 → 6.995/7.034 | 391 / 0 ticks |
+| 150 | 11.999/12.984 → 10.999/11.025 | 10.993/11.972 → 10.998/11.993 | 10.999/11.050 → 10.998/11.993 | 383 / 0 ticks |
+
+Resting geometry keeps its last submitted transform through silence. Its source stamp
+can therefore be older than the sampling tick. The first 150 ms shield shot in both
+versions saw an approximately 80-tick-old rest pose. On the fourth shot the box and
+holder stamps differed by 0.998 ticks on NS0 and by 0 on NS1. All three shots
+after wake had identical avatar and box sample stamps on NS1.
+
+The offline reference frames for carry and shield matched NS0 exactly at both RTTs.
+Server carry grip p50/p95/max stayed at 50.196/98.688/104.744 cm, with one throw at
+each RTT. At 16 ms the held wall interval stayed at 85 ticks. At 150 ms the grant
+lasted one additional tick (276 → 277) and included one additional wall tick (85 → 86).
+Both shield runs retained the four server outcomes holder, miss, crate, holder and
+one confirmed and one rejected reload. Server shield p95 stayed at 94.440 cm. At 16 ms the shield grant arrived one
+command earlier. The maximum box-position difference at a matching command during
+pickup was 13.52 cm. All common authority carry commands at both RTTs and shield
+commands at 150 ms had identical box and destination coordinates.
+
+The displayed owner's open-space carry error p50/p95/max in cm changed from
+130.9/239.3/244.1 to 131.2/238.9/244.9 at 16 ms and from 187.3/308.1/313.1 to
+181.4/306.8/312.3 at 150 ms. Shield changed from 45.3/217.9/239.6 to
+49.2/227.4/250.5 and from 74.1/274.4/321.2 to 71.2/277.5/316.2 respectively.
+These display measurements include the predicted local hand, the new observation
+clock and the actual file-transport delivery times. The spring and throw still run
+on the authority.

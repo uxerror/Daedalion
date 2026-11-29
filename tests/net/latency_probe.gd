@@ -53,13 +53,11 @@ class ArrivalTimeline:
 
 	func _init(previous: Snapshot) -> void:
 		_frames = previous._frames
-		_arrival_usec = previous._arrival_usec
-		_render_tick = previous._render_tick
 
 	func push(frame: Dictionary) -> Acceptance:
 		var result := super.push(frame)
 		if result != Acceptance.REJECTED:
-			arrived.emit(frame, _arrival_usec)
+			arrived.emit(frame, arrival_usec)
 		return result
 
 

@@ -104,6 +104,7 @@ func _create(row: Dictionary, template: Node3D) -> Dictionary:
 	if not multiplayer.is_server() or get_parent().local_actor:
 		visual = _visual(row, template)
 	var flight := {"row": row, "visual": visual}
+	get_parent().world.entities.simulation.bind_flight(row.id, row)
 	_flights[row.id] = flight
 	launched.emit(row.id, visual)
 	return flight
@@ -176,6 +177,7 @@ func restore(records: Array) -> Error:
 			var model := scene.instantiate() as Node3D
 			flight.visual = _visual(row, model)
 			model.free()
+		get_parent().world.entities.simulation.bind_flight(row.id, row)
 		_flights[row.id] = flight
 	return OK
 
@@ -281,12 +283,15 @@ func _remove(epoch: int, id: int, impact: bool) -> void:
 	if get_parent().world.entities.epoch == epoch and _flights.has(id):
 		if _flights[id].visual:
 			_flights[id].visual.queue_free()
+		get_parent().world.entities.simulation.flights.erase(id)
 		_flights.erase(id)
 		ended.emit(id, impact)
 
 
 ## Discard all flights before unloading the level. Serial numbers survive rebinding.
 func clear() -> void:
+	if get_parent().world.entities.simulation:
+		get_parent().world.entities.simulation.flights.clear()
 	for flight: Dictionary in _flights.values():
 		if is_instance_valid(flight.visual):
 			flight.visual.queue_free()

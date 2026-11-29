@@ -1,0 +1,25 @@
+extends RefCounted
+## Bind-time description of one rule. Shape references are local to this incarnation.
+
+enum Simulation { INPUT, CONTACT, SCRIPTED, COMMIT, OBSERVED }
+
+var capability: StringName
+var simulation: Simulation
+var source: String
+var capture: Callable
+var blocking: Array[Node] = []
+var hittable: Array[Node] = []
+var query_layer := 0
+var query_mask := 0
+var support_eligible := false
+
+
+func _init(id: StringName, kind: Simulation, rule_owner: String, codec := Callable()) -> void:
+	capability = id
+	simulation = kind
+	source = rule_owner
+	capture = codec
+
+
+func class_label() -> String:
+	return String(Simulation.keys()[simulation]).capitalize()

@@ -82,6 +82,7 @@ var _fallback := NetOwnerState.new()
 
 
 func _ready() -> void:
+	set_process(false)
 	if not _secondary:
 		travel = preload("net_travel.gd").new()
 		travel.name = "Travel"
@@ -438,7 +439,8 @@ func _create(
 		local,
 		multiplayer.is_server(),
 		travel.host.dedicated,
-		initial_pose.get("authority_movement", false)
+		initial_pose.get("authority_movement", false),
+		world.entities.simulation
 	)
 	elements.track("avatar:" + id, avatar.actor)
 	avatar.actor.player_interaction_component.network_interactions = interactions
@@ -458,7 +460,8 @@ func _create(
 		if checkpoint and avatar.prediction:
 			# Recovery can reinstall a source room whose server actor survived the load.
 			avatar.actor.last_consumed_sequence = checkpoint.ack
-		avatar.receive(initial_pose, checkpoint)
+		if avatar.receive(initial_pose, checkpoint):
+			world.observe_tick(initial_pose.tick)
 	if local:
 		command_channel.clear()
 		local_actor = avatar.actor
@@ -550,7 +553,8 @@ func _spawn(key: String, binding: int, id: String, life: int, frame: Dictionary)
 		_install_life(avatar, life)
 		avatar.timeline = SNAPSHOT.new()
 		avatar.revision = 0
-		avatar.receive(frame, checkpoint)
+		if avatar.receive(frame, checkpoint):
+			world.observe_tick(frame.tick)
 		if avatar.actor == local_actor:
 			_life_ready.rpc_id(1, life)
 	else:
@@ -817,8 +821,8 @@ func _receive_pose(id: String, life: int, frame: Dictionary, accepted := -1) -> 
 
 
 func _process(delta: float) -> void:
-	bodies.present()
 	var render_tick := world.present_supports(delta)
+	bodies.present(render_tick)
 	for avatar in _avatars.values():
 		if avatar.timeline:
 			avatar.present(delta, render_tick)

@@ -6,7 +6,7 @@ const NEAR := 24.0
 const INTEREST := 96.0
 
 var _bodies: Dictionary[String, Node3D] = {}
-var _npc_poses := {}
+var _previous_poses := {}
 var _original := {}
 var _visuals := {}
 var _presented: Dictionary[String, Transform3D] = {}
@@ -22,7 +22,7 @@ func capture() -> Dictionary:
 	var records := {}
 	for id in _bodies:
 		var body := _bodies[id]
-		if CogitoPersistentId.is_disappearing(body):
+		if body is CogitoDoor or CogitoPersistentId.is_disappearing(body):
 			continue
 		var row := {"transform": body.transform}
 		if body is RigidBody3D:
@@ -68,11 +68,12 @@ func track(id: String, body: Node3D) -> void:
 		return
 	_bodies[id] = body
 	body.tree_exiting.connect(_untrack.bind(id), CONNECT_ONE_SHOT)
+	if not multiplayer.is_server() and (body is RigidBody3D or body is CogitoDoor):
+		_visuals[id] = body.find_children("*", "GeometryInstance3D", true, false)
 	if not multiplayer.is_server() and body is RigidBody3D:
 		_original[id] = [
 			body.freeze, body.freeze_mode, body.contact_monitor, body.is_physics_processing()
 		]
-		_visuals[id] = body.find_children("*", "GeometryInstance3D", true, false)
 		body.set_meta(&"cogito_replica_moving", false)
 		body.freeze_mode = RigidBody3D.FREEZE_MODE_KINEMATIC
 		body.freeze = true
@@ -84,13 +85,14 @@ func _untrack(id: String) -> void:
 	var body := _bodies[id]
 	if body.tree_exiting.is_connected(_untrack.bind(id)):
 		body.tree_exiting.disconnect(_untrack.bind(id))
+	if _visuals.has(id):
+		_present_rigid(id, body.global_transform)
+		_visuals.erase(id)
+		_presented.erase(id)
 	if _original.has(id):
 		var rigid := body as RigidBody3D
 		var old: Array = _original[id]
 		rigid.remove_meta(&"cogito_replica_moving")
-		_present_rigid(id, rigid.global_transform)
-		_visuals.erase(id)
-		_presented.erase(id)
 		rigid.freeze_mode = old[1]
 		rigid.freeze = old[0]
 		rigid.contact_monitor = old[2]
@@ -98,7 +100,7 @@ func _untrack(id: String) -> void:
 		_original.erase(id)
 	for seen: Dictionary in _observers.values():
 		seen.erase(id)
-	_npc_poses.erase(id)
+	_previous_poses.erase(id)
 	_bodies.erase(id)
 	_timelines.erase(id)
 
@@ -117,7 +119,7 @@ func forget(peer: int) -> void:
 
 ## Collect once per tick, then send one filtered batch per interested connection.
 func advance(delta: float, players: Dictionary, peers: Array[int]) -> void:
-	_tick += 1
+	_tick = get_parent()._tick
 	_elapsed += delta
 	if _elapsed + 0.000001 < 0.05:
 		return
@@ -142,10 +144,16 @@ func advance(delta: float, players: Dictionary, peers: Array[int]) -> void:
 				break
 		var linear := rigid.linear_velocity if rigid and not rest else Vector3.ZERO
 		var angular := rigid.angular_velocity if rigid and not rest else Vector3.ZERO
-		if body is CogitoNPC:
-			rest = body.global_transform.is_equal_approx(_npc_poses.get(id, body.global_transform))
-			linear = Vector3.ZERO if rest else body.get_real_velocity()
-			_npc_poses[id] = body.global_transform
+		if body is CogitoNPC or body is CogitoDoor:
+			var previous: Transform3D = _previous_poses.get(id, pose)
+			rest = pose.is_equal_approx(previous)
+			if not rest:
+				linear = (
+					body.get_real_velocity()
+					if body is CogitoNPC
+					else ((pose.origin - previous.origin) / 0.05)
+				)
+			_previous_poses[id] = pose
 		if driven:
 			var vehicle: CogitoVehicle = body.get_meta(&"net_driver")
 			linear = vehicle.velocity
@@ -159,9 +167,13 @@ func advance(delta: float, players: Dictionary, peers: Array[int]) -> void:
 		if batch.rows.is_empty():
 			continue
 		if batch.reliable:
-			_baselines.rpc_id(peer, entities.level_key, entities.epoch, _tick, batch.rows)
+			_baselines.rpc_id(
+				peer, entities.level_key, get_parent()._bindings[peer], _tick, batch.rows
+			)
 		else:
-			_motion.rpc_id(peer, entities.level_key, entities.epoch, _tick, batch.rows)
+			_motion.rpc_id(
+				peer, entities.level_key, get_parent()._bindings[peer], _tick, batch.rows
+			)
 
 
 ## Build current interest, including stationary transforms moved by scripts or snap slots.
@@ -200,22 +212,26 @@ func batch_for(peer: int, viewer: Vector3, samples: Dictionary) -> Dictionary:
 
 
 @rpc("authority", "call_remote", "reliable", 2)
-func _baselines(key: String, epoch: int, tick: int, rows: Array) -> void:
-	_receive(key, epoch, tick, rows)
+func _baselines(key: String, binding: int, tick: int, rows: Array) -> void:
+	_receive(key, binding, tick, rows)
 
 
 @rpc("authority", "call_remote", "unreliable", 1)
-func _motion(key: String, epoch: int, tick: int, rows: Array) -> void:
-	_receive(key, epoch, tick, rows)
+func _motion(key: String, binding: int, tick: int, rows: Array) -> void:
+	_receive(key, binding, tick, rows)
 
 
-func _receive(key: String, epoch: int, tick: int, rows: Array) -> void:
-	if not get_parent().world.entities.matches(key, epoch):
+func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
+	var world: Node = get_parent().world
+	if binding != world.binding() or world.entities.epoch <= 0 or key != world.entities.level_key:
 		return
 	for row: Array in rows:
 		var id: String = row[0]
 		if not _bodies.has(id):
-			continue
+			var door := world.entities.live_object(id) as CogitoDoor
+			if not door or door.net_support:
+				continue
+			track(id, door)
 		if not _timelines.has(id):
 			_timelines[id] = TIMELINE.new()
 		if _bodies[id] is CogitoNPC and tick > _timelines[id].tick:
@@ -229,7 +245,8 @@ func _receive(key: String, epoch: int, tick: int, rows: Array) -> void:
 				continue
 		if tick <= _timelines[id].tick:
 			continue
-		if _visuals.has(id):
+		world.observe_tick(tick)
+		if _original.has(id):
 			var moving: bool = (
 				not row[6]
 				and (row[2].length_squared() > 0.0001 or row[3].length_squared() > 0.0001)
@@ -241,18 +258,19 @@ func _receive(key: String, epoch: int, tick: int, rows: Array) -> void:
 				_timelines[id].snap_corpse(corpse)
 				corpse.reset_physics_interpolation()
 				continue
-			_bodies[id].global_transform = row[1]
-			_bodies[id].reset_physics_interpolation()
+			if not _bodies[id] is CogitoDoor:
+				_bodies[id].global_transform = row[1]
+				_bodies[id].reset_physics_interpolation()
 			if _visuals.has(id):
 				_present_rigid(id, row[1])
 
 
 ## Apply client presentation only. Gameplay collisions keep their server geometry.
-func present() -> void:
+func present(render_tick: float) -> void:
 	for id in _timelines:
 		if _timelines[id].tick >= 0 and not _timelines[id].resting:
 			var corpse := _bodies[id] as NetNpcCorpse
-			var pose := _timelines[id].pose(Engine.physics_ticks_per_second, corpse)
+			var pose := _timelines[id].pose(render_tick, Engine.physics_ticks_per_second, corpse)
 			if _visuals.has(id):
 				_present_rigid(id, pose)
 			elif not corpse:
@@ -261,12 +279,29 @@ func present() -> void:
 
 ## Recover the grip frame from the first mesh's submitted rendering transform.
 ## Its Node3D transform still follows the snapped collider.
-func displayed_rigid_pose(id: String) -> Transform3D:
+func displayed_rigid_pose(id: String, attachment: Node3D = null) -> Transform3D:
 	var body := _bodies[id]
+	var point := attachment if attachment else body
 	if not _presented.has(id):
-		return body.global_transform
+		return point.global_transform
 	var mesh: GeometryInstance3D = _visuals[id][0]
-	return _presented[id] * (mesh.global_transform.affine_inverse() * body.global_transform)
+	return _presented[id] * (mesh.global_transform.affine_inverse() * point.global_transform)
+
+
+## Observed spring offset in the remote holder's presented marker frame.
+## A missing or local holder has no remote attachment in this room.
+func observed_grip(id: String, attachment: Node3D = null) -> Variant:
+	var room := get_parent()
+	var holder_id: String = room.world.holders.get(id, "")
+	var holder: Variant = room.avatar_for(holder_id)
+	if not holder or not holder.timeline or holder.actor.is_local_presentation:
+		return null
+	if not _timelines.has(id) or not _visuals.has(id):
+		return null
+	var marker: Node3D = holder.actor.player_interaction_component.carryable_position
+	if not marker:
+		return null
+	return marker.global_transform.affine_inverse() * displayed_rigid_pose(id, attachment)
 
 
 func _present_rigid(id: String, pose: Transform3D) -> void:

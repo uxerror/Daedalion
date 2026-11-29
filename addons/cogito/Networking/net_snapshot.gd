@@ -3,13 +3,14 @@ extends RefCounted
 
 enum Acceptance { REJECTED, ACCEPTED, RESET }
 
-const DELAY := 0.1
-const MAX_EXTRAPOLATION := 0.05
+const Clock := preload("net_room_clock.gd")
+const MAX_EXTRAPOLATION := Clock.MAX_EXTRAPOLATION
 const TELEPORT_DISTANCE := 4.0
 
+## Receipt timestamp for transport diagnostics.
+var arrival_usec := 0
+var displayed_tick := -1.0
 var _frames: Array[Dictionary] = []
-var _arrival_usec := 0
-var _render_tick := -1.0
 
 
 ## Optional mannequin clip phase for an online, tick-driven roll.
@@ -83,14 +84,13 @@ func push(frame: Dictionary) -> Acceptance:
 		reset = discontinuous(last, frame)
 	if reset:
 		_frames.clear()
-		_render_tick = -1.0
 	if frame.has("owner_state"):
 		frame = frame.duplicate()
 		frame.erase("owner_state")
+	arrival_usec = Time.get_ticks_usec()
 	_frames.append(frame)
 	if _frames.size() > 32:
 		_frames.pop_front()
-	_arrival_usec = Time.get_ticks_usec()
 	return Acceptance.RESET if reset else Acceptance.ACCEPTED
 
 
@@ -99,13 +99,14 @@ func latest() -> Dictionary:
 	return _frames.back() if not _frames.is_empty() else {}
 
 
-## Render about 100 ms behind the last observed server clock.
-func presentation(rate: int) -> Dictionary:
+## Record the effective sample at presentation, including hold at either history boundary.
+func presentation(room_tick: float, rate: int) -> Dictionary:
 	if _frames.is_empty():
 		return {}
-	var elapsed := (Time.get_ticks_usec() - _arrival_usec) / 1000000.0
-	_render_tick = maxf(_render_tick, float(latest().tick) + (elapsed - DELAY) * rate)
-	return at_tick(_render_tick, rate)
+	displayed_tick = clampf(
+		room_tick, _frames.front().tick, latest().tick + MAX_EXTRAPOLATION * rate
+	)
+	return at_tick(displayed_tick, rate)
 
 
 ## Interpolates continuous fields on the shortest angular arc and holds discrete states.

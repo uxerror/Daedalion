@@ -4,6 +4,9 @@ extends RefCounted
 ## Emitted after a runtime object and its interaction components can be resolved.
 signal registered(id: String, node: Node)
 
+const Registry := preload("net_sim_registry.gd")
+
+var simulation: Registry
 ## Root of the live level instance.
 var root: Node
 ## Game-defined level key, shared by peers loading the same content.
@@ -20,6 +23,8 @@ var _owners: Dictionary[InteractionComponent, Node] = {}
 ## Index authored objects after their children have initialized. Reject every ambiguous binding.
 func bind(level: Node, key: String, generation: int) -> void:
 	root = level
+	simulation = Registry.new()
+	simulation.bind_tree(level)
 	level_key = key
 	epoch = generation
 	var candidates := {}
@@ -101,6 +106,7 @@ func _has_addressable_child(node: Node) -> bool:
 
 ## Register server-minted runtime addresses through the same component lookup used by MP2.
 func register_runtime(id: String, node: Node) -> void:
+	simulation.bind_tree(node)
 	objects[id] = node
 	_ids[node] = id
 	var components := {}

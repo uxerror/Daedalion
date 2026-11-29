@@ -108,8 +108,6 @@ class PoseMeter:
 		id = player_id
 		life = lifetime
 		_frames = previous._frames
-		_arrival_usec = previous._arrival_usec
-		_render_tick = previous._render_tick
 
 	func push(frame: Dictionary) -> Acceptance:
 		var row := [id, life, frame]

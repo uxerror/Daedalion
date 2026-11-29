@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 20, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 21, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -423,6 +423,87 @@ A game that grants approval while its leader is still inside the zone can call t
 
 **HUD.** A successful transfer sends a single departure or arrival hint to the other ready players in each affected room. The peer translates the message and the other scene's `level_display_name`. An empty display name uses the scene filename without its extension. Connect to `CogitoNet.travel_notification(event)` and edit `event.text`, or set it to an empty string to suppress the hint. `event.level` is the other level's title and `event.arrived` is the direction. Admission, reconnect, rollback and restored baselines do not generate travel messages. Subscribe to `CogitoNet.travel_failed(player_id, reason)` for current transfer errors.
 
+## Simulation declarations and room time
+
+Each network room binds a simulation registry at `world.entities.simulation`. A rule
+describes one capability. A door has a collider rule and a separate rule for using its lock.
+A chair can carry a drive rule, a seat transaction and a carry interaction. The following
+classes describe which system owns each rule.
+
+| Class | Contract | Examples |
+|---|---|---|
+| Input | Advance command-driven state on the authority. An eligible owner can predict it. | Player movement, wield phase, chair drive |
+| Contact | The authority owns physical motion. The declaration identifies bodies eligible for interaction prediction in later stages. | Carriables, free props, a recovered pickup, a corpse grip |
+| Scripted | Pose has a constant, segment, clip or trajectory rule. | Static shell, Lobby sofa, lifts, plate tread, ballistic flight |
+| Commit | The server validates and applies the transaction or gameplay change. | Pickup and drop, seat grant, health, use, projectile impact |
+| Observed | Present authoritative samples on the room observation clock. | NPC hull and head, corpse bones |
+
+Remote peers observe other actors' Input and Contact motion. NS1 records declarations
+for later solvers. In particular, the sofa collider has a constant Scripted declaration
+and its seat has a Commit action. Its movement-support evaluator belongs to NS3.
+Player locomotion keeps the authored layer 16 and mask 33. The standing and crouching
+shapes are independently available to hit queries.
+
+### Declaring a custom prefab
+
+A node can implement `net_simulation_profiles() -> Array`. A direct child capability
+can implement `net_collider_profiles(body) -> Array` to supply the collider rule on its
+parent. The registry resolves these at authored room bind, runtime spawn or avatar creation,
+before replica avatar masks change. Each profile supplies a capability ID, simulation class,
+rule owner and optional local state capture callable. Its shape lists and query masks describe
+participation in movement and hits. The support flag identifies candidate support geometry.
+The NS1 profile has no private checkpoint payload.
+
+```gdscript
+extends Node
+
+const Profile := preload("res://addons/cogito/Networking/net_sim_profile.gd")
+
+
+func net_collider_profiles(body: PhysicsBody3D) -> Array:
+	var rule := Profile.new(&"conveyor", Profile.Simulation.SCRIPTED, "Conveyor", body.get_transform)
+	rule.blocking.append(body.get_node("BeltShape"))
+	rule.hittable.assign(rule.blocking)
+	rule.query_layer = body.collision_layer
+	rule.query_mask = body.collision_mask
+	rule.support_eligible = true
+	return [rule]
+```
+
+Use `simulation.capabilities(node)` to read the bound rules and `simulation.for_shape(shape)`
+to find the blocking rule. The component hook replaces built-in blocking declarations and
+retains transaction declarations. Authored rules must claim each blocking shape exactly once.
+On a missing or ambiguous claim, lookup returns null, reports the content path once per
+binding and leaves live physics in charge. A flight binds its value record by room-local ID
+even on a dedicated server. Recovery binds the resulting physical pickup to its own rule.
+
+### Observing a remote attachment
+
+The server stamps body batches and avatar frames at the same room physics tick. Previously
+the body's counter could fall behind the room while an empty room continued moving a support.
+Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
+resident room gets a new subscription even when the server epoch survives. The two integer
+fields for scope and tick occupy the same space as in protocol 20. The v5 owner block still
+uses 68 or 568 bytes.
+
+A client anchors its clock to the newest accepted room stamp and its local receipt time.
+On each render pass it samples the configured physics rate with 100 ms of delay. The tick
+advances monotonically and can run at most 50 ms beyond the newest stamp. Body histories,
+corpse joints, remote avatars and support segments all receive that fractional tick.
+A history starts at its first valid sample. A reliable rest pose holds until wake. A new
+interest entry clears history, including when a motion row arrives before its reliable
+baseline. Rebinding creates a fresh clock. A locally predicted rider retains its existing
+support presentation correction, which also places remote riders on the submitted mesh.
+
+A remote hand marker follows the displayed avatar. For a marker on a held rigid body,
+`bodies.displayed_rigid_pose(id, marker)` returns its displayed world transform.
+`bodies.observed_grip(id, marker)` expresses that point in the remote holder's displayed
+hand-marker coordinates. The authority's spring displacement is part of the observed pose.
+For a segment child use `net_support.displayed_attachment(marker)`. With the authority
+movement switch off, the original door tween still drives its collider. Eligible doors
+publish their physical transforms through the body stream for mesh and marker presentation.
+At rest these rows follow the same baseline and silence rules as other bodies.
+
 ## Player lifecycle and movement
 
 A `CogitoScene` opened online takes the transform of its authored `Player` before its children enter the tree. A running level can also open a session. A custom scene can call `CogitoNet.player_world.bind_level(root, start, key)` with its local root, a level-local start transform and a matching string key on every peer. Each live server root has its own spawn endpoint. The client binds the root selected for its identity. The default advances along the start's X axis in 1.5 m steps until it clears existing players. Games can choose another transform with `CogitoNet.spawn_policy`.
@@ -454,7 +535,7 @@ The project uses 60 physics ticks per second by default. Commands use unreliable
 
 Use `CogitoNet.player_world.travel.endpoint_for(player_id)` to find the room hosting a live identity, then call its `avatar_for(player_id)`. Its `actor` is the Advanced node. On a replica, `timeline.latest()` exposes the last received pose including `tick` and `ack`. On the server, `actor.last_consumed_sequence` records the last applied command.
 
-### Owner checkpoint (protocol 20)
+### Owner checkpoint (v5, protocol 21)
 
 The reliable channel 0 spawn and in-place respawn include a packed `owner_state` field
 in the owner's pose dictionary. At 25 Hz the authority sends each ready client a single
@@ -1294,7 +1375,7 @@ put to sleep together. Carrying suspends this cap. In a headless Godot 4.7.2/Jol
 CPU per awake corpse per 60 Hz physics step (five paired 144-step windows against the
 same empty floor, including scene updates, without observers).
 
-Clients use the MP4 100 ms interpolation clock for both the root and every physical pose.
+Clients sample the root and every physical pose at the room’s observation tick.
 A baseline, teleport over 4 m or rest row snaps the whole skeleton. Invalidated subscriptions
 get a reliable entry pose on interest re-entry, room travel or reconnect, including when
 the corpse is asleep. The client removes the authored body offsets to place skeleton joints

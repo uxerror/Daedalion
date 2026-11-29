@@ -117,9 +117,8 @@ func _shoot(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
 	if ticks in [31, 102] or raised or leaving:
 		viewed_point = target.global_position
 		viewed_point.y = eye.y - 0.15
-		var timeline = room.avatar_for(target.get_meta(&"net_player_id")).timeline
-		view_stamp = timeline._render_tick
-		body_stamp = room.bodies._timelines[id]._render
+		view_stamp = room.avatar_for(target.get_meta(&"net_player_id")).timeline.displayed_tick
+		body_stamp = room.bodies._timelines[id].displayed_tick
 		var shape: CollisionShape3D = crate.get_node("CollisionShape3D")
 		var size := (shape.shape as BoxShape3D).size
 		var local := (displayed * shape.transform).affine_inverse()

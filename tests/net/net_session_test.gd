@@ -185,7 +185,7 @@ func test_avatar_late_join_move_remove_and_reconnect(_timeout := 15000) -> void:
 	past.tick += 1
 	past.pitch = -0.1
 	first.player_world.avatar_for(id).receive(past)
-	first.player_world.avatar_for(id).present(0.1)
+	first.player_world._process(0.1)
 	assert_float(local_actor.head.rotation.x).is_equal_approx(0.9, 0.001)
 	# The owner's eye height eases toward each 25 Hz frame instead of stepping (crouch).
 	var owner_view := first.player_world.avatar_for(id)
@@ -195,7 +195,7 @@ func test_avatar_late_join_move_remove_and_reconnect(_timeout := 15000) -> void:
 	crouched.height = standing - 0.9
 	owner_view.receive(crouched)
 	assert_float(local_actor.head.position.y).is_equal_approx(standing, 0.001)
-	owner_view.present(1.0 / 60.0)
+	first.player_world._process(1.0 / 60.0)
 	if owner_view.prediction and owner_view.prediction.active:
 		assert_float(local_actor.head.position.y).is_equal(
 			owner_view.prediction.state.head_position.y
@@ -203,7 +203,7 @@ func test_avatar_late_join_move_remove_and_reconnect(_timeout := 15000) -> void:
 	else:
 		assert_float(local_actor.head.position.y).is_between(standing - 0.9 + 0.05, standing - 0.05)
 		for frame in 60:
-			owner_view.present(1.0 / 60.0)
+			first.player_world._process(1.0 / 60.0)
 		assert_float(local_actor.head.position.y).is_equal_approx(standing - 0.9, 0.01)
 	assert_int(second.join("memory", 1402)).is_equal(OK)
 	_pump()

@@ -73,7 +73,7 @@ func test_replica_grip_query_follows_interpolated_pose() -> void:
 	row[1].origin += Vector3.RIGHT * 2
 	row[4] = false
 	stream.push(13, row)
-	stream.pose(60, client)
+	stream.pose(7, 60, client)
 	var centre := client.anchor.global_position
 	assert_float(centre.x).is_between(root.origin.x + 0.98, root.origin.x + 1.05)
 	await get_tree().physics_frame
