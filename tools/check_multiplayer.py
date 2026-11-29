@@ -1513,13 +1513,7 @@ class Scenario:
             route = end["route"]
             if route[1] < 0.55 or not all(route[2:]) or not end["route_rest"]:
                 raise CheckFailed(f"stairs, slide and slide-jump trace {route}")
-            self.order(self.server, op="chair_start", who="Ada")
-            self.sample(owner, lambda s: abs(s["actors"]["Ada"][1] - 4) < 0.05
-                        and abs(s["actors"]["Ada"][2] - 50.801) < 0.01 and s["route_rest"])
-            self.order(owner, op="chair")
-            seated = self.sample(owner, lambda s: s["seated"] and not s["predicting"])
-            self.order(owner, op="chair")
-            self.sample(owner, lambda s: not s["seated"] and s["predicting"] == enabled)
+            seated = self._use_lobby_chair(owner, enabled)
             self.order(owner, op="volume_input", phase="drop")
             self.order(self.server, op="drop_start", who="Ada")
             for role in roles:
@@ -1565,6 +1559,23 @@ class Scenario:
                   "climb and landing roll seen on all peers; predicting =", enabled, flush=True)
             for role in reversed(roles):
                 self.stop(role)
+
+    def _use_lobby_chair(self, owner, enabled):
+        def at_chair(s):
+            _, x, y, _ = s["actors"]["Ada"]
+            return abs(x - 4) < 0.05 and abs(y - 50.801) < 0.01
+
+        self.order(self.server, op="chair_start", who="Ada")
+        # The owner's predicted landing can precede the server's seat posture check.
+        self.sample(self.server, lambda s: at_chair(s) and s["grounded"]["Ada"]
+                    and s["modes"]["Ada"] == "IDLE")
+        self.sample(owner, lambda s: at_chair(s) and s["route_rest"])
+        chair = "CogitoSittable2/BasicInteraction"
+        self.use(owner, chair)
+        seated = self.sample(owner, lambda s: s["seated"] and not s["predicting"])
+        self.use(owner, chair)
+        self.sample(owner, lambda s: not s["seated"] and s["predicting"] == enabled)
+        return seated
 
     def _ride_lobby_lift(self, roles, owner, enabled):
         self.order(owner, op="volume_input", phase="idle")

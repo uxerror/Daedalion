@@ -185,10 +185,6 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 		var component: Node = endpoint.active_level().get_node(cmd.component)
 		endpoint.interactions.result_received.connect(_result, CONNECT_ONE_SHOT)
 		endpoint.interactions.submit(component, StringName(cmd.get("action", "interact")))
-	elif cmd.op == "chair":
-		var endpoint: Node = travel.endpoint_for(CogitoNet.local_player_id())
-		var interaction: Node = endpoint.active_level().get_node("CogitoSittable2/BasicInteraction")
-		endpoint.interactions.submit(interaction, &"interact")
 	elif cmd.op == "watch":
 		_watch_snapshots = true
 	elif cmd.op == "report":
@@ -292,6 +288,7 @@ func _result(reply: Dictionary) -> void:
 func _sample(travel: Node) -> void:
 	var actors := {}
 	var modes := {}
+	var grounded := {}
 	for record in CogitoNet.players():
 		var endpoint: Node = travel.endpoint_for(record.player_id)
 		if not endpoint:
@@ -300,6 +297,9 @@ func _sample(travel: Node) -> void:
 		var p := avatar.position
 		modes[record.display_name] = CogitoMovementState.Mode.keys()[avatar.current_moving_state]
 		actors[record.display_name] = [endpoint.world.entities.level_key, p.x, p.y, p.z]
+		if CogitoNet.is_server():
+			# Floor contact can precede clearing the airborne flag checked by seats.
+			grounded[record.display_name] = avatar.movement_grounded() and not avatar.is_in_air
 	var surface := ""
 	var local := CogitoNet.local_player()
 	if local:
@@ -311,6 +311,7 @@ func _sample(travel: Node) -> void:
 	var data := {
 		"actors": actors,
 		"modes": modes,
+		"grounded": grounded,
 		"local": surface,
 		"levels": travel.levels.size(),
 		"lab_frozen": travel.residency.frozen(LAB),
