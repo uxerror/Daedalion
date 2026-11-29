@@ -30,6 +30,7 @@ Numbers labelled **measured here**, **archived** and **target** have different m
 | World | Keep independently occupied rooms, room epochs, empty-room freeze and transactional travel in 1.4. A room owns its clock, history and query geometry. A 2.0 sector can implement the same binding. `docs/dev/multiplayer-plan.md:21,28–37`, `docs/networking.md:350–356,378–391`. |
 | Extensibility | A capability declares its simulation class, state and collision participation. A game profile selects capabilities. Preserve the custom controller, interaction and scene-manager APIs. `docs/dev/multiplayer-plan.md:178–192`, `docs/player-controller.md:45–56`. |
 | Sign-off | NS0–NS9 are required. NS10 is a 2.0 option. Thresholds, set sizes and fairness windows below are recommended engineering defaults for review. |
+| Maintainer answers (2026-11-29) | All of NS0–NS9 before the 1.4 tag. Players stay pass-through to each other in locomotion with independent hittable shapes. PvP lag compensation rewinds up to 200 ms (shooter hits what he saw; a target can occasionally be hit just after reaching cover). Other section 8 defaults accepted as recommended. |
 
 ## 1. RC inventory and migration ledger
 
