@@ -19,3 +19,6 @@ addons/dialogue_manager
 dialogeManager
 reports/
 /build/
+
+__pycache__/
+*.pyc
