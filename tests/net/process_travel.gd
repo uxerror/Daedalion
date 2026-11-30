@@ -1,6 +1,7 @@
 extends Node
 ## Drives real demo doors using test-only files. All travel and gameplay use normal endpoints.
 
+const Contact := preload("process_contact.gd")
 const Scripted := preload("process_scripted.gd")
 const DemoPickups := preload("process_demo_pickups.gd")
 const LOBBY := "res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"
@@ -118,6 +119,8 @@ func _ready() -> void:
 	process_priority = 100
 	if CogitoNet.is_server():
 		var lane := Scripted.LANE if "ns3" in OS.get_cmdline_user_args() else LOBBY
+		if "ns4a" in OS.get_cmdline_user_args():
+			lane = Contact.LANE
 		var err: Error = CogitoNet.player_world.travel.start(CogitoNet.starting_level(lane))
 		if err != OK:
 			push_error("Cannot start travel fixture")
@@ -158,7 +161,9 @@ func _physics_process(_delta: float) -> void:
 
 
 func _apply(cmd: Dictionary, travel: Node) -> void:
-	if cmd.op == "scripted":
+	if cmd.op == "contact":
+		Contact.stage(travel.levels[Contact.LANE], cmd.action, CogitoNet.players()[0].player_id)
+	elif cmd.op == "scripted":
 		Scripted.stage(travel.levels[Scripted.LANE], cmd.action, cmd.get("who", ""))
 	elif cmd.op == "lane":
 		var root: Node3D = travel.levels[LOBBY].active_level()
@@ -171,6 +176,7 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 		top.position.z -= 2
 		lane.position.y = 50
 		root.add_child(lane)
+		travel.levels[LOBBY].world.contact_space.bind(lane)
 		var chair: CogitoSittable = root.get_node("CogitoSittable2")
 		chair.position = Vector3(4, 50.1, 0)
 		chair.sit_area_behaviour = CogitoSittable.SitAreaBehaviour.NONE
@@ -389,6 +395,8 @@ func _sample(travel: Node) -> void:
 			data.marker_y = marker_pose.origin.y
 			data.binding = lobby.world.binding()
 			data.observation = lobby.world.clock.displayed
+	if travel.levels.has(Contact.LANE):
+		Contact.sample(travel.levels[Contact.LANE], data)
 	if travel.levels.has(Scripted.LANE):
 		Scripted.sample(travel.levels[Scripted.LANE], data)
 	DemoPickups.sample(data, travel, LAB, LOBBY)

@@ -82,7 +82,6 @@ var record_history := preload("net_record_history.gd").new()
 var minimum_revision := 0
 var in_transfer := false
 var active := false
-var contact_handoff := false
 var following_authority := false
 var queued: NetOwnerState
 var baseline: NetOwnerState
@@ -118,7 +117,6 @@ var reason := ""
 var _commands: Array[CogitoPlayerCommand] = []
 var _posts: Array[CogitoMovementState] = []
 var _post_valid := PackedByteArray()
-var _rigid_contact := PackedByteArray()
 var _working := CogitoMovementState.new()
 var _wire := PackedByteArray()
 var _sample_pool: Array[CogitoPlayerCommand] = [
@@ -156,7 +154,6 @@ func _init(actor: CogitoPlayerAdvanced, p: CogitoMovementProfile, mask: int, aud
 	_commands.resize(CAPACITY)
 	_posts.resize(CAPACITY)
 	_post_valid.resize(CAPACITY)
-	_rigid_contact.resize(CAPACITY)
 	for slot in CAPACITY:
 		_commands[slot] = CogitoPlayerCommand.new()
 		_posts[slot] = CogitoMovementState.new()
@@ -227,6 +224,8 @@ func _present_predicted(enabled: bool) -> void:
 
 func _suspend(why: String, collider_id := 0, seq := -1) -> void:
 	record_history.clear()
+	if solver.room.contact_set:
+		solver.room.contact_set.clear()
 	if measure_replay and why and (why != reason or active):
 		measurement_event.emit(
 			"suspend" if active else "wait", why, newest if seq < 0 else seq, collider_id
@@ -240,23 +239,12 @@ func _suspend(why: String, collider_id := 0, seq := -1) -> void:
 	_simulation_eye.transform = Transform3D.IDENTITY
 	if active:
 		following_authority = why != "" and why != "travel"
-		contact_handoff = (
-			why
-			in [
-				"dynamic_support",
-				"unsupported_contact",
-				"moving_ledge",
-				"fallback",
-				"mode_transition"
-			]
-		)
 		if following_authority:
 			# Keep the current rendered eye (including any integrated swim height)
 			# while PR2 starts following the published root and head.
 			render_offset = _actor.head.global_basis * _actor.eyes.position
 		_actor.reset_roll_presentation()
 	if not following_authority:
-		contact_handoff = false
 		_clear_offsets()
 	_post_valid.fill(0)
 	_present_predicted(false)
@@ -295,6 +283,8 @@ func _problem(block: NetOwnerState, first: int) -> String:
 	var problem := ""
 	if not block.state:
 		problem = "dynamic_support" if block.dynamic_support else "fallback"
+	elif solver.room.contact_set and not solver.room.contact_set.available(block):
+		problem = "missing_contact_seed"
 	elif not record_history.supports(block):
 		problem = "missing_capability"
 	elif block.rate != Engine.physics_ticks_per_second:
@@ -361,10 +351,7 @@ func _matches(block: NetOwnerState, previous: NetOwnerState, post: CogitoMovemen
 
 func _state_matches(block: NetOwnerState, post: CogitoMovementState) -> bool:
 	var s := block.state
-	# Small errors across a contact normal can select opposite sides of a prop.
-	var slot := posmod(block.ack, CAPACITY)
-	var tolerance := 0.001 if _post_valid[slot] and _rigid_contact[slot] else 0.02
-	if last_position_error > tolerance:
+	if last_position_error > 0.02:
 		return _miss("position", last_position_error)
 	for key: String in EXACT_STATE_FIELDS:
 		if post.get(key) != s.get(key):
@@ -430,6 +417,8 @@ func begin_tick() -> void:
 	if problem:
 		_suspend(problem)
 		return
+	if solver.room.contact_set:
+		solver.room.contact_set.observe(block)
 	var post := post_at(block.ack)
 	if not post and previous and previous.ack == block.ack:
 		post = previous.state
@@ -441,32 +430,34 @@ func begin_tick() -> void:
 		post.transform.origin.distance_to(block.state.transform.origin) if active and post else 0.0
 	)
 	var matched := _matches(block, previous, post) and record_history.matches(block)
+	if matched and solver.room.contact_set:
+		matched = solver.room.contact_set.matches(block)
 	support_changed = false
 	if matched:
+		if solver.room.contact_set:
+			solver.room.contact_set.confirm(block)
 		_retire(block.ack)
 		return
 	if measure_replay and last_position_error > 0.02:
 		measurement_event.emit("correction", str(last_position_error), block.ack, 0)
 	var started := Time.get_ticks_usec() if measure_replay else 0
 	var was_active := state != null
-	var ack_slot := posmod(block.ack, CAPACITY)
-	var rigid_restore := bool(_post_valid[ack_slot] and _rigid_contact[ack_slot])
 	var old_origin := _actor.position
 	var old_eye := _actor.eyes.global_position - support_display_offset
 	state = _working
 	state.copy_from(block.state)
 	record_history.restore(block)
+	if solver.room.contact_set:
+		solver.room.contact_set.restore(block)
 	solver.profile.jump_cost = block.jump_cost
 	last_restore_tick = block.tick
 	last_replay.clear()
 	for seq in range(first, newest + 1):
 		var slot := posmod(seq, CAPACITY)
 		var step_start := Time.get_ticks_usec() if measure_replay else 0
-		rigid_restore = rigid_restore or (_post_valid[slot] and _rigid_contact[slot])
 		if not solver.advance(state, _commands[slot], block):
-			# After a failed resume, cover both the tested suffix and one more input
-			# horizon. A single eligible pose can fall between two contacts with the prop.
-			_boundary_sequence = seq if was_active else newest + (newest - block.ack)
+			# Retry as soon as an eligible checkpoint can supply the dependency.
+			_boundary_sequence = seq if was_active else _floor_sequence
 			if measure_replay:
 				replay_usec = Time.get_ticks_usec() - started
 				replay_steps = seq - first + 1
@@ -477,8 +468,9 @@ func begin_tick() -> void:
 			return
 		record_history.advance(_commands[slot], block.tick + seq - block.ack)
 		_store_post(slot)
-		rigid_restore = rigid_restore or solver.touching_prop()
 		last_replay.append(seq)
+		if solver.room.contact_set and not solver.room.contact_set.members.is_empty():
+			solver.room.contact_set.replays += 1
 		if measure_replay:
 			replay_step_times.append(Time.get_ticks_usec() - step_start)
 	if measure_replay:
@@ -491,7 +483,7 @@ func begin_tick() -> void:
 		# already covers the displacement along that segment for the attached viewer.
 		if state.support_key and presented_support_key == state.support_key:
 			var world: Node = _actor.player_interaction_component.network_interactions.world
-			var motion: Variant = world.supports.get(state.support_key)
+			var motion: Variant = Solver.Collision.Support.resolve(world, state.support_key)
 			if motion:
 				var tick := block.tick + newest - block.ack
 				var shift: Vector3 = (
@@ -500,7 +492,7 @@ func begin_tick() -> void:
 				)
 				old_origin += solver.world_from_room.basis.inverse() * shift
 				old_eye += shift
-		_smooth_restore(old_origin, old_eye, rigid_restore)
+		_smooth_restore(old_origin, old_eye)
 	_retire(block.ack)
 	if following_authority and measure_replay:
 		measured_resumes += 1
@@ -527,11 +519,10 @@ func _hard_reset(detail: String) -> void:
 		measurement_event.emit("hard_reset", detail, newest, 0)
 
 
-func fallback_snap(target: Vector3, previous := Vector3.INF) -> bool:
+func fallback_snap(target: Vector3, previous: Vector3) -> bool:
 	# Compare consecutive authoritative samples. A sprinting owner can be over
 	# a metre ahead of the first fallback sample at WAN latency.
-	var origin := previous if contact_handoff else _actor.position
-	if following_authority and origin.is_finite() and origin.distance_to(target) > SNAP_DISTANCE:
+	if following_authority and previous.distance_to(target) > SNAP_DISTANCE:
 		_clear_offsets()
 		_hard_reset("fallback_distance")
 		return true
@@ -546,7 +537,7 @@ func _clear_offsets() -> void:
 	_actor.eyes.position = Vector3.ZERO
 
 
-func _smooth_restore(old_origin: Vector3, old_eye: Vector3, rigid_restore: bool) -> void:
+func _smooth_restore(old_origin: Vector3, old_eye: Vector3) -> void:
 	var root_motion := solver.world_from_room.basis * (old_origin - state.transform.origin)
 	var head_pose := _actor.head.transform
 	head_pose.origin = state.head_position
@@ -566,19 +557,9 @@ func _smooth_restore(old_origin: Vector3, old_eye: Vector3, rigid_restore: bool)
 		render_offset = Vector3.ZERO
 		_rig_offset = Vector3.ZERO
 	else:
-		_resuming = (
-			_resuming
-			or (
-				(following_authority or rigid_restore)
-				and maxf(eye_motion.length(), root_motion.length()) > OFFSET_CAP
-			)
-		)
-		if _resuming:
-			render_offset = eye_motion
-			_rig_offset += root_motion
-		else:
-			render_offset = eye_motion.limit_length(OFFSET_CAP)
-			_rig_offset = (_rig_offset + root_motion).limit_length(OFFSET_CAP)
+		render_offset = eye_motion
+		_rig_offset += root_motion
+		_resuming = maxf(render_offset.length(), _rig_offset.length()) > OFFSET_CAP
 
 
 ## Reconciliation precedes live input edges. Move only the gameplay queries in that interval.
@@ -598,7 +579,6 @@ func aim_transform() -> Transform3D:
 
 
 func _store_post(slot: int) -> void:
-	_rigid_contact[slot] = int(solver.touching_prop())
 	_posts[slot].copy_from(state)
 	_post_valid[slot] = 1
 
@@ -642,8 +622,12 @@ func live(raw: CogitoPlayerCommand) -> void:
 	presented_support_key = state.support_key
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
-		presented_support_pose = world.supports[presented_support_key].world_pose(
-			world.support_tick
+		presented_support_pose = (
+			Solver
+			. Collision
+			. Support
+			. resolve(world, presented_support_key)
+			. world_pose(baseline.tick + newest - baseline.ack)
 		)
 	_actor.velocity = state.velocity
 	_actor.current_moving_state = state.mode as CogitoPlayerAdvanced.MovingState
@@ -676,9 +660,16 @@ func _clip_offset() -> void:
 func render(delta: float) -> void:
 	var decay := exp(-log(2.0) * delta / HALF_LIFE)
 	if _resuming:
-		var advance := _actor.WALKING_SPEED * 0.5 * delta
-		render_offset = render_offset.move_toward(render_offset * decay, advance)
-		_rig_offset = _rig_offset.move_toward(_rig_offset * decay, advance)
+		var excess := maxf(render_offset.length(), _rig_offset.length()) - OFFSET_CAP
+		var interval := minf(delta, maxf(0, excess) / maxf(0.01, _actor.WALKING_SPEED * 0.5))
+		var distance := _actor.WALKING_SPEED * 0.5 * interval
+		decay = pow(0.5, (delta - interval) / HALF_LIFE)
+		render_offset = (
+			render_offset.move_toward(render_offset.limit_length(OFFSET_CAP), distance) * decay
+		)
+		_rig_offset = (
+			_rig_offset.move_toward(_rig_offset.limit_length(OFFSET_CAP), distance) * decay
+		)
 		_resuming = maxf(render_offset.length(), _rig_offset.length()) > OFFSET_CAP
 	else:
 		render_offset *= decay
@@ -689,8 +680,8 @@ func render(delta: float) -> void:
 func _display_offset() -> void:
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
-		var motion: Variant = world.supports.get(presented_support_key)
-		if motion:
+		var motion: Variant = Solver.Collision.Support.resolve(world, presented_support_key)
+		if motion and not motion is Solver.Collision.ContactSpace.Footing:
 			support_display_offset = (
 				(motion.shown * state.support_local - presented_support_pose * state.support_local)
 				if state

@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 22, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 24, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -481,7 +481,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 adds the Scripted world revisions and retained baseline history.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 adds the private Contact motion record.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -672,7 +672,7 @@ generation, a discontinuity or a new support segment requires reconciliation.
 
 | Checkpoint fields | Matching rule |
 |---|---|
-| Transform origin | Euclidean distance ≤ 0.02 m, tightened to 0.001 m for an acknowledged rigid contact. |
+| Transform origin | Euclidean distance ≤ 0.02 m. |
 | Velocity, requested, main, last and support velocity, `gravity_vec`, current, jump-target and bunny-hop speeds | ≤ 0.10 m/s. The gravity accumulator is already multiplied by the fixed step. |
 | Head position and offset, local support point, ledge target, previous Y | ≤ 0.01 m. The simulation head is compared in every mode. |
 | Eye position | Compare Y within 0.01 m in ladder, swim, ledge and roll. These modes consume the vertical eye offset. Ground head bob and lateral camera animation are presentation. |
@@ -691,7 +691,7 @@ replacing their post-states. Each uses the authority rate. The player samples li
 once. The endpoint filters carry input, freezes the wire values, steps and publishes the
 result, predicts the live wield cue and passes the command to the ordinary packet policy.
 A dropped datagram still has a local history entry. Replay uses private movement stamina,
-without changing the HUD attribute, playing audio, issuing gameplay requests, simulating rigid props, firing weapons or advancing input sequence numbers.
+without changing the HUD attribute, playing audio, issuing gameplay requests, applying live impulses, firing weapons or advancing input sequence numbers.
 
 The 128-slot ring is separate from the four-command send buffer. The replay budget is
 24 commands per correction. The diagnostic `reasons` dictionary counts changes of reason,
@@ -702,8 +702,8 @@ Set `COGITO_PREDICTION_DEBUG=1` on the client to print transitions and their seq
 |---|---|
 | `fallback` | Authority supplied a legacy checkpoint, including free fall and seats. |
 | `unsupported_mode`, `unsupported_contact` | Pending force, invalidated pose, unsupported mode, dynamic obstruction, or a failed contact solve. |
-| `awaiting_boundary_ack` | A scoped checkpoint predates the boundary command. After a failed resume require the server to cover the attempted tail and one more input horizon of the same length (at most 24 additional commands). |
-| `dynamic_support` | The floor is a moving rigid body, NPC or unknown kinematic support, or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
+| `awaiting_boundary_ack` | A scoped checkpoint predates the boundary command. After a failed resume the next eligible checkpoint can retry the available suffix. |
+| `dynamic_support` | The floor is undeclared dynamic geometry or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
 | `moving_ledge` | A capture on an unsupported collider or a continued climb observes nonzero linear or angular physics velocity in the bound room, or a restored collider is unavailable. Authority advances the moving target in Advanced. Resume from an eligible checkpoint covering the crossing command. |
 | `missing_history`, `replay_budget` | A command or required post-state has expired, the tail has a hole or replay needs more than 24 ticks. |
 | `impossible_ack`, `physics_rate` | The ack exceeds the live sequence, regresses within the scope or the physics rates differ. |
@@ -716,24 +716,22 @@ tail resumes prediction. After a local unsupported contact the ack must also cov
 boundary command. Failed speculative posts are discarded and pending commands are retained.
 On an ordinary handoff the camera and mannequin keep their world-space visual offsets.
 Resume moves the simulation immediately and decays the visual error with the 50 ms half-life.
-Ordinary corrections cap the offset at 0.25 m. A larger continuous handoff or a divergent
-replay across a rigid prop preserves the visible eye. The excess closes at up to half walking
-speed before ordinary decay resumes. Clearance also limits the camera offset. A root
+Continuous corrections preserve the displayed eye within swept clearance. Excess above
+0.25 m closes at half walking speed. Inside that envelope the offset decays with a 50 ms half-life. Clearance also limits the camera offset. A root
 discontinuity over 1 m can snap. The check uses the
 pre-replay baseline on resume or the matched command error during prediction. The visual offsets do not enter predicted commands or the collision solve.
 Switch collision uses its room-bound Scripted provider. Revision and life
 changes clear both histories, old effects and the visual offset. In-place respawn preserves the actor's sequence watermark. Removing an
 avatar releases the query bodies and its scoped history.
 
-Each solve uses the standing or crouching prefab hull in the bound room's physics space.
+Authority sweeps the standing or crouching prefab hull in the live room. Owner simulation sweeps the corresponding hull in the private query space.
 Their query bodies stay on layer zero. Sweeps use the movement mask captured before
 spawn clears the replica collider (33 in Advanced). The clearance query retains the
 prefab cast mask (3). Both exclude the actor and its held body. Replaying updates
 value states. The replica receives only the final live transform, and the physical
 carried object continues following the server anchor. Owner-side carry presentation for
-held props and corpse grips is deferred to a later release. Seats, vehicles and moving rigid-body
-footing stay server-driven. Standing on a moving loose body suspends prediction with
-`dynamic_support`. Static ledges, landing rolls and door-driven lifts and platforms
+held props and corpse grips is deferred to a later release. Seats and vehicles use the authority movement path. A supported rigid floor supplies
+a tick-indexed attachment. Static ledges, landing rolls and door-driven lifts and platforms
 use the same movement step as walking, sprinting, jumping, crouching, stairs, slides,
 ladders and swimming.
 
@@ -790,8 +788,46 @@ slope. In solo play the slider still responds to force.
 
 An undeclared animatable or arbitrary procedural callback has no replay trajectory.
 Declare collision tracks or publish segments if a player should predict contact with it.
-Unresolved geometry uses the existing movement handoff. Moving rigid footing and observed
-NPC contacts remain in the NS4 contact work.
+Unresolved geometry uses the movement handoff. NS4b covers moving ledges and actor hulls.
+
+#### Contact replay and authoring (NS4a, protocol 24)
+
+A network room owns a separate query World3D. Static proxy bodies share immutable hulls with the
+scene. A shape animated by a Scripted track gets a private shape resource. Shape indices resolve
+back to the local object, attachment, material and collision layers. Area proxies have no monitoring
+callbacks. The owner's standing, crouching and ledge probes query this space at the command's room
+tick. Rewinding a lift or plate updates only its proxy. Room retirement releases the RIDs, pose
+samples and scoped handles. Solo play uses the original scene physics.
+
+A registered free RigidBody3D with convex gameplay shapes automatically participates in Contact.
+Author the hull, masks, mass and damping on the prop. Assign a persistent identity through the normal
+room registration, or spawn with the room spawner. Use separate convex shapes for a compound prop.
+The server keeps responsibility for physical stacks, effects and grants. The private approximation
+integrates gravity and damping at the checkpoint rate, sweeps and slides up to four times and checks
+bounded angular substeps. An initial overlap stops the trial. A blocked translation or rotation keeps
+the last accepted pose. A custom procedural mover can declare a Scripted trajectory.
+
+Each owner has four additional slots. Load-bearing support ranks first, direct sweep hits next,
+then neighbours touching either of those bodies. Stable room handles break ties. Six clear ticks
+retain a separated member. A locally discovered member starts provisionally from the newest
+authoritative sample at or before the requested tick. An awake seed can advance up to 24 ticks.
+Additional bodies supply read-only observed hulls. A missing nearby seed can request an interest
+refresh on the next live send. Replay never sends that request. A rider stores a point in its floor's
+frame and sweeps the change in its world position. The existing jump and step-off policy supplies
+the departure velocity.
+
+Private v6 record type 5 adds a 102-byte payload plus the 16-byte record header. It carries the
+basis, origin, velocities, last contact normal, ground handle and local point, sleep/freeze bits
+and clear-tick age. The room binding and epoch scope the stable authored and runtime handles.
+Four records with the avatar use 1,084 bytes before transport framing. A correction restores the
+complete owner set and advances pending commands in order. Observation continues independently.
+
+The push law projects requested horizontal motion onto the inward horizontal contact normal.
+The target speed is bounded by 5% of walking speed times the squared approach fraction. Each
+actor contributes once per prop. Authority sums normal targets in stable actor order, compares the
+result with the same pre-contact velocity and caps the impulse by the contributing force budget.
+Opposing equal requests cancel, and a tangent has zero normal contribution. Replay changes only
+the predicted velocity. Solo retains the authored slide-contact force.
 
 #### Static movement and handoffs
 
@@ -800,7 +836,7 @@ air-step policy and probe down for descent. The slide direction, remaining slide
 clocks, jump-from-slide latch, bunny-hop speed, shape and step head offset are part of each
 eligible checkpoint. Slide, jump, land and footstep audio follow live movement ticks.
 
-The authority tests eligibility with a trial sweep. When a rider crosses onto dynamic footing, the adapter commits the collision-limited carry and Advanced solves the rider’s own motion once with automatic platform carry disabled for that tick. Other unsupported contacts and legacy modes also use Advanced.
+The authority tests eligibility with a trial sweep. When a rider crosses onto undeclared dynamic footing, the adapter commits the collision-limited carry and Advanced solves the rider’s own motion once with automatic platform carry disabled for that tick. Other unsupported contacts and legacy modes also use Advanced.
 Static ledge capture and a hard landing into a roll synchronize the chart on the input or impact tick.
 Each eligible mode retains the same movement generation. Advanced owns the actor's actual transform,
 requested and resolved velocities, main and last momentum, posture, hull, timers and
@@ -1269,15 +1305,10 @@ can publish their result with the MP2 state adapter contract above.
 ## Rigid bodies, carry and seats
 
 Protocol 7 adds the level-scoped `Session/Players/Bodies` stream. Both server topologies
-run Godot physics at the project physics rate. The movement kernel applies a bounded
-horizontal push on the authority after committing the contact. Buoyancy, impact damage, hearing stimuli and authored carry
-callbacks run on the server. Client rigid bodies are frozen in kinematic mode with contact
-reporting and their physics callbacks disabled. Their shapes and layers remain available
-to local rays. The owning player collides with simulated bodies during server movement
-and displays the resulting translation on the client. Each accepted body sample places the
-replica collider. Its meshes follow the interpolated presentation pose. Side contact and stationary footing remain predictable.
-A floor moving faster than 0.01 m/s or rotating faster than 0.01 rad/s triggers the
-moving-support handoff.
+run Godot physics at the project physics rate. Authority Jolt resolves the physical props, buoyancy and impact callbacks. Observers freeze their
+replica bodies and interpolate meshes on the room clock. Local interaction rays can still query the
+latest accepted collider. First observation and rest install the mesh immediately. Owner movement
+and its correction suffix use the private geometry described below.
 
 | Body and observer | Delivery |
 | --- | --- |

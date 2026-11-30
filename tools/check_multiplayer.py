@@ -210,6 +210,13 @@ def check_rc_route(run):
         raise CheckFailed(f"NS3 plate walk: {run['driver']}")
     if route == "barrel_graze" and (run["driver"]["travel_z"] < 2 or "barrel2" not in contacts["pushed"]):
         raise CheckFailed(f"NS4 barrel graze: {run['driver']}")
+    if any(owner["suspensions"].get(reason, 0) for reason in ("dynamic_support", "unsupported_contact")) and route in (*NS0_ROUTES, *PROP_ROUTES):
+        raise CheckFailed(f"contact interrupted {route}: {owner['suspensions']}")
+    if route in ("barrel_graze", "barrel_sprint"):
+        if max(run["driver"]["prop_rise"], run["driver"]["rise"]) > 0.02 or run["throws"]:
+            raise CheckFailed(f"brush launched actor or barrel: {run['driver']}")
+    if route == "barrel_push" and run["driver"]["prop_travel"] < 0.001:
+        raise CheckFailed(f"sustained push did not move barrel: {run['driver']}")
     sofa = "ENTRANCE_AREA/loungeDesignSofa2"
     if route == "sofa" and (run["driver"]["travel_z"] < 3.5
                             or sofa not in owner["contact_ticks"]["stood"]):
@@ -644,6 +651,12 @@ class Scenario:
             raise CheckFailed(f"{role.directory.name}: unexpected interaction result {reply}")
         if fields.get("retry") and result() != reply:
             raise CheckFailed("duplicate request got a different result")
+        if reply["ok"] and role is not self.server:
+            # The last periodic server sample in order() can predate this transaction.
+            name = role.samples[-1].get("owner_name")
+            if name in role.samples[-1].get("pose_scopes", {}):
+                scope = [reply["life"], reply["pose_revision"]]
+                self.sample(role, lambda s: s.get("pose_scopes", {}).get(name, [-1, -1]) >= scope)
 
     def panels(self, first, second, first_name, walker=None):
         for role in (first, second):
@@ -1747,9 +1760,51 @@ class Scenario:
         print("PASS NS3 moving panel, occupied plate, late rider and two-rider reversal",
               down["boundary"], down["heights"], flush=True)
 
+    def ns4a(self):
+        extra = ("--travel", "ns4a")
+        self.port = 17777 if self.file_transport else available_port()
+        if self.file_transport:
+            self.bus = self.directory / "bus"
+            self.bus.mkdir()
+        self.server = self.fixture("Server", "authority", extra=extra)
+        self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+        owner = self.fixture("Ada", "client", extra=extra)
+        self.sample(owner, lambda s: "Ada" in s["actors"] and "Upper" in s)
+        for fixture, body in (("stack", "Upper"), ("single", "Single"), ("overflow", "Bridge")):
+            self.order(self.server, op="contact", action=fixture)
+            start = self.sample(self.server, lambda s: s["grounded"].get("Ada")
+                                and abs(s["actors"]["Ada"][1] - s[body][0]) < 0.25)
+            if fixture == "overflow":
+                if self.prediction_enabled():
+                    full = self.sample(owner, lambda s: s.get("overflow", 0) > 0
+                                       and len(s["members"]) == 4)
+                    print(f"NS4 overflow: members=4 overflow={full['overflow']}", flush=True)
+                continue
+            axis = 1 if fixture == "stack" else 0
+            action = "lift" if fixture == "stack" else "push"
+            self.order(self.server, op="contact", action=action)
+            end = self.sample(self.server, lambda s: s[body][axis] - start[body][axis] >
+                              (0.65 if fixture == "stack" else 0.04))
+            rider = end["actors"]["Ada"][axis + 1] - start["actors"]["Ada"][axis + 1]
+            travel = end[body][axis] - start[body][axis]
+            print(f"NS4 {fixture}: body={travel:.4f} rider={rider:.4f}", flush=True)
+            if abs(rider-travel) > 0.02 and self.prediction_enabled():
+                raise CheckFailed(f"{fixture}: rider {rider}, support {travel}")
+            if fixture == "stack":
+                horizontal = end[body][0] - start[body][0]
+                carried = end["actors"]["Ada"][1] - start["actors"]["Ada"][1]
+                print(f"NS4 stack horizontal: body={horizontal:.4f} rider={carried:.4f}", flush=True)
+                if horizontal < 0.025 or (self.prediction_enabled() and abs(carried-horizontal) > 0.02):
+                    raise CheckFailed(f"lower crate push: upper {horizontal}, rider {carried}")
+        if self.prediction_enabled():
+            pose = self.sample(owner, lambda s: s["predicting"] and s.get("overflow", 0) > 0)
+            if any(pose.get("suspensions", {}).get(r) for r in ("dynamic_support", "unsupported_contact")):
+                raise CheckFailed(f"contact suspension: {pose}")
+        print("PASS NS4a box, moving stack and bounded overflow", flush=True)
+
     def ns0(self):
         for rtt in (16, 150):
-            for route in (*NS0_ROUTES, "plate_walk", "plate_jump", "barrel_graze"):
+            for route in (*NS0_ROUTES, *PROP_ROUTES):
                 self.measure(2 if route == "shield" else 1, rtt,
                              7 if route in ("carry", "shield") else 3, route)
 
@@ -1833,6 +1888,7 @@ class Scenario:
                         "depth": percentiles(data["depth"]), "correction_cm": percentiles(data["error_cm"]),
                         "matched_ack_cm": percentiles(data["ack_cm"]), "horizontal_m": round(data["walked_m"], 2),
                         "hard_resets": data["hard_resets"], "suspensions": data["suspensions"],
+                        "contact_set": data.get("contact_set", {}),
                         "restore_causes": {k: percentiles(v, 12) for k, v in data["causes"].items()},
                         "resumes": data["resumes"], "replays_per_min": round(len(data["depth"]) * 60 / data["seconds"], 2),
                         "replay_pct": round(100 * len(data["depth"]) / data["predicted_ticks"], 3)
@@ -1842,7 +1898,7 @@ class Scenario:
                 if targeted:
                     result = server if topology == "listen-host" else data
                     metrics = {k: result[k] for k in ("travel_z", "rise", "camera_max_cm", "hard_resets", "suspensions")}
-                    metrics.update(pressed=server["pressed"], prop_travel=server["prop_travel"],
+                    metrics.update(pressed=server["pressed"], prop_travel=server["prop_travel"], prop_rise=server["prop_rise"],
                                    replay=percentiles(result["depth"]), corrections=percentiles(result["error_cm"]),
                                    matched=percentiles(result["ack_cm"]))
                     print("PROP ROUTE", route, topology, rtt, json.dumps(metrics), flush=True)
@@ -2036,7 +2092,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

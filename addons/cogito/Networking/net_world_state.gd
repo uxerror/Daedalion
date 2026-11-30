@@ -8,6 +8,8 @@ const ANIMATION := preload("net_animation.gd")
 const ENTITIES := preload("net_entities.gd")
 const Support := preload("net_support_motion.gd")
 const ScriptedRoom := preload("net_scripted_room.gd")
+const Push := preload("net_contact_push.gd")
+const ContactSpace := preload("net_contact_space.gd")
 const Clock := preload("net_room_clock.gd")
 const CHUNK_SIZE := 32
 
@@ -19,6 +21,8 @@ var revisions := {}
 var holders: Dictionary[String, String] = {}
 var supports: Dictionary[int, Support] = {}
 var support_tick := 0
+var pushes: Push
+var contact_space: ContactSpace
 var clock: Clock
 var scripted := ScriptedRoom.new()
 var _ambiguous := {}
@@ -68,7 +72,7 @@ func _remove_support(node: Node3D, key: int) -> void:
 	if node is CogitoDoor:
 		node.net_support = null
 	supports.erase(key)
-	set_physics_process(not supports.is_empty())
+	set_physics_process(contact_space != null or not supports.is_empty())
 
 
 func _install_motion(motion: Support, data: Dictionary, snap: bool) -> void:
@@ -101,6 +105,8 @@ func _physics_process(_dt: float) -> void:
 	if not entities.root.can_process():
 		return
 	if multiplayer.is_server():
+		if contact_space:
+			contact_space.sample_authority(get_parent()._tick + 1)
 		scripted.update_tracks(get_parent()._tick + 1)
 		drive_supports(get_parent()._tick + 1)
 	elif clock.latest >= 0:
@@ -130,6 +136,10 @@ func present_supports(delta := 1.0 / 60) -> float:
 
 ## Riders and the platform mesh share the pose submitted on this render frame.
 func visual_pose(key: int, _remote_tick: float) -> Transform3D:
+	if not supports.has(key):
+		var body: Node3D = contact_space.handles[key].source
+		var id := entities.id_for(body)
+		return get_parent().bodies.displayed_rigid_pose(id)
 	return supports[key].shown
 
 
@@ -244,6 +254,25 @@ func bind(root: Node, key: String) -> void:
 					node.net_bind_replica()
 
 	scripted.bind(self, root)
+	pushes = Push.new()
+	contact_space = ContactSpace.new()
+	contact_space.bind(root)
+	var ids := entities.objects.keys()
+	ids.sort()
+	for i in ids.size():
+		_register_contact(ids[i], entities.objects[ids[i]], 2 + i)
+	set_physics_process(true)
+
+
+func _register_contact(id: String, node: Node, handle: int) -> void:
+	if node is RigidBody3D:
+		var rules := entities.simulation.capabilities(node)
+		for rule: ENTITIES.Registry.Profile in rules:
+			if rule.simulation == ENTITIES.Registry.SIM.CONTACT and not rule.blocking.is_empty():
+				if id.begins_with("runtime:"):
+					handle = 0x40000000 + id.trim_prefix("runtime:").to_int()
+				contact_space.register_body(self, node, handle)
+				break
 
 
 func _runtime_registered(id: String, node: Node) -> void:
@@ -252,6 +281,10 @@ func _runtime_registered(id: String, node: Node) -> void:
 	_watch_area(id, node)
 	get_parent().elements.track(id, node)
 	scripted.bind_spawn(node, id)
+	if contact_space:
+		contact_space.bind(node, id + "/")
+		if id.begins_with("runtime:"):
+			_register_contact(id, node, 0)
 	if (node is RigidBody3D or node is NetNpcCorpse) and not node.has_meta(&"cogito_motion"):
 		get_parent().bodies.track(id, node)
 
@@ -287,6 +320,10 @@ func binding() -> int:
 
 ## Release subscriptions before another level reuses these authored ids.
 func clear() -> void:
+	pushes = null
+	if contact_space:
+		contact_space.close()
+		contact_space = null
 	scripted.clear()
 	for key: int in supports.keys():
 		_remove_support(supports[key].target_node, key)

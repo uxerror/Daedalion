@@ -48,6 +48,14 @@ static func for_contact(node: Object, shape_index := -1) -> RefCounted:
 	return motion if motion and motion.available else null
 
 
+static func resolve(room: Node, identity: int) -> RefCounted:
+	if room.supports.has(identity):
+		return room.supports[identity]
+	if room.contact_space and room.contact_space.handles.has(identity):
+		return room.contact_space.handles[identity].footing
+	return null
+
+
 static func accepts(node: CogitoDoor) -> bool:
 	if not (node as Node3D) is AnimatableBody3D or node.door_type == CogitoDoor.DoorType.ANIMATED:
 		return false

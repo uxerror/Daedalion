@@ -1,6 +1,7 @@
 extends RefCounted
 ## Private value-state history for the non-avatar members of one owner's replay set.
 
+const ContactSet := preload("net_contact_set.gd")
 const CAPACITY := 128
 
 ## Each step(payload, command, room_tick) returns the new payload without side effects.
@@ -11,6 +12,8 @@ var _posts: Dictionary[Vector2i, Dictionary] = {}
 
 func supports(block: NetOwnerState) -> bool:
 	for key in block.records:
+		if key.y == ContactSet.WIRE:
+			continue
 		if not steps.has(key.y) or not steps[key.y].is_valid():
 			return false
 	return true
@@ -19,19 +22,24 @@ func supports(block: NetOwnerState) -> bool:
 func restore(block: NetOwnerState) -> void:
 	_posts.clear()
 	current = block.records.duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
-	for key in current:
-		_posts[key] = {block.ack: current[key].payload}
+	for key: Vector2i in current.keys():
+		if key.y == ContactSet.WIRE:
+			current.erase(key)
+		else:
+			_posts[key] = {block.ack: current[key].payload}
 
 
 func matches(block: NetOwnerState) -> bool:
-	if block.records.size() != current.size():
-		return false
+	var count := 0
 	for key in block.records:
+		if key.y == ContactSet.WIRE:
+			continue
+		count += 1
 		if not current.has(key) or current[key].life != block.records[key].life:
 			return false
 		if _posts[key].get(block.ack) != block.records[key].payload:
 			return false
-	return true
+	return count == current.size()
 
 
 func advance(command: CogitoPlayerCommand, tick: int) -> void:

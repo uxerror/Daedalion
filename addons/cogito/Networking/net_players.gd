@@ -451,6 +451,11 @@ func _create(
 	)
 	elements.track("avatar:" + id, avatar.actor)
 	avatar.actor.player_interaction_component.network_interactions = interactions
+	if avatar.prediction or avatar.actor.authority_movement:
+		avatar.contact_set = AVATAR.ContactSet.new(world.contact_space)
+	if avatar.prediction:
+		avatar.prediction.solver.room.use_query_space(world.contact_space)
+		avatar.prediction.solver.room.contact_set = avatar.contact_set
 	avatar.wield.feedback = avatar.feedback
 	avatar.wield.actor = avatar.actor
 	avatar.wield.players = self
@@ -488,6 +493,19 @@ func _observe_mode(avatar: AVATAR, tick: int) -> void:
 	if kernel:
 		kernel.observe_modifiers(avatar.actor)
 	var eligible := kernel != null and kernel.owns_checkpoint(avatar.actor, tick)
+	if eligible:
+		var previous := avatar.contact_set.generation
+		if (
+			kernel.contacts.support_key
+			or not kernel.contacts.touched.is_empty()
+			or not avatar.contact_set.members.is_empty()
+		):
+			world.contact_space.prepare(_tick)
+		avatar.contact_set.select(kernel.contacts.support_key, kernel.contacts.touched, _tick, true)
+		if avatar.contact_set.generation != previous:
+			avatar.set_generation += 1
+	elif avatar.contact_set:
+		avatar.contact_set.clear()
 	if eligible != avatar.checkpoint_eligible:
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = eligible
@@ -520,6 +538,7 @@ func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dict
 	block.generation = avatar.mode_generation
 	if avatar.checkpoint_eligible:
 		avatar.actor.authority_movement.capture_checkpoint(avatar.actor, block)
+		block.records.merge(avatar.contact_set.records(block.tick))
 	elif avatar.actor.authority_movement:
 		block.dynamic_support = avatar.actor.authority_movement.dynamic_support
 	frame.ack = block.ack
@@ -739,12 +758,15 @@ func _physics_process(delta: float) -> void:
 		if local_actor and not local_actor.is_dead and local_actor.last_consumed_sequence >= 0:
 			var avatar := _avatars[_session.local_id]
 			actions.claim_command(avatar, local_actor.current_command)
+			if avatar.contact_set and not avatar.contact_set.seed_requests.is_empty():
+				bodies.request_seeds(avatar.contact_set.seed_requests)
 			var packet := command_channel.packet(local_actor.current_command)
 			if not packet.is_empty():
 				_commands.rpc_id(1, avatar.lifetime, avatar.revision, packet)
 		return
 	_tick += 1
 	_physics_frame = Engine.get_physics_frames()
+	world.pushes.flush()
 	for id in _avatars:
 		var avatar := _avatars[id]
 		if avatar.source:
@@ -833,8 +855,9 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 		world.observe_tick(frame.tick)
 		if avatar.actor == local_actor:
 			actions.receive(avatar, frame.get("action_results", []))
-		if avatar.actor == local_actor and avatar.revision != previous_revision:
-			command_channel.clear()
+			if avatar.revision != previous_revision:
+				command_channel.clear()
+			interactions.flush_results(avatar)
 		if measure:
 			avatar.prediction.measured_receive_tick = checkpoint.tick
 			avatar.prediction.measured_receive_usec = Time.get_ticks_usec() - started
@@ -943,3 +966,5 @@ func _apply_vitals(id: String, life: int, fields: Dictionary) -> void:
 	if fields.dead and avatar.movement_audio:
 		avatar.movement_audio.reset()
 	death.present(avatar.actor, fields.dead, fields.get("remaining", 0.0))
+	if avatar.actor == local_actor:
+		interactions.flush_results(avatar)

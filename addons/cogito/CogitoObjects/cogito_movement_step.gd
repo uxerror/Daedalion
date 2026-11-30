@@ -305,7 +305,9 @@ class Stairs:
 		origin_y: float,
 		height: float,
 		max_slope: float,
-		rising: bool
+		rising: bool,
+		query_top := Vector3.INF,
+		query_up := Vector3.UP
 	) -> float:
 		var normal := hit.get_collision_normal()
 		var climb := rise(normal, hit.get_remainder(), max_slope)
@@ -325,8 +327,11 @@ class Stairs:
 		var owner_id := body.shape_find_owner(hit.get_collider_shape())
 		var hull := body.shape_owner_get_owner(owner_id) as CollisionShape3D
 		if hull and hull.shape is BoxShape3D:
-			var up := hull.global_basis.y.normalized()
-			var top := hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
+			var up := query_up
+			var top := query_top
+			if not top.is_finite():
+				up = hull.global_basis.y.normalized()
+				top = hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
 			var half_height := (player_hull.shape as BoxShape3D).size.y * 0.5
 			var feet_y := origin_y + player_hull.position.y - half_height
 			var lift := top.y - feet_y

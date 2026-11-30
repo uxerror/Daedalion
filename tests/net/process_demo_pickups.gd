@@ -44,9 +44,35 @@ static func stage(endpoint: Node, actor: CogitoPlayer, path: String) -> void:
 		"potion":
 			var body := runtime_pickup(endpoint, "pickup_health_potion.tscn")
 			var machine := root.get_node(VENDOR).get_parent() as Node3D
-			var point := body.global_position + machine.global_basis.z * 1.2
-			point.y = machine.global_position.y + 0.8
-			actor.global_position = point
+			# The dispensed prop can roll to either side of the table. Stage a clear
+			# standing pose and let the ordinary interaction re-check the server ray.
+			var eye_height := actor.get_aim_transform().origin - actor.global_position
+			var ray := PhysicsRayQueryParameters3D.new()
+			ray.exclude = [actor.get_rid()]
+			ray.collision_mask = (
+				actor.player_interaction_component.interaction_raycast.collision_mask
+				| actor.collision_mask
+			)
+			ray.collide_with_areas = (
+				actor.player_interaction_component.interaction_raycast.collide_with_areas
+			)
+			ray.hit_from_inside = true
+			var space := actor.get_world_3d().direct_space_state
+			for radius: float in [1.2, 0.75, 1.5]:
+				for angle in 16:
+					var outward := machine.global_basis.z.rotated(Vector3.UP, TAU * angle / 16)
+					var point := body.global_position + outward * radius
+					point.y = machine.global_position.y + 0.805
+					ray.from = point + eye_height
+					ray.to = body.global_position
+					var hit := space.intersect_ray(ray)
+					var trial := Transform3D(actor.global_basis, point)
+					if (
+						hit.get("collider") == body
+						and not actor.test_move(trial, Vector3.ZERO, null, 0.001, true)
+					):
+						actor.global_position = point
+						return
 
 
 static func sample(data: Dictionary, travel: Node, lab_key: String, lobby_key: String) -> void:

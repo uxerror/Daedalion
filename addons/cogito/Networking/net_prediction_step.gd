@@ -93,14 +93,14 @@ func advance(s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerSt
 	if hit.legacy:
 		suspend_reason = "dynamic_support" if hit.dynamic_floor else "unsupported_contact"
 		return false
+	if room.contact_set:
+		room.contact_set.select(hit.support_key, hit.touched, room.query_tick, false)
+		room.contact_set.push(hit.walls, s.requested_velocity, _actor)
+		room.contact_set.store(raw.sequence, room.query_tick)
 	step.finish(s, profile, cmd, hit, dt, world_from_room.affine_inverse())
 	if s.has_stamina:
 		_advance_stamina(s, block, step.jump, hit.pose.origin.y, dt)
 	return s.mode in SUPPORTED
-
-
-func touching_prop() -> bool:
-	return _contact.rigid_contact
 
 
 func close() -> void:

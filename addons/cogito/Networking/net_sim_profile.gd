@@ -4,7 +4,11 @@ extends RefCounted
 enum Simulation { INPUT, CONTACT, SCRIPTED, COMMIT, OBSERVED }
 
 ## Index on the owner wire. Entity handle 1 always identifies the controlling avatar.
-const WIRE_IDS := [&"", &"motion", &"grip", &"wield", &"seat"]
+const WIRE_IDS := [&"", &"motion", &"grip", &"wield", &"seat", &"contact"]
+const CONTACT := 5
+const CONTACT_BYTES := 102
+const CONTACT_LIMIT := 4
+const CONTACT_RETAIN := 6
 const SCHEMA := 1
 
 var capability: StringName

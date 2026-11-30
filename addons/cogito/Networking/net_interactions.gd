@@ -29,6 +29,7 @@ var _views := {}
 var _local_view: InteractionComponent
 var _local_hold := {}
 var _last_displayed := 0
+var _pending_results: Array[Dictionary] = []
 var _captured_hints: Array
 var _hint_actor: PlayerInteractionComponent
 var _last_success := {}
@@ -42,6 +43,7 @@ func _ready() -> void:
 
 ## Clear per-level requests and holds when the registry is released.
 func clear() -> void:
+	_pending_results.clear()
 	_last_success.clear()
 	_results.clear()
 	_last_id.clear()
@@ -517,6 +519,23 @@ func _deliver(peer: int, response: Dictionary) -> void:
 func _result(result: Dictionary) -> void:
 	if not world.entities.matches(result.level_key, result.epoch):
 		return
+	_pending_results.append(result)
+	flush_results(get_parent().actions.local_avatar())
+
+
+## A reliable seat result can arrive before the owner's next pose. Its listeners may
+## immediately submit another action, which must use the installed authoritative scope.
+func flush_results(avatar: AVATAR) -> void:
+	while not _pending_results.is_empty():
+		var result := _pending_results.front() as Dictionary
+		if avatar and result.ok and result.life == avatar.lifetime:
+			if result.pose_revision > avatar.revision:
+				return
+		_pending_results.pop_front()
+		_present_result(result)
+
+
+func _present_result(result: Dictionary) -> void:
 	result_received.emit(result)
 	if result.request_id <= _last_displayed:
 		return

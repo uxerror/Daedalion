@@ -57,6 +57,7 @@ func test_static_stairs_replay_both_directions() -> void:
 			shape.shape = box
 			shape.position = Vector3(0, -0.3 + 0.2 * i, -1.5 - i)
 			obstacles.add_child(shape)
+		branch.player_world.world.contact_space.bind(obstacles)
 	await _ticks(45)
 	_ear = AudioTest.Recorder.new(_owner)
 	_network[2].configure(1, 1, {"delay_ms": 65})
@@ -117,6 +118,7 @@ func test_local_dynamic_support_waits_for_crossing_ack_and_continues_sending() -
 	platform.add_child(hull)
 	platform.position = _owner.actor.position - Vector3.UP * 1.25
 	_client.player_world.active_level().add_child(platform)
+	_client.player_world.world.contact_space.bind(platform)
 	_network[2].configure(1, 1, {"delay_ms": 100})
 	await _ticks(4)
 	var prediction := _owner.prediction
@@ -259,6 +261,7 @@ func test_moving_ledge_suspends_at_local_contact_before_revoking_pose() -> void:
 		ledge.add_child(hull)
 		ledge.position = Vector3(0, 1.25, -4.3)
 		level.add_child(ledge)
+		branch.player_world.world.contact_space.bind(ledge)
 	await _ticks(40)
 	_network[2].configure(1, 1, {"loss": 1.0})
 	_driver.walking = true
@@ -451,6 +454,7 @@ func test_swim_ledge_capture_stays_predicted() -> void:
 		bank.add_child(hull)
 		bank.position = Vector3(10, 11.8, -6.4)
 		branch.player_world.active_level().add_child(bank)
+		branch.player_world.world.contact_space.bind(bank)
 	await _ticks(40)
 	await _stage_volume(Vector3(10, 11.3, 0))
 	_network[2].configure(1, 1, {"delay_ms": 50})
@@ -484,6 +488,8 @@ func test_live_volume_audio_edges_and_vertical_steps() -> void:
 		var pool: Area3D = branch.player_world.active_level().get_node("Pool")
 		pool.position = Vector3(0, 1, 0)
 		pool.force_update_transform()
+		var space: RefCounted = branch.player_world.world.contact_space
+		space.place(space.proxies[pool], pool.global_transform)
 	await _ticks(3)
 	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.SWIMMING)
 	assert_int(_ear.strokes).is_equal(1)
@@ -491,6 +497,8 @@ func test_live_volume_audio_edges_and_vertical_steps() -> void:
 		var pool: Area3D = branch.player_world.active_level().get_node("Pool")
 		pool.position = Vector3(10, 6, 0)
 		pool.force_update_transform()
+		var space: RefCounted = branch.player_world.world.contact_space
+		space.place(space.proxies[pool], pool.global_transform)
 	await _ticks(5)
 	assert_int(_ear.strokes).is_equal(2)
 	await _stage_volume(Vector3(-10, 4, 0.2))

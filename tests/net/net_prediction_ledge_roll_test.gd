@@ -15,6 +15,7 @@ func _bank() -> void:
 		bank.add_child(hull)
 		bank.position = Vector3(0, 1.25, -4.3)
 		branch.player_world.active_level().add_child(bank)
+		branch.player_world.world.contact_space.bind(bank)
 
 
 func _approach() -> void:

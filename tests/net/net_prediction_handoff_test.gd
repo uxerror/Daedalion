@@ -27,6 +27,7 @@ func test_ascending_jump_keeps_its_height_at_the_side_of_a_rigid_prop() -> void:
 	crate.add_child(hull)
 	crate.position = Vector3(1, 0.5, 0)
 	_client.player_world.active_level().add_child(crate)
+	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(1)
 	var solver := _owner.prediction.solver
 	var state := CogitoMovementState.new()
@@ -54,6 +55,7 @@ func test_large_replay_on_rigid_footing_preserves_the_visible_eye() -> void:
 	crate.add_child(hull)
 	crate.position = actor.position + Vector3.DOWN * 0.76
 	_client.player_world.active_level().add_child(crate)
+	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(4)
 	var eye := actor.camera.global_position
 	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
@@ -139,7 +141,7 @@ func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() 
 	assert_dict(prediction.measured_reasons).is_equal({"dynamic_support": 2})
 
 
-func test_failed_resume_waits_for_entire_untrusted_tail() -> void:
+func test_resume_retries_pending_suffix_when_dependency_is_available() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
 	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
@@ -155,29 +157,14 @@ func test_failed_resume_waits_for_entire_untrusted_tail() -> void:
 	prediction.queued = block
 	prediction.begin_tick()
 	assert_str(prediction.reason).is_equal("dynamic_support")
-	assert_int(prediction._boundary_sequence).is_equal(prediction.newest + 8)
 	block = NetOwnerState.decode(NetOwnerState.encode(block))
 	block.state.support_key = 0
 	block.ack += 1
 	block.tick += 1
 	prediction.queued = block
 	prediction.begin_tick()
-	assert_bool(prediction.active).is_false()
-	assert_str(prediction.reason).is_equal("awaiting_boundary_ack")
-	block = NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	block.ack = prediction.newest
-	block.tick += 1
-	prediction.queued = block
-	prediction.begin_tick()
-	assert_bool(prediction.active).is_false()
-	for i in 8:
-		prediction.live(_owner.actor.neutral_command(prediction.newest + 1))
-	block = NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	block.ack = prediction.newest
-	block.tick += 1
-	prediction.queued = block
-	prediction.begin_tick()
 	assert_bool(prediction.active).is_true()
+	assert_int(prediction.last_replay.size()).is_equal(7)
 
 
 func test_rigid_wall_graze_predicts_without_a_handoff() -> void:
@@ -191,6 +178,7 @@ func test_rigid_wall_graze_predicts_without_a_handoff() -> void:
 	obstacle.add_child(hull)
 	obstacle.position = _owner.actor.position + Vector3(0.45, 0, -0.95)
 	_client.player_world.active_level().add_child(obstacle)
+	_client.player_world.world.entities.register_runtime("runtime:122", obstacle)
 	_driver.walking = true
 	_owner.prediction.measure_replay = true
 	await _ticks(20)
@@ -218,7 +206,7 @@ func test_resume_beyond_offset_cap_keeps_the_eye_continuous() -> void:
 	assert_float(actor.camera.global_position.distance_to(eye)).is_less(0.035)
 
 
-func test_replica_motion_only_suspends_when_the_rigid_is_footing() -> void:
+func test_registered_rigid_footing_keeps_prediction_active() -> void:
 	await _ticks(45)
 	var crate := RigidBody3D.new()
 	crate.freeze = true
@@ -229,9 +217,10 @@ func test_replica_motion_only_suspends_when_the_rigid_is_footing() -> void:
 	crate.add_child(hull)
 	crate.position = _owner.actor.position + Vector3.DOWN * 0.76
 	_client.player_world.active_level().add_child(crate)
+	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	crate.set_meta(&"cogito_replica_moving", false)
 	await _ticks(3)
 	assert_bool(_owner.prediction.active).is_true()
 	crate.set_meta(&"cogito_replica_moving", true)
 	await _ticks(2)
-	assert_str(_owner.prediction.reason).is_equal("dynamic_support")
+	assert_bool(_owner.prediction.active).is_true()

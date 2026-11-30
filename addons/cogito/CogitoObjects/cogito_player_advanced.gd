@@ -2574,28 +2574,21 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 
 #region PushingObjects State
 func _on_pushing_objects_state_physics_processing(delta: float) -> void:
-	# A kernel tick already applied its push. The slide cache belongs to the previous chart solve.
+	# The slide cache belongs to the previous chart solve on a committed kernel tick.
 	if authority_movement and authority_movement.committed_tick == Engine.get_physics_frames():
 		return
 	for col_idx in get_slide_collision_count():
 		var col := get_slide_collision(col_idx)
 		if col.get_collider() is RigidBody3D:
+			var api := player_interaction_component.network_interactions
+			if api:
+				if api.multiplayer.is_server() and absf(col.get_normal().y) < cos(floor_max_angle):
+					api.world.pushes.collect(name, col.get_collider(), col.get_normal(), main_velocity,
+							WALKING_SPEED, PLAYER_PUSH_FORCE)
+				continue
 			col.get_collider().apply_central_impulse(-col.get_normal() * PLAYER_PUSH_FORCE)
 
 
-func push_rigid_prop(prop: RigidBody3D, normal: Vector3, requested: Vector3) -> void:
-	if prop.freeze or absf(normal.y) >= cos(floor_max_angle):
-		return
-	var inward := -normal.slide(Vector3.UP).normalized()
-	var approach := maxf(requested.dot(inward), 0.0)
-	var speed := requested.slide(Vector3.UP).length()
-	var fraction := clampf(approach / maxf(WALKING_SPEED, speed), 0, 1)
-	# Cap the additional speed per shove for light props. A tangential brush
-	# transfers little momentum, while sustained pressure can move a heavy prop.
-	var push_speed := WALKING_SPEED * 0.05 * fraction * fraction
-	var closing := minf(approach, push_speed) - prop.linear_velocity.dot(inward)
-	if closing > 0 and approach > 0:
-		prop.apply_central_impulse(inward * minf(prop.mass * closing, PLAYER_PUSH_FORCE * fraction))
 #endregion
 
 #endregion

@@ -172,6 +172,40 @@ func test_seat_race_swap_drive_exit_and_disconnect() -> void:
 	assert_str(seat.occupant_id).is_empty()
 
 
+func test_seat_result_allows_immediate_exit_with_delayed_owner_poses() -> void:
+	await _stage("seat")
+	var replica := _b.player_world.actions.local_avatar()
+	var seated_revision := replica.revision + 1
+	var api := _b.player_world.interactions
+	var component: InteractionComponent = _b.player_world.active_level().get_node(
+		"Seat/BasicInteraction"
+	)
+	var replies: Array[Dictionary] = []
+	var scopes: Array[int] = []
+	var seated: Array[bool] = []
+	api.result_received.connect(
+		func(reply: Dictionary) -> void:
+			replies.append(reply)
+			scopes.append(replica.revision)
+			seated.append(replica.actor.is_sitting)
+			if replies.size() == 1 and reply.ok:
+				assert_object(replica.latest_owner_baseline().state).is_null()
+				if replica.prediction:
+					assert_bool(replica.prediction.active).is_false()
+				api.submit(component, &"interact")
+	)
+	_network[3].configure(1, 1, {"delay_ms": 150})
+	_use(_b, "Seat/BasicInteraction")
+	await _ticks(36)
+	assert_int(replies.size()).is_equal(2)
+	assert_bool(replies[0].ok).is_true()
+	assert_str(replies[1].get("reason", "")).is_empty()
+	assert_bool(replies[1].ok).is_true()
+	assert_array(scopes).contains_exactly([seated_revision, seated_revision + 1])
+	assert_array(seated).contains_exactly([true, false])
+	assert_bool(_actor(_b).is_sitting).is_false()
+
+
 func test_snap_one_result_and_late_join() -> void:
 	await _stage("slot")
 	var box: RigidBody3D = _level_root.get_node("CarryBox")

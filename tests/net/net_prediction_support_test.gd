@@ -344,6 +344,7 @@ func test_step_off_and_back_onto_translating_floor(
 		landing.add_child(hull)
 		landing.position = Vector3(-4, 1, 4.5)
 		branch.player_world.active_level().add_child(landing)
+		branch.player_world.world.entities.register_runtime("runtime:120", landing)
 	await _ticks(40)
 	var platform := await _board("Platform")
 	_ear = AudioTest.Recorder.new(_owner)

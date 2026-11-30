@@ -207,7 +207,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 22 peer by a protocol 23 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 23 peer by a protocol 24 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -639,3 +639,23 @@ From each window compare feet, mesh and switch marker. Open and close a fridge
 while the other player brushes its leaves. In the Laboratory walk and jump onto
 the plate, leave a crate, step off, and remove the crate. Compare the tread and
 cap through release. Repeat at 16 and 150 ms and join a third window mid-motion.
+
+### NS4a Contact replay fixtures
+
+`tests/net/net_contact_test.gd` checks room retirement, offline allocation, historical queries,
+wall/floor sweeps, angular clearance, initial overlap, tangential contact and opposing requests.
+`tests/net/contact_lane.tscn` supplies a single free crate, a two-crate stack on a Scripted
+lift and a bridge on six small props. The memory transport rider suite compares acknowledged
+support points at 16 and 150 ms, checks the second rest checkpoint, forces a 0.30 m correction
+during a push and compares an independently replayed suffix. Two joined players also sample
+opposite inputs on the same authority tick. With both players pushing, the crate stays
+still. Releasing one input moves it. The stack fixture checks horizontal travel from the
+lower crate's impulse as well as vertical travel from the lift. The suite times 200 four-body,
+12-command corrections after four warmups. The `NS4 CPU` line gives microseconds per correction.
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns4a` for the dedicated
+server and separate owner process. The server stages the rider and moves the real support.
+The owner reports membership and overflow. For NS0, `--scenario ns0` also runs head-on
+and sprint approaches at 16 and 150 ms. Per-client JSON includes overflow, missing seeds,
+maximum proxy age, unavailable history and Contact replay ticks alongside the nonempty
+correction CPU distribution. Compare the same routes and RTT before and after a change.

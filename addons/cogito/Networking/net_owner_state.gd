@@ -285,6 +285,7 @@ static func _read_records(
 	var offset := HEADER_BYTES
 	var previous := Vector2i.ZERO
 	var found_avatar := false
+	var contact_count := 0
 	value.records = {}
 	for index in data.decode_u16(94):
 		if offset + RECORD_BYTES > data.size():
@@ -298,6 +299,12 @@ static func _read_records(
 			return false
 		if not _valid_record(key, lifetime, length):
 			return false
+		if key.y == Profile.CONTACT:
+			contact_count += 1
+			if contact_count > Profile.CONTACT_LIMIT or length != Profile.CONTACT_BYTES:
+				return false
+			if data[offset + 100] > 3 or data[offset + 101] > Profile.CONTACT_RETAIN:
+				return false
 		if key == AVATAR:
 			stream.seek(offset)
 			if lifetime != value.life or length != MOVEMENT_BYTES or not _read_state(stream, value):

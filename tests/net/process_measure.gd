@@ -53,6 +53,7 @@ var _samples := Samples.new()
 var _grip_driver := GripRoute.new()
 var _shots := []
 var _hit := "miss"
+var _prop_rise := 0.0
 var _throws := 0
 var _wall_ticks := 0
 var _nonempty_cpu := PackedInt64Array()
@@ -289,7 +290,13 @@ func _begin() -> void:
 	_start = Time.get_ticks_usec()
 	_bytes = _traffic()
 	if _target_name:
-		_prop_start = PropRoute.target(_room.active_level(), _prop_driver.route).global_position
+		var target := PropRoute.target(_room.active_level(), _prop_driver.route)
+		_prop_start = target.global_position
+		if CogitoNet.is_server() and _prop_driver.route.begins_with("barrel"):
+			for component: CogitoCarryableComponent in target.find_children(
+				"*", "CogitoCarryableComponent", true, false
+			):
+				component.thrown.connect(func(_impulse): _throws += 1)
 	if not _actor:
 		return
 	if _rider():
@@ -401,6 +408,9 @@ func _tick() -> void:
 	if CogitoNet.is_server():
 		_samples.authority(_room, _grip_driver.route != "")
 		_record_grip_outcome()
+	if _target_name and _prop_driver.route.begins_with("barrel"):
+		var prop := PropRoute.target(_room.active_level(), _prop_driver.route)
+		_prop_rise = maxf(_prop_rise, prop.global_position.y - _prop_start.y)
 	if _target_name and _prop_driver.route != "sofa":
 		var plate := _room.active_level().get_node("Cogito_Pressureplate") as CogitoPressureplate
 		_pressed = _pressed or plate.is_activated
@@ -524,6 +534,14 @@ func _finish() -> void:
 		data.rise = _rise
 		var prediction := _actor.owner_prediction
 		if prediction:
+			var contacts := prediction.solver.room.contact_set
+			data.contact_set = {
+				"overflow": contacts.overflow,
+				"missing_seeds": contacts.missing_seeds,
+				"proxy_age_max": contacts.proxy_age,
+				"history_loss": contacts.history_loss,
+				"replayed_ticks": contacts.replays
+			}
 			data.causes = prediction.restore_samples
 			data.resumes = prediction.measured_resumes
 			data.hard_resets = prediction.measured_resets
@@ -533,6 +551,7 @@ func _finish() -> void:
 		data.step_us = _steps
 	if _target_name:
 		var prop := PropRoute.target(_room.active_level(), _prop_driver.route)
+		data.prop_rise = _prop_rise
 		data.prop_travel = prop.global_position.distance_to(_prop_start)
 		data.pressed = _pressed
 	print("NET MEASURE RESULT ", JSON.stringify(data))

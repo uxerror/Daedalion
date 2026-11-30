@@ -1,6 +1,7 @@
 extends RefCounted
 ## One incarnation of an Advanced avatar. Only replicas have a pose timeline.
 
+const ContactSet := preload("net_contact_set.gd")
 const Config := preload("net_config.gd")
 const Registry := preload("net_sim_registry.gd")
 const Prediction := preload("net_prediction.gd")
@@ -15,6 +16,7 @@ const PREFAB := "res://addons/cogito/PackedScenes/cogito_player_advanced.tscn"
 var actor: CogitoPlayerAdvanced
 ## Extra members are registered by room handle and NS1 capability. Capture reads sealed state at T.
 var checkpoint_members: Dictionary[Vector2i, Dictionary] = {}
+var contact_set: ContactSet
 var set_generation := 1
 var feedback := preload("net_feedback.gd").new()
 ## Unique server number for this spawn.
@@ -242,7 +244,7 @@ func present(delta: float, render_tick: float) -> void:
 		frame = timeline.presentation(render_tick, rate)
 	if render_tick >= 0 and not actor.is_local_presentation and frame.has("support"):
 		var api := actor.player_interaction_component.network_interactions
-		var motion: Variant = api.world.supports.get(frame.support)
+		var motion: Variant = SNAPSHOT.Support.resolve(api.world, frame.support)
 		if motion:
 			var visual: Transform3D = api.world.visual_pose(frame.support, render_tick)
 			var point: Vector3 = visual * frame.footing
@@ -250,9 +252,7 @@ func present(delta: float, render_tick: float) -> void:
 			frame.position = actor.get_parent_node_3d().to_local(point)
 	if not frame.is_empty():
 		var weight := 1.0 - exp(-22.0 * delta) if actor.is_local_presentation else 1.0
-		if prediction and prediction.fallback_snap(frame.position):
-			weight = 1.0
-		elif prediction and prediction.following_authority and prediction.contact_handoff:
+		if prediction and prediction.following_authority:
 			var gap := actor.position.distance_to(frame.position)
 			var speed := maxf(actor.WALKING_SPEED, frame.velocity.length())
 			if gap > 0:

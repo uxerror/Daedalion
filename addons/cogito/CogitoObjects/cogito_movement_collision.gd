@@ -3,11 +3,17 @@ extends RefCounted
 ## layer-zero query bodies supply the prefab shapes to Jolt without moving a gameplay body.
 
 const Support := preload("../Networking/net_support_motion.gd")
+const ContactSet := preload("../Networking/net_contact_set.gd")
+const ContactSpace := preload("../Networking/net_contact_space.gd")
 const MODE := CogitoMovementState.Mode
 const LEDGE := CogitoMovementStep.Ledge
 const STAIRS := CogitoMovementStep.Stairs
 
 var boundary_collider_id := 0
+var contact_set: ContactSet
+var query: ContactSpace
+var query_tick := -1
+var _viewport: SubViewport
 var _space: PhysicsDirectSpaceState3D
 var _actor: CogitoPlayerAdvanced
 var _areas := PhysicsShapeQueryParameters3D.new()
@@ -60,8 +66,10 @@ class Contact:
 	var support_velocity := Vector3.ZERO
 	var floor_support: Support
 	var carried := Vector3.ZERO
+	var tick := -1
 	var dynamic_floor := false
-	var rigid_contact := false
+	var touched: Dictionary[RigidBody3D, Vector3] = {}
+	var walls: Dictionary[RigidBody3D, Vector3] = {}
 	var pushed_body: RigidBody3D
 	var push_normal := Vector3.ZERO
 	var legacy := false
@@ -76,8 +84,9 @@ class Contact:
 		if motion:
 			var world: Node = motion.world
 			support_key = motion.key
-			support_local = motion.world_pose(world.support_tick).affine_inverse() * point
-			support_velocity = motion.displacement(world.support_tick, support_local) / dt
+			var at: int = world.support_tick if tick < 0 else tick
+			support_local = motion.world_pose(at).affine_inverse() * point
+			support_velocity = motion.displacement(at, support_local) / dt
 
 
 ## A replica with collisions disabled can supply the original movement mask explicitly.
@@ -127,9 +136,24 @@ func _init(actor: CogitoPlayerAdvanced, authored_mask := -1, live_cast := false)
 	set_exclusions(excluded)
 
 
+func use_query_space(private_space: ContactSpace) -> void:
+	query = private_space
+	_viewport = SubViewport.new()
+	_viewport.world_3d = query.world
+	_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	_actor.add_child(_viewport)
+	_ledge.reparent(_viewport, false)
+	_space = query.world.direct_space_state
+	PhysicsServer3D.body_set_space(_standing, query.world.space)
+	PhysicsServer3D.body_set_space(_crouching, query.world.space)
+	_exclusions.clear()
+
+
 ## Release RIDs while the room is still in the tree (including engine shutdown).
 func close() -> void:
-	if not _live_cast:
+	if _viewport:
+		_viewport.free()
+	elif not _live_cast:
 		_ledge.free()
 	PhysicsServer3D.free_rid(_standing)
 	PhysicsServer3D.free_rid(_crouching)
@@ -146,6 +170,13 @@ func _body(space: RID, collider: CollisionShape3D) -> RID:
 
 
 func set_exclusions(bodies: Array[RID]) -> void:
+	if query:
+		var mapped: Array[RID] = []
+		for rid in bodies:
+			var proxy := query.proxy_rid(rid)
+			if proxy.is_valid():
+				mapped.append(proxy)
+		bodies = mapped
 	if _exclusions == bodies:
 		return
 	_exclusions.assign(bodies)
@@ -164,14 +195,22 @@ func prepare_support(s: CogitoMovementState, tick := -1) -> bool:
 		return s.support_key == 0
 	var world: Node = api.world
 	if tick >= 0:
-		world.drive_supports(tick)
+		if query:
+			query_tick = tick
+			query.prepare(tick)
+			if contact_set:
+				contact_set.integrate(tick, Engine.physics_ticks_per_second)
+		else:
+			world.drive_supports(tick)
 	if s.support_key == 0:
 		return true
-	var motion: Support = world.supports.get(s.support_key)
+	var motion: Support = Support.resolve(world, s.support_key)
 	if not motion or not motion.available:
 		return false
 	if s.mode == MODE.LEDGE_CLIMBING:
-		var target := motion.world_pose(world.support_tick) * s.support_local
+		var target := (
+			motion.world_pose(query_tick if query else world.support_tick) * s.support_local
+		)
 		var parent := _actor.get_parent_node_3d()
 		s.ledge_target = parent.to_local(target) if parent and not _actor.top_level else target
 	return true
@@ -198,9 +237,7 @@ func support(pose: Transform3D, standing: bool) -> Contact:
 			result.floor_normal = normal
 			result.dynamic_floor = _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
-			result.floor_support = Support.for_contact(
-				_hit.get_collider(), _hit.get_collider_shape()
-			)
+			result.floor_support = _floor_provider(_hit.get_collider(), _hit.get_collider_shape())
 	PhysicsServer3D.body_set_collision_mask(body, 0)
 	return result
 
@@ -369,20 +406,42 @@ func _step_probe(
 	)
 	# A moving loose prop has no stable tread for a speculative stair.
 	var tread := _hit.get_collider() as RigidBody3D
+	var top := Vector3.INF
+	var top_up := Vector3.UP
+	if query and _hit.get_collider() and _hit.get_collider().has_meta(&"cogito_walkable_box_top"):
+		var proxy := query.by_rid.get(_hit.get_collider_rid()) as ContactSpace.Proxy
+		var index := _hit.get_collider_shape()
+		if proxy and proxy.shapes[index] is BoxShape3D:
+			var frame := proxy.pose * PhysicsServer3D.body_get_shape_transform(proxy.rid, index)
+			top = frame * (Vector3.UP * (proxy.shapes[index] as BoxShape3D).size.y * 0.5)
+			top_up = frame.basis.y.normalized()
 	var rise := CogitoMovementStep.Stairs.contact_rise(
-		_hit, hull, pose.origin.y - height.y, height.y, profile.step_max_slope_degree, forward.y > 0
+		_hit,
+		hull,
+		pose.origin.y - height.y,
+		height.y,
+		profile.step_max_slope_degree,
+		forward.y > 0,
+		top,
+		top_up
 	)
 	if not up:
 		rise = STAIRS.descent(
 			normal, _hit.get_travel(), profile.step_down_margin, profile.step_max_slope_degree
 		)
-	if is_nan(rise) or (tread and _moving_rigid(tread)):
+	if is_nan(rise) or (tread and not tread.has_meta(&"cogito_contact") and _moving_rigid(tread)):
 		return false
 	result.legacy = result.legacy or _dynamic_contact()
 	result.stair = Vector3.UP * rise
 	result.stair_normal = normal
 	result.step_up = up
 	return true
+
+
+func _floor_provider(node: Object, index: int) -> Support:
+	if node is RigidBody3D and node.has_meta(&"cogito_contact"):
+		return node.get_meta(&"cogito_contact")
+	return Support.for_contact(node, index)
 
 
 func _dynamic_contact(floor_hit := false) -> bool:
@@ -393,7 +452,7 @@ func _dynamic_contact(floor_hit := false) -> bool:
 	if is_instance_valid(_climb_body) and object == _climb_body and not _moving_ledge(_climb_body):
 		return false
 	if object is RigidBody3D:
-		dynamic = floor_hit and _moving_rigid(object)
+		dynamic = floor_hit and not object.has_meta(&"cogito_contact") and not object.freeze
 	elif object is StaticBody3D:
 		dynamic = (
 			object is AnimatableBody3D
@@ -449,13 +508,16 @@ func _carry(body: RID, s: CogitoMovementState, result: Contact) -> void:
 	if not s.support_key:
 		return
 	var world: Node = _actor.player_interaction_component.network_interactions.world
-	var support_motion: Support = world.supports.get(s.support_key)
+	var support_motion: Support = Support.resolve(world, s.support_key)
 	if not support_motion:
 		return
-	var delta := support_motion.displacement(world.support_tick, s.support_local)
+	var delta := support_motion.displacement(
+		query_tick if query else world.support_tick, s.support_local
+	)
 	if delta != Vector3.ZERO:
 		_carry_exclusions.assign(_exclusions)
-		_carry_exclusions.append(support_motion.body.get_rid())
+		var rid := support_motion.body.get_rid()
+		_carry_exclusions.append(query.proxy_rid(rid) if query else rid)
 		_params.exclude_bodies = _carry_exclusions
 		_params.margin = _margin
 		if _sweep(body, result.pose, delta):
@@ -498,11 +560,14 @@ func solve(
 	result.floor_support = null
 	result.carried = Vector3.ZERO
 	result.dynamic_floor = false
+	result.touched.clear()
+	result.walls.clear()
 	result.pushed_body = null
 	result.legacy = false
 	result.stair = Vector3.ZERO
 	result.stair_normal = Vector3.ZERO
 	result.step_up = false
+	result.tick = query_tick
 	result.pose = origin
 	boundary_collider_id = 0
 	result.velocity = state.requested_velocity
@@ -528,6 +593,7 @@ func solve(
 		var travel := _hit.get_travel()
 		if collided and _hit.get_collider() is RigidBody3D:
 			prop_contact = true
+			result.touched[_hit.get_collider() as RigidBody3D] = _hit.get_collision_normal()
 			# A rolling prop or the trailing lip of a step-down may overlap the
 			# hull before travel. Recovery must not supply extra horizontal speed.
 			var flat := motion.slide(Vector3.UP)
@@ -550,9 +616,7 @@ func solve(
 		var remainder := _hit.get_remainder()
 		if normal.y >= _floor_cos:
 			result.floor_normal = normal
-			result.floor_support = Support.for_contact(
-				_hit.get_collider(), _hit.get_collider_shape()
-			)
+			result.floor_support = _floor_provider(_hit.get_collider(), _hit.get_collider_shape())
 			result.dynamic_floor = result.velocity.y <= 0 and _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
 			if result.velocity.y <= 0:
@@ -566,6 +630,8 @@ func solve(
 			result.velocity.y = minf(0.0, result.velocity.y)
 		else:
 			result.wall_normal = normal
+			if _hit.get_collider() is RigidBody3D:
+				result.walls[_hit.get_collider() as RigidBody3D] = normal
 			if not result.pushed_body and _hit.get_collider() is RigidBody3D:
 				result.pushed_body = _hit.get_collider()
 				result.push_normal = normal
@@ -586,15 +652,12 @@ func solve(
 			prop_contact = prop_contact or _hit.get_collider() is RigidBody3D
 			result.legacy = result.legacy or _dynamic_contact()
 			result.floor_normal = normal
-			result.floor_support = Support.for_contact(
-				_hit.get_collider(), _hit.get_collider_shape()
-			)
+			result.floor_support = _floor_provider(_hit.get_collider(), _hit.get_collider_shape())
 			result.dynamic_floor = _dynamic_contact(true)
 			result.legacy = result.legacy or result.dynamic_floor
 			var travel := _hit.get_travel()
 			if travel.length() > _margin:
 				result.pose.origin.y += travel.y
-	result.rigid_contact = prop_contact
 	if prop_contact:
 		# The downward stair probe tested the destination. Its starting pose
 		# can still overlap the trailing edge and add recovery to forward travel.

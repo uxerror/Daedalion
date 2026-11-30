@@ -12,6 +12,8 @@ var _visuals := {}
 var _presented: Dictionary[String, Transform3D] = {}
 var _observers := {}
 var _timelines: Dictionary[String, TIMELINE] = {}
+var _seed_frame := -1
+var _seed_at := {}
 var _tick := 0
 var _elapsed := 0.0
 var _batch_number := 0
@@ -110,11 +112,45 @@ func clear() -> void:
 	for id: String in _bodies.keys():
 		_untrack(id)
 	_observers.clear()
+	_seed_at.clear()
+	_seed_frame = -1
 
 
 ## A new level subscription needs fresh interest baselines, even for sleeping bodies.
 func forget(peer: int) -> void:
+	_seed_at.erase(peer)
 	_observers.erase(peer)
+
+
+## Retry a missing nearby baseline from the ordinary live command loop.
+func request_seeds(requests: Dictionary) -> void:
+	var frame := Engine.get_physics_frames()
+	if frame < _seed_frame:
+		return
+	var room := get_parent()
+	var keys := requests.keys()
+	keys.sort()
+	keys.resize(mini(4, keys.size()))
+	_request_seeds.rpc_id(1, room.world.binding(), PackedInt32Array(keys))
+	requests.clear()
+	_seed_frame = frame + 12
+
+
+@rpc("any_peer", "call_remote", "unreliable_ordered", 1)
+func _request_seeds(binding: int, handles: PackedInt32Array) -> void:
+	var room := get_parent()
+	var peer := multiplayer.get_remote_sender_id()
+	if not multiplayer.is_server() or handles.size() > 4 or not room.peer_in_level(peer):
+		return
+	if room._bindings.get(peer, -1) != binding or room._tick < int(_seed_at.get(peer, -1)):
+		return
+	_seed_at[peer] = room._tick + 12
+	var actor: Node3D = room.avatar_for(room._session.for_peer(peer).player_id).actor
+	var seen: Dictionary = _observers.get(peer, {})
+	for key in handles:
+		var proxy: Variant = room.world.contact_space.handles.get(key)
+		if proxy and actor.global_position.distance_squared_to(proxy.source.global_position) <= 16:
+			seen.erase(room.world.entities.id_for(proxy.source))
 
 
 ## Collect once per tick, then send one filtered batch per interested connection.
@@ -247,6 +283,15 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 			continue
 		world.observe_tick(tick)
 		if _original.has(id):
+			world.contact_space.observe(
+				_bodies[id],
+				tick,
+				row[1],
+				row[2],
+				row[3],
+				row[6],
+				row[5] != _timelines[id]._entry_tick
+			)
 			var moving: bool = (
 				not row[6]
 				and (row[2].length_squared() > 0.0001 or row[3].length_squared() > 0.0001)

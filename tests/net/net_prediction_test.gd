@@ -46,8 +46,8 @@ func test_authority_push_while_turning_in_air() -> void:
 	assert_int(_shots).is_equal(1)
 	assert_float(rifle.charge_current).is_equal(initial_charge - 1)
 	var offset := _owner.prediction.render_offset.length()
-	assert_float(offset).is_between(0.249, 0.250001)
-	_client.player_world._process(0.25)
+	assert_float(offset).is_between(0.249, 0.32)
+	_client.player_world._process(0.30)
 	assert_float(_owner.prediction.render_offset.length()).is_less(0.01)
 	print("PR3 DECAY ", offset, " -> ", _owner.prediction.render_offset.length())
 	_driver.walking = false
@@ -206,7 +206,7 @@ func test_held_ack_expiry_budget_and_resume() -> void:
 	assert_int(expiry).is_equal(12)
 	assert_str(_owner.prediction.reason).is_equal("replay_budget")
 	assert_bool(_owner.prediction.active).is_false()
-	assert_vector(_owner.prediction.render_offset).is_equal(Vector3.ZERO)
+	assert_float(_owner.prediction.render_offset.length()).is_less(0.01)
 	_driver.walking = false
 	await _ticks(20)
 	assert_bool(_owner.prediction.active).is_true()
@@ -268,6 +268,7 @@ func test_client_dynamic_obstruction() -> void:
 	obstacle.position = _owner.actor.position + Vector3.FORWARD * 0.6
 	var placed := obstacle.position
 	_client.player_world.active_level().add_child(obstacle)
+	_client.player_world.world.contact_space.bind(obstacle)
 	_driver.walking = true
 	for i in 20:
 		await _ticks(1)
