@@ -172,7 +172,8 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 			cmd.edges = PackedByteArray()
 			cmd.has_control = true
 			cmd.wield_generation = 0
-			cmd.fire_preview = false
+			cmd.fire_intent = false
+			cmd.fire_view_tick = -1
 			Channel.Intent.clear(cmd)
 			return cmd
 	var fresh := CogitoPlayerCommand.new()
@@ -275,6 +276,11 @@ func transfer(loading: bool, revision := 0) -> void:
 		reset()
 		minimum_revision = revision
 		_boundary_sequence = newest
+
+
+func command_at(sequence: int) -> CogitoPlayerCommand:
+	var command := _commands[posmod(sequence, CAPACITY)]
+	return command if command.sequence == sequence else null
 
 
 func post_at(sequence: int) -> CogitoMovementState:

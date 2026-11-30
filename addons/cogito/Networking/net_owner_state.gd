@@ -4,6 +4,7 @@ extends RefCounted
 
 enum Disposition { FRESH, HELD, NEUTRAL, GAP }
 
+const WieldPhase := preload("net_wield_phase.gd")
 const Grip := preload("net_contact_grip.gd")
 const Profile := preload("net_sim_profile.gd")
 const VERSION := 6
@@ -300,6 +301,9 @@ static func _read_records(
 			return false
 		if not _valid_record(key, lifetime, length):
 			return false
+		if key == WieldPhase.KEY:
+			if lifetime != value.life or length != WieldPhase.BYTES:
+				return false
 		if key.y == Profile.DISPLACEMENT.y:
 			if (
 				key != Profile.DISPLACEMENT

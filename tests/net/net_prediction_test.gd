@@ -521,6 +521,6 @@ func test_mixed_owner_record_and_avatar_replay_identical_suffix() -> void:
 		assert_int(current.payload.decode_s64(0)).is_equal(expected)
 		_authority.remove_checkpoint_record(key)
 		await _ticks(8)
-		assert_dict(_owner.prediction.record_history.current).is_empty()
+		assert_bool(_owner.prediction.record_history.current.has(key)).is_false()
 		return
 	fail("No mixed checkpoint with a command suffix")

@@ -205,7 +205,11 @@ static func _panel_guard(node: Node, pic: PlayerInteractionComponent) -> String:
 
 ## Perform the resolved local action synchronously. Private view instructions go in the reply.
 static func commit(
-	node: Node, action: CogitoInteractionAction, pic: PlayerInteractionComponent, payload: Variant
+	node: Node,
+	action: CogitoInteractionAction,
+	pic: PlayerInteractionComponent,
+	payload: Variant,
+	key := ""
 ) -> Dictionary:
 	var component := action.component
 	var reply := {"ok": true}
@@ -218,7 +222,7 @@ static func commit(
 	elif node is CogitoSittable and component == node.BasicInteraction:
 		reply = players.seats.use(node, pic)
 	elif pickup or component is BackpackComponent:
-		reply = players.spawner.collect(component, pic, action.action_id == &"hold")
+		reply = players.spawner.collect(component, pic, action.action_id == &"hold", key)
 	elif node is CogitoButton and node.get_parent().has_method("net_trade"):
 		reply = node.get_parent().net_trade(pic, action.action_id == &"sell")
 		if reply.ok:

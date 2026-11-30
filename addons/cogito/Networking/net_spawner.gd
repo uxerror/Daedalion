@@ -512,7 +512,7 @@ func apply(id: String, state: Dictionary) -> bool:
 
 ## Commit a registered pickup, an in-place consumable use or a backpack upgrade.
 func collect(
-	component: InteractionComponent, pic: PlayerInteractionComponent, use: bool
+	component: InteractionComponent, pic: PlayerInteractionComponent, use: bool, key := ""
 ) -> Dictionary:
 	var node := component.get_parent()
 	var world: Node = get_parent().world
@@ -533,7 +533,7 @@ func collect(
 		var item := stack.inventory_item
 		var amount := 0
 		if use and (item is AmmoItemPD or item is WieldableItemPD):
-			amount = _collect_equipment(pic.player, stack)
+			amount = _collect_equipment(pic.player, stack, key)
 			if not amount:
 				return {"ok": false, "reason": "Item could not be used"}
 		elif not use and item is CurrencyItemPD and item.add_on_pickup:
@@ -616,7 +616,7 @@ func _expand(inv: CogitoInventory, size: Vector2i) -> bool:
 	return true
 
 
-func _collect_equipment(actor: CogitoPlayerAdvanced, source: InventorySlotPD) -> int:
+func _collect_equipment(actor: CogitoPlayerAdvanced, source: InventorySlotPD, key: String) -> int:
 	var wield: Variant = actor.get_meta(&"net_wield")
 	var item := source.inventory_item
 	var count := 1
@@ -632,7 +632,7 @@ func _collect_equipment(actor: CogitoPlayerAdvanced, source: InventorySlotPD) ->
 	if count <= 0 or not GRID.insert(actor.inventory_data, source, count, false):
 		return 0
 	if item is AmmoItemPD:
-		wield.start_reload()
+		wield.start_reload(key)
 	else:
 		var slots := actor.inventory_data.find_slots(item.name)
 		for slot in slots:

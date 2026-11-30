@@ -214,10 +214,9 @@ static func _builtin(node: Node) -> Array:
 
 ## A live ballistic flight is a value record even on a headless authority.
 func bind_flight(id: int, row: Dictionary) -> void:
-	flights[id] = [
-		Profile.new(&"flight", SIM.SCRIPTED, "NetProjectiles", _flight_state.bind(row)),
-		Profile.new(&"impact", SIM.COMMIT, "NetProjectiles")
-	]
+	var flight := Profile.new(&"flight", SIM.SCRIPTED, "NetProjectiles", _flight_state.bind(row))
+	flight.provider = preload("net_ballistic_path.gd").new(row)
+	flights[id] = [flight, Profile.new(&"impact", SIM.COMMIT, "NetProjectiles")]
 
 
 static func _flight_state(row: Dictionary) -> Dictionary:

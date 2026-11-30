@@ -1071,9 +1071,9 @@ The ledger suppresses repeated starts and confirms. Baselines are silent.
 | Capability | Policy | Presentation |
 |---|---|---|
 | Primary fire | Tentative | First-person clip, sound, muzzle flash and beam. Rejection stops the pending clip and removes the sound and beam. |
-| Reload | Wait | Accepted input, reserve top-up or ammo-wheel change plays the clip and sound once. |
-| Interaction, seat, pickup, vendor | Wait | Apply the private server response. A posture rejection displays the server reason. |
-| Quickslot, ammo selection, inventory and container operations | Wait | The owner HUD reflects committed revisions and authored hints. |
+| Reload and ammo selection | Tentative | Eligible reload, long-use ammo top-up and ammo-wheel selection start the owner clip and sound immediately. The private magazine, reserve display and selection reconcile with Commit. |
+| Interaction, seat, pickup, dispenser and vendor | Wait | A successful transaction publishes one grant or shared spawn. The owner receives the private outcome and any authored hint. |
+| Quickslot equip, inventory and container operations | Wait | The owner HUD reflects committed revisions and authored hints. |
 | Observers | Authoritative events | Fire, reload, impact and replicated world state. Private action keys and outcomes stay with the owner. |
 
 The result retains the precise rejection reason for logs and tests. The HUD displays authored
@@ -1278,18 +1278,38 @@ on changes over reliable channel 0. The mannequin uses a head-mounted spotlight 
 flashlight. It has no hand prop or third-person weapon animation. The owner's view uses the
 authored first-person model and visual animation tracks.
 
-**Input and timing.** The 60 Hz movement command carries the trigger held state and ordered
-action edges with the same yaw, pitch, sequence and redundant history as movement.
-This supports the automatic rifle without per-shot reliable requests. The server resolves
-the sender's avatar and equip generation. A delayed trigger from a previous selection cannot
-fire the next item. The server uses the rifle's authored firing delay, the pistol and melee
-action clip durations and the flashlight toggle interval. Reload runs for the authored
-reload clip duration. At completion the server counts matching reserve stacks, debits
-units according to their `reload_amount` and fills the magazine up to `charge_max`.
-Change-ammo cycles to an available authored type and starts a reload. The quickslot submenu can select the exact type. Unloading requires space for the rounds already in the magazine. UI takeover sends
-neutral commands. Server view grants, death, blocked input, element locks, carrying and
-sitting also guard use. The flashlight drains its own stack on server physics ticks. Its
-continuous charge changes share the inventory’s 5 Hz scan.
+### Wield input and world commits (NS6, protocol 27)
+
+The owner samples carry first. A grip consumes primary through release, including the
+frame after grant loss. For an eligible wield action the same movement command records
+the equip generation, aim, ordered edges and fire intent. Bit 29 adds an eight-byte
+displayed room tick to the redundant command frame. A trigger edge uses ordinal 0 and
+an automatic occurrence uses ordinal 32. Commit validates control, equipment, magazine
+and tick-based cooldown once for that sequence. Damage uses the current authority eye.
+The display timestamp is available for the historical query planned in NS8.
+
+The v6 owner set carries Input record (1, 3) while wielding. Its 56-byte payload holds
+equip generation, remaining cooldown and reload ticks, authored durations, weapon and ammo
+type, magazine, capacity, reserve units and the next available ammo type. After an ack the
+owner restores the record and applies its outstanding commands as value changes. Inventory
+revisions also seed the private phase. A rejected action reports its authoritative phase.
+The owner HUD can display a projected magazine and reserve while the inventory stack remains
+server-owned. Local ADS follows held secondary in the same sample.
+
+Reload starts from the reload edge, a compatible world-ammo hold or an ammo-wheel selection.
+A holstered pistol can display the new view and start its reload on wheel selection.
+The owner keys each clip and sound to the originating command or transaction. The reliable
+reload event confirms that key and starts the clip for observers or a server-originated
+reload. The server spends reserve units at the end of the authored interval. An ammo
+change checks placement on a copy of the grid, then exchanges reserve and magazine as one
+transaction at completion. Consuming the incoming stack can free the only space for the
+old rounds. Switching equipment, death or a carry grant interrupts the timer.
+
+Pickup, dispenser use and vendor purchase use the revision-checked interaction endpoint.
+Only a successful commit changes stock or balance and creates the shared pickup or updates
+the collector’s private inventory. Retries return the original outcome. Two attempts on
+one revision can produce exactly one grant. Observers apply the resulting world revision.
+The losing requester clears its pending interaction on the private result.
 
 **Hits and consumables.** The laser and pickaxe raycast from the authoritative Advanced
 eye along its forward axis, excluding the shooter and using the item's range and damage.
@@ -1303,7 +1323,7 @@ equip delay and spends one unit. Player attribute changes use the owner’s MP5 
 **Projectiles.** The toy pistol launches the equipped definition's selected projectile.
 A throwable uses its authored override or its drop scene. Each launch gets a fresh
 session serial, independent of node identity and the offline pistol pool. The server
-integrates gravity and sweeps the flight segment every physics tick. First contact ends
+evaluates the published launch origin, velocity and gravity on the room clock and sweeps between successive tick positions. First contact ends
 that flight before damage or pickup creation. Foam rounds and soft darts deal physical
 damage to soft targets. A projectile without material properties, such as the stone round,
 also damages hard targets. Cold/poison buildup and elemental damage use the target's element
@@ -1311,15 +1331,20 @@ API. Burning and wet darts apply the authored contact reactions on the server. A
 dart or foam round becomes one MP3a runtime pickup with a separate id and normal pickup
 validation. An expired flight simply despawns.
 
-Ready observers receive reliable epoch-scoped launch and end records on channel 2.
-Launch carries the serial, shooter/incarnation, item definition, ammo index, position,
-velocity and gravity. Observers render a mesh-only flight with no collision or damage
-callbacks. Baselines include currently flying projectiles at their current positions.
-Completed shots and impacts have no baseline record.
+Ready observers receive epoch-scoped reliable launch and end records on channel 2.
+A launch publishes the flight ID, shooter life, item and ammo index, launch tick, rate,
+origin, velocity, basis and gravity. The Scripted provider evaluates
+`origin + velocity * t + gravity * t² / 2` with time in seconds since launch.
+The owner starts one tentative mesh and binds it by action key, life and pose revision.
+A local visual ray can stop this mesh at geometry. Only the server resolves the impact.
+Every three room ticks the server publishes the IDs still clear through that tick.
+Observers evaluate their displayed tick up to the latest cleared tick, including when
+an end packet is late. Late join receives the launch record and its clear horizon.
+Frozen NPC flights save the instantaneous position, velocity and time left.
 
-**Feedback.** Trigger input can immediately play local sound, muzzle flash and
-viewmodel animation. Reload waits for authority confirmation. Aim adjusts the
-owner's field of view. An explicit result resolves keyed owner feedback.
+**Feedback.** Eligible fire and reload play on the sampled tick. A rejection retires
+the clip, sound, muzzle flash, beam and tentative launch through the action ledger.
+Replay advances the private record without playing effects or invoking gameplay.
 Accepted fire, reload and confirmed impact events reach level observers once. A hitscan weapon with an
 authored ray scene (the laser rifle's `laser_ray_prefab`) draws it like offline: the owner
 predicts it from the viewmodel muzzle to its own camera hit and drops it with a rejected
@@ -1333,7 +1358,7 @@ presentation code can subscribe to `player_world.combat.presented(actor, event, 
 damage, range, charges, ammo types and animation names as for offline play. The network
 profile reads those exported settings from a detached instance. Keep viewmodel animation
 tracks visual. Use a `CogitoProjectile` scene with mesh geometry for a launch, and a
-pickup scene with a `PickupComponent` for recovery. To add a different behavior, extend
+pickup scene with a `PickupComponent` for recovery. These settings provide the owner preview, shared ballistic trajectory, authoritative impact and ordinary damage, element and quest receivers. To add a different behavior, extend
 `net_wield_profile.gd` and the authority action in `net_wield.gd`. Add a recipient-side
 effect only if the existing visual events are insufficient. Game-specific destructibles
 can publish their result with the MP2 state adapter contract above.

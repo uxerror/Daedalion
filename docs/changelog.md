@@ -4,7 +4,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Breaking changes
 
-- Multiplayer peers must match protocol 26 and the server’s content version. Eligible owners receive a 612-byte avatar-only v6 movement checkpoint plus records for active contacts. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
+- Multiplayer peers must match protocol 27 and the server’s content version. Eligible owners receive a 612-byte avatar-only v6 movement checkpoint plus records for active contacts. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
 - Multiplayer worlds use layout 1 with separate world, level and player records in the v2 JSON envelope. Solo slots keep their 1.3.1 format. Import a solo slot into a new world to designate its owner. See [Saves](saves.md#multiplayer-saves) and [world generations](save-format.md#multiplayer-world-generations).
 
 ## Added
@@ -14,6 +14,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 - Owners predict on-foot motion, including stairs, slides, ladders, swimming, ledge climbs, landing rolls and door-driven moving supports. Corrections replay pending commands. See [Player controller](player-controller.md#movement-step).
 
 ## Changed
+
+- Eligible fire and reload give immediate owner feedback. The ammo wheel can exchange a full magazine in a full bag when the incoming reserve frees enough space. A fired dart keeps its mesh through server confirmation and observers see one impact. [Wield input and world commits](networking.md#wield-input-and-world-commits-ns6-protocol-27).
 
 - Held objects follow the local hand with the offline spring response. Players can rotate, throw and drag a corpse by the hips or neck while the server validates the grant. [Carry and release](networking.md#carry-release-and-grip-transfer-ns5-protocol-26).
 

@@ -56,6 +56,15 @@ class HeadLook:
 			skeleton.set_bone_global_pose(bone, pose)
 
 
+func capture_members(block: NetOwnerState, tick: int) -> void:
+	block.records.clear()
+	for key in checkpoint_members:
+		var member := checkpoint_members[key]
+		block.records[key] = {"life": member.life, "payload": member.capture.call(tick)}
+	if wield.stack and wield.profile:
+		block.records[WIELD.Phase.KEY] = {"life": lifetime, "payload": wield._phase_record()}
+
+
 func bind_checkpoint_record(key: Vector2i, incarnation: int, capture: Callable) -> void:
 	checkpoint_members[key] = {"life": incarnation, "capture": capture}
 	set_generation += 1
@@ -220,8 +229,9 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 	):
 		apply_pose(frame, 1.0, false)
 		actor.reset_physics_interpolation()
-	if prediction:
-		if checkpoint:
+	if checkpoint:
+		wield.restore_phase(checkpoint)
+		if prediction:
 			prediction.queued = checkpoint
 	if not prediction or not prediction.active:
 		movement_audio.observe(timeline.latest())

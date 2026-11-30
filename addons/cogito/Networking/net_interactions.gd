@@ -30,6 +30,7 @@ var _holds := {}
 var _views := {}
 var _local_view: InteractionComponent
 var _local_hold := {}
+var _hold_start_ms := 0
 var _last_displayed := 0
 var _pending_results: Array[Dictionary] = []
 var _captured_hints: Array
@@ -130,6 +131,7 @@ func _begin_hold(action: CogitoInteractionAction) -> void:
 	cancel_hold()
 	_local_hold = make_request(action.component, action.action_id, "start")
 	if not _local_hold.is_empty():
+		_hold_start_ms = Time.get_ticks_msec()
 		dispatch(_local_hold)
 
 
@@ -158,6 +160,7 @@ func _end_hold(phase: String) -> void:
 	request.request_id = _next_id
 	request.phase = phase
 	dispatch(get_parent().actions.stamp(request))
+	_hold_start_ms = 0
 
 
 ## Send only the code typed by the owner of a local keypad interface.
@@ -212,10 +215,17 @@ func dispatch(request: Dictionary) -> void:
 		var stop := _cancel_hint.bind(owner_avatar.actor)
 		var play := Callable()
 		var policy := owner_avatar.feedback.Policy.WAIT
-		var grip := (
-			world.entities.resolve(request.get("entity_id", ""), request.get("component_key", ""))
-			as CogitoCarryableComponent
+		var component := world.entities.resolve(
+			request.get("entity_id", ""), request.get("component_key", "")
 		)
+		if component is ExtendedPickupInteraction and request.get("phase") == "release":
+			var ammo := component.pickup.slot_data.inventory_item as AmmoItemPD
+			var held_ms := Time.get_ticks_msec() - _hold_start_ms
+			if ammo and _hold_start_ms > 0 and held_ms >= component.hold_time * 1000:
+				owner_avatar.wield.preview_top_up(
+					"wield/" + key, ammo, component.pickup.slot_data.quantity
+				)
+		var grip := component as CogitoCarryableComponent
 		var prediction := owner_avatar.prediction
 		if grip and prediction and prediction.active and request.phase == "act":
 			var seq: int = request.sequence
@@ -511,7 +521,9 @@ func _act(
 	var quests: Node = get_parent().quests
 	var previous: String = quests.signal_subject
 	quests.signal_subject = pic.player.get_meta(&"net_player_id")
-	var result := ACTIONS.commit(node, action, pic, request.get("payload"))
+	var result := ACTIONS.commit(
+		node, action, pic, request.get("payload"), "wield/interact/%d" % request.request_id
+	)
 	quests.signal_subject = previous
 	get_parent().inventory.flush_actor(pic.player)
 	if result.get("view") in ["keypad", "read"]:

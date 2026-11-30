@@ -719,3 +719,36 @@ throws (`net_physics_actions_test`), and both bone addresses (`net_npc_test`).
 integrates the actor and free crate independently from the checkpoint and checks aim,
 effects, packets, stamina and live-body velocity. A second case equips a rifle,
 throws and holds primary through grant loss and re-equipment.
+
+## NS6 wield and world commits
+
+`net_wield_phase_test.gd` runs one owner, an authority and a second observer on the
+memory transport. The 16 and 150 ms round trips use ±10 ms jitter. The test records both
+the input sample and first effect on the physics clock, checks the next acknowledgement,
+then follows a recoverable dart to one impact and pickup. Flight error compares the
+displayed owner position with an independent server sample at the same launch age or
+bound room tick. Pushing the observer display clock 100 ticks ahead tests the clear horizon.
+The suite also checks four fire-rejection causes, three reload interruptions, a full-bag
+ammo exchange, a held world-ammo pickup, a rejected dart and a trigger with no fire intent.
+
+`net_prediction_test.gd` corrects a 0.30 m push while the owner turns and fires. It
+checks aim, live effects, outbound packets and authority state across replay.
+`net_vendor_delivery_test.gd` and `net_inventory_test.gd` contest a dispenser, the last
+vendor item and the same pickup from independent clients. The damage, elemental, death,
+quest and world restart suites exercise the ordinary receivers and saved NPC flights.
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns6` for the
+fire/reload route, dart recovery, a two-client last-item purchase and fire replay
+measurements at both RTTs. For an isolated CPU sample use `--scenario measure
+--measure-route fire --seconds 5 --rtt 150`. The route injects a 0.30 m error once
+per second while the owner turns, fires and reloads. The measurement inherits the movement switches. With owner prediction off the fire
+route still checks the authority outcomes and reports an empty replay population.
+
+For a visual pass, open two players in Laboratory and apply 150 ms RTT. Move and turn
+with the rifle, hold sights, fire one shot and start a reload. Watch the owner FOV,
+magazine, single muzzle flash, beam and reload sound. Switch weapon or take a carry
+grant halfway through reloading. Hold primary through release of the grant and press
+it again. With the pistol holstered and the inventory full, choose an alternate ammo
+type whose reserve stack will be consumed. Fire the final recoverable dart across a
+target visible in both windows. Collect its one shared pickup. Have both players buy
+the last vendor item and compare their balances and the item on the dispensing pad.

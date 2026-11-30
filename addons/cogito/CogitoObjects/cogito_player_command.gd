@@ -81,8 +81,10 @@ var has_control: bool = true
 var toggle_crouch: bool
 ## Online equip generation acknowledged by the owner. Encoded only by the network channel.
 var wield_generation: int
-## Owner previewed an automatic shot on this command. Server cadence is independent.
-var fire_preview := false
+## Sampled shot occurrence. Authority validates the trigger, generation and cadence.
+var fire_intent := false
+## Fractional room observation tick displayed when sampling this occurrence.
+var fire_view_tick := -1.0
 ## Down state at the sampling boundary, one bit per Action.
 var held: int
 ## Ordered presses and releases preserve two taps or a press/release within one tick.

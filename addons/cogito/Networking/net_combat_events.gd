@@ -196,7 +196,8 @@ func present(
 	profile: PROFILE,
 	event: StringName,
 	point: Vector3,
-	normal: Vector3
+	normal: Vector3,
+	resources: Array = []
 ) -> AudioStreamPlayer3D:
 	presented.emit(actor, event, point)
 	if event == &"impact":
@@ -205,7 +206,7 @@ func present(
 	var sound := profile.reload_sound if event == &"reload" else profile.fire_sound
 	var audio := CogitoAudio.play_sound_3d_in(actor, sound, point) if sound else null
 	if profile.kind in [&"rifle", &"pistol"] and event == &"fire":
-		_flash(actor, point)
+		resources.append(_flash(actor, point))
 	return audio
 
 
@@ -219,7 +220,7 @@ func beam(actor: Node3D, profile: PROFILE, start: Vector3, end: Vector3) -> Node
 	return ray
 
 
-func _flash(actor: Node3D, point: Vector3) -> void:
+func _flash(actor: Node3D, point: Vector3) -> OmniLight3D:
 	var flash := OmniLight3D.new()
 	# A replica NPC has processing disabled; an inherited mode would freeze the fade
 	# tween and leave the light on at full energy.
@@ -230,6 +231,7 @@ func _flash(actor: Node3D, point: Vector3) -> void:
 	flash.create_tween().tween_property(flash, "light_energy", 0.0, 0.06).finished.connect(
 		flash.queue_free
 	)
+	return flash
 
 
 func _impact(

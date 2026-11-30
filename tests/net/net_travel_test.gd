@@ -741,6 +741,8 @@ func test_lab_loot_deadline_and_ballistic_step_survive_frozen_restart(_timeout :
 	assert_float(fridge.timer.time_left).is_equal(left)
 	assert_int(_server.disconnect_session()).is_equal(OK)
 	await get_tree().process_frame
+	# A new server sets preload grace deadlines on its own monotonic clock.
+	_now = Time.get_ticks_msec()
 	_boot(false, options)
 	room = _server.player_world.travel.levels[path]
 	fridge = room.active_level().get_node(fridge_path)

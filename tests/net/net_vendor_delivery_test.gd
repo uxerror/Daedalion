@@ -211,3 +211,54 @@ func test_vendor_rejections_and_sale() -> void:
 	assert_bool(vendor.is_dispensing).is_false()
 	assert_dict(_sounds).is_empty()
 	assert_dict(_poses).is_empty()
+
+
+func test_two_windows_request_same_dispenser_revision_once(
+	vending: bool, _test_parameters := [[false], [true]]
+) -> void:
+	var address := BUTTON
+	var point: Vector3 = _level_root.get_node("Vendor").to_global(Vector3(0.4, 0.1, 1.5))
+	var vendor := _level_root.get_node("Vendor")
+	if vending:
+		vendor.amount_remaining = 1
+	else:
+		address = "Button/Use"
+		point = Vector3(7.3, 0.1, -12.1)
+		var zone := preload("res://addons/cogito/Scripts/cogito_spawnzone.gd").new()
+		zone.spawn_area = CollisionShape3D.new()
+		zone.spawn_area.shape = BoxShape3D.new()
+		zone.add_child(zone.spawn_area)
+		zone.object_to_spawn = load(POTION)
+		zone.position = Vector3(0, 2, 2)
+		_level_root.get_node("Button").pressed.connect(zone._on_generic_button_pressed)
+		_level_root.add_child(zone)
+	_open(false)
+	var clients := [_observer(2), _observer(3)]
+	var results := []
+	var requests := []
+	for client: Facade in clients:
+		var actor := _server.player_world.avatar_for(client.local_player_id()).actor
+		actor.player_currencies.credits.value_current = 20
+		await _near(client, point)
+		var actions := client.player_world.interactions
+		actions.result_received.connect(results.append)
+		requests.append(
+			actions.make_request(client.player_world.active_level().get_node(address), &"interact")
+		)
+	for index in clients.size():
+		clients[index].player_world.interactions.dispatch(requests[index])
+	_pump()
+	assert_int(results.size()).is_equal(2)
+	assert_int(results.filter(func(row): return row.ok).size()).is_equal(1)
+	await get_tree().create_timer(vendor.spawn_delay + 0.1).timeout
+	_pump()
+	var total := 0.0
+	for client: Facade in clients:
+		total += client.local_player().player_currencies.credits.value_current
+		assert_array(client.local_player().inventory_data.find_slots("Health Potion")).is_empty()
+	for branch in _branches:
+		var level := branch.player_world.active_level()
+		assert_int(_poses.get(level.get_instance_id(), []).size()).is_equal(1)
+		assert_object(branch.player_world.world.entities.live_object("runtime:1")).is_not_null()
+		assert_object(branch.player_world.world.entities.live_object("runtime:2")).is_null()
+	assert_float(total).is_equal(35.0 if vending else 40.0)

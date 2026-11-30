@@ -68,6 +68,7 @@ class Route:
 	var wait_ticks := 0
 	var anchor := Vector3.ZERO
 	var bounded := true
+	var firing := false
 
 	func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 		var cmd := super.sample(actor, seq)
@@ -95,6 +96,13 @@ class Route:
 			cmd.held = 1 << ACTION.SPRINT
 		elif phase >= 80:
 			cmd.held = 1 << ACTION.CROUCH
+		if firing:
+			cmd.move = Vector2.ZERO
+			cmd.held = 1 << ACTION.SECONDARY
+			if phase in [10, 28, 46]:
+				cmd.add_edge(ACTION.PRIMARY)
+			if phase == 70:
+				cmd.add_edge(ACTION.RELOAD)
 		if phase == 40:
 			cmd.held |= 1 << ACTION.JUMP
 			cmd.add_edge(ACTION.JUMP)
@@ -159,6 +167,8 @@ func _prepare() -> void:
 				_room.mark_teleport(record.player_id)
 				if record.peer_id == 1:
 					_actor = player
+			if _prop_driver.route == "fire":
+				_stage_fire(record)
 			if _grip_driver.route:
 				_stage_grip(record)
 			if record.display_name == "P1" and _rider_room():
@@ -182,7 +192,7 @@ func _prepare() -> void:
 
 
 func _impair(peer: MultiplayerPeer, source: int) -> void:
-	var channels := [0, 1, 2] if _grip_driver.route else [1]
+	var channels := [0, 1, 2] if _grip_driver.route or _prop_driver.route == "fire" else [1]
 	for channel: int in channels:
 		var options := Schedule.profile(int(args["--rtt"]))
 		if _grip_driver.route == "carry":
@@ -196,6 +206,24 @@ func _rider() -> bool:
 
 func _rider_room() -> bool:
 	return args["--measure-scene"] == Travel.LOBBY and _prop_driver.route != "sofa"
+
+
+func _stage_fire(record: Dictionary) -> void:
+	var avatar = _room.avatar_for(record.player_id)
+	avatar.actor.position = Vector3(3, 0.801, 0)
+	_room.mark_teleport(record.player_id)
+	avatar.feedback.committed.connect(_shot_result)
+	for asset in ["LaserRifle", "LaserAmmo"]:
+		var slot := InventorySlotPD.new()
+		slot.inventory_item = load("res://addons/cogito/InventoryPD/Items/Cogito_%s.tres" % asset)
+		Grid.insert(avatar.actor.inventory_data, slot, 2 if asset == "LaserAmmo" else 1, false)
+		if asset == "LaserRifle":
+			var rifle: InventorySlotPD = (
+				avatar.actor.inventory_data.find_slots(slot.inventory_item.name)[0]
+			)
+			rifle.inventory_item.charge_current = 3
+			avatar.wield.equip(rifle)
+	_room.inventory.flush_actor(avatar.actor)
 
 
 func _stage_grip(record: Dictionary) -> void:
@@ -312,6 +340,7 @@ func _begin() -> void:
 	_start_point = _actor.global_position
 	_previous_eye = _actor.camera.global_position
 	_last_point = _actor.global_position
+	_driver.firing = _prop_driver.route == "fire"
 	_driver.anchor = _actor.global_position
 	_driver.bounded = args.get("--measure-route", "steady") == "steady"
 	_first_sequence = _actor.last_consumed_sequence + 1
@@ -433,6 +462,8 @@ func _tick() -> void:
 		_worst_interval = maxi(_worst_interval, _tick_start - _previous_start)
 	_previous_start = _tick_start
 	if CogitoNet.is_server():
+		if _prop_driver.route == "fire" and _ticks.size() % 60 == 28:
+			_room._avatars.values()[0].actor.position.x += 0.30
 		_samples.authority(_room, _grip_driver.route != "")
 		_record_grip_outcome()
 	if _target_name and _prop_driver.route.begins_with("barrel"):

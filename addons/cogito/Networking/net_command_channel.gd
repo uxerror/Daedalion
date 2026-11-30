@@ -5,9 +5,12 @@ const Intent := preload("net_grip_intent.gd")
 const REDUNDANCY := 4
 const MAX_EDGES := 32
 const GENERATION_BYTES := 4
-const MAX_FRAME := CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES
+const VIEW_BYTES := 8
+const MAX_FRAME := (
+	CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES + VIEW_BYTES
+)
 const ACTION := CogitoPlayerCommand.Action
-const FIRE_PREVIEW := 1 << 29
+const FIRE_INTENT := 1 << 29
 const MOVEMENT_MASK := (1 << (ACTION.FREE_LOOK + 1)) - 1
 const TRIGGER_MASK := (1 << ACTION.PRIMARY) | (1 << ACTION.SECONDARY)
 const WIELD_MASK := TRIGGER_MASK | (1 << ACTION.RELOAD) | (1 << ACTION.CHANGE_AMMO)
@@ -57,6 +60,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 				break
 	var intent: Intent = command.get_meta(Intent.META) if command.has_meta(Intent.META) else null
 	var trailer := Intent.BYTES if intent else 0
+	if command.fire_intent:
+		trailer += VIEW_BYTES
 	frame.resize(CogitoPlayerCommand.HEADER_SIZE + count + GENERATION_BYTES + trailer)
 	frame.encode_u32(0, command.sequence)
 	frame.encode_float(4, command.move.x)
@@ -68,8 +73,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	var buttons := command.held & (WIRE_MASK | flags)
 	if intent:
 		buttons |= Intent.FLAG
-	if command.fire_preview:
-		buttons |= FIRE_PREVIEW
+	if command.fire_intent:
+		buttons |= FIRE_INTENT
 	if command.toggle_crouch:
 		buttons |= CogitoPlayerCommand.TOGGLE_CROUCH
 	if not command.has_control:
@@ -85,6 +90,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	frame.encode_u32(pos, command.wield_generation)
 	if intent:
 		intent.write(frame, pos + GENERATION_BYTES)
+	if command.fire_intent:
+		frame.encode_double(frame.size() - VIEW_BYTES, command.fire_view_tick)
 
 
 ## Rejects malformed packets atomically and limits wire input to movement and wield actions.
@@ -145,18 +152,26 @@ static func _read_frame(
 	var buttons := data.decode_u32(pos + 24)
 	command.has_control = (buttons & CogitoPlayerCommand.SUPPRESSED) == 0
 	command.toggle_crouch = (buttons & CogitoPlayerCommand.TOGGLE_CROUCH) != 0
-	command.fire_preview = (buttons & FIRE_PREVIEW) != 0
+	command.fire_intent = (buttons & FIRE_INTENT) != 0
 	command.held = (
 		buttons
 		& ~(
 			Intent.FLAG
-			| FIRE_PREVIEW
+			| FIRE_INTENT
 			| CogitoPlayerCommand.SUPPRESSED
 			| CogitoPlayerCommand.TOGGLE_CROUCH
 		)
 	)
 	Intent.clear(command)
 	var end := pos + size - GENERATION_BYTES
+	command.fire_view_tick = -1.0
+	if command.fire_intent:
+		end -= VIEW_BYTES
+		if not command.has_control or end < pos + CogitoPlayerCommand.HEADER_SIZE:
+			return false
+		command.fire_view_tick = data.decode_double(end + GENERATION_BYTES)
+		if not is_finite(command.fire_view_tick) or command.fire_view_tick < -1:
+			return false
 	if buttons & Intent.FLAG:
 		end -= Intent.BYTES
 		if not command.has_control or end < pos + CogitoPlayerCommand.HEADER_SIZE:

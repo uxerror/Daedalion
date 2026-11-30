@@ -146,7 +146,17 @@ func _verify_replay(block: NetOwnerState) -> void:
 	var audio_tick: int = _owner.movement_audio._previous.tick
 	var clip := _owner.actor.animationPlayer.current_animation
 	var clip_time := _owner.actor.animationPlayer.current_animation_position if clip else 0.0
-	var wield_seq := _owner.wield._predicted_sequence
+	var wield_seq := _owner.wield.sampled_sequence
+	var link: MemoryPeer = _network[2]
+	var capturing := link.capture
+	link.capture = true
+	var sent := link.sent.size()
+	var rifle := _authority.wield.stack
+	var mag: float = rifle.inventory_item.charge_current if rifle else 0.0
+	var impulse := _authority.actor.velocity
+	var results := _authority.feedback.issued
+	var credits: CogitoCurrency = _authority.actor.player_currencies.credits
+	var balance := credits.value_current
 	var shadow := Shadow.new(_authority.actor, block.tick, block)
 	var expected := range(block.ack + 1, live_sequence + 1)
 	var references: Array[CogitoMovementState] = []
@@ -166,9 +176,16 @@ func _verify_replay(block: NetOwnerState) -> void:
 	assert_int(_owner.actor.last_consumed_sequence).is_equal(live_sequence)
 	assert_int(_driver.samples).is_equal(samples)
 	assert_int(_channel.packets).is_equal(packets)
+	assert_int(link.sent.size()).is_equal(sent)
+	link.capture = capturing
+	assert_int(_authority.feedback.issued).is_equal(results)
+	assert_float(credits.value_current).is_equal(balance)
+	assert_vector(_authority.actor.velocity).is_equal(impulse)
+	if rifle:
+		assert_float(rifle.inventory_item.charge_current).is_equal(mag)
 	assert_int(_owner.movement_audio._previous.tick).is_equal(audio_tick)
 	assert_array([_shots, _ear.jumps, _ear.feet.footsteps, _ear.feet.landings]).is_equal(noises)
-	assert_int(_owner.wield._predicted_sequence).is_equal(wield_seq)
+	assert_int(_owner.wield.sampled_sequence).is_equal(wield_seq)
 	assert_str(_owner.actor.animationPlayer.current_animation).is_equal(clip)
 	if clip:
 		assert_float(_owner.actor.animationPlayer.current_animation_position).is_equal(clip_time)

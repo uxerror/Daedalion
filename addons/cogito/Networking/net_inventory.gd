@@ -198,7 +198,14 @@ func _refresh(peer: int, publish := true) -> void:
 		_refresh_hud(actor, model)
 	var players := players_for(actor)
 	if peer != 1 and players.world.ready_for_events(peer) and players.peer_in_level(peer):
-		_state.rpc_id(peer, actor.get_meta(&"inventory_life"), model.revision, delta, false)
+		_state.rpc_id(
+			peer,
+			actor.get_meta(&"inventory_life"),
+			model.revision,
+			delta,
+			false,
+			actor.get_meta(&"net_wield")._inventory_seed()
+		)
 
 
 func _refresh_hud(actor: CogitoPlayer, model: STOCK) -> void:
@@ -223,12 +230,17 @@ func baseline(peer: int) -> void:
 		_refresh(peer, false)
 		var fields := model.snapshot.duplicate()
 		_state.rpc_id(
-			peer, model.data.owner.get_meta(&"inventory_life"), model.revision, fields, true
+			peer,
+			model.data.owner.get_meta(&"inventory_life"),
+			model.revision,
+			fields,
+			true,
+			model.data.owner.get_meta(&"net_wield")._inventory_seed()
 		)
 
 
 @rpc("authority", "call_remote", "reliable", 2)
-func _state(life: int, revision: int, fields: Dictionary, full: bool) -> void:
+func _state(life: int, revision: int, fields: Dictionary, full: bool, phase := []) -> void:
 	if not local or local.data.owner.get_meta(&"inventory_life") != life:
 		return
 	if fields.has("money"):
@@ -236,6 +248,8 @@ func _state(life: int, revision: int, fields: Dictionary, full: bool) -> void:
 	local.apply(fields, revision, full)
 	var slot := local.equipped_stack()
 	local.data.owner.get_meta(&"net_wield").set_owner_item(slot.inventory_item if slot else null)
+	if phase.size() == 3:
+		local.data.owner.get_meta(&"net_wield")._install_phase(phase[0], phase[1], phase[2])
 	var hud := local.data.owner.player_hud as CogitoPlayerHudManager
 	if hud and hud.inventory_interface.quick_slots.inventory_reference == local.data:
 		hud.inventory_interface.quick_slots.on_inventory_updated(local.data)
@@ -303,6 +317,21 @@ func dispatch(request: Dictionary) -> void:
 		var avatar: Variant = players_for(actor).actions.local_avatar()
 		if not avatar:
 			return
+		if request.get("op") == "ammo" and request.get("args") is Array:
+			var args: Array = request.args
+			if (
+				args.size() == 3
+				and args[0] is int
+				and args[0] >= 0
+				and args[1] is int
+				and args[2] is int
+			):
+				if valid_stack(local, args):
+					avatar.wield.preview_selection(
+						"wield/inventory/%d" % request.request_id,
+						local.data.inventory_slots[args[0]].inventory_item,
+						args[2]
+					)
 		var stop := Callable()
 		if request.get("op") == "close":
 			stop = _close_cancelled.bind(actor, avatar.lifetime, request.binding, request.args)
@@ -415,14 +444,14 @@ func _evaluate(peer: int, model: STOCK, req: Dictionary) -> String:
 	var actor := model.data.owner as CogitoPlayerAdvanced
 	if (actor.is_dead or not actor.can_act() or actor.network_input_blocked) and req.op != "close":
 		return "Actor busy"
-	var reason := _operate(peer, model, req.op, req.args)
+	var reason := _operate(peer, model, req.op, req.args, "wield/inventory/%d" % req.request_id)
 	if reason.is_empty():
 		_refresh(peer)
 		model.data.inventory_updated.emit(model.data)
 	return reason
 
 
-func _operate(peer: int, model: STOCK, op: String, args: Array) -> String:
+func _operate(peer: int, model: STOCK, op: String, args: Array, key: String) -> String:
 	var inv := model.data
 	if op in ["put", "take", "external_move", "take_all", "close"]:
 		return players_for(model.data.owner).containers.transaction(peer, model, op, args)
@@ -434,7 +463,9 @@ func _operate(peer: int, model: STOCK, op: String, args: Array) -> String:
 	if not valid_stack(model, args):
 		return "Stack changed"
 	if op == "ammo":
-		return inv.owner.get_meta(&"net_wield").select_ammo(inv.inventory_slots[args[0]], args[2])
+		return inv.owner.get_meta(&"net_wield").select_ammo(
+			inv.inventory_slots[args[0]], args[2], key
+		)
 	return _stack_op(model, op, args)
 
 

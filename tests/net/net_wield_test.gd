@@ -1,78 +1,4 @@
-extends "memory_session_suite.gd"
-
-const GRID := preload("res://addons/cogito/Networking/net_grid.gd")
-const ACTION := CogitoPlayerCommand.Action
-const LaserRay := preload("res://addons/cogito/PackedScenes/laser_ray.gd")
-
-var _server: Facade
-var _owner: Facade
-var _other: Facade
-var _actor: CogitoPlayerAdvanced
-var _sequence := 1000
-
-var _previous: Node
-var _level_root: Node3D
-
-
-func before_test() -> void:
-	_previous = get_tree().current_scene
-	_level_root = preload("process_arena.tscn").instantiate()
-	get_tree().root.add_child(_level_root)
-	get_tree().current_scene = _level_root
-
-
-func after_test() -> void:
-	super.after_test()
-	get_tree().current_scene = _previous
-	_level_root.free()
-
-
-func _open(listen := false) -> void:
-	_server = _branch(1, _level_root)
-	var config := {"save_dir": create_temp_dir("wield-%d" % Time.get_ticks_usec())}
-	assert_int(_server.host(config) if listen else _server.start_server(config)).is_equal(OK)
-	var start := Transform3D(Basis.IDENTITY, Vector3(5.3, 0.1, -12.6))
-	_server.player_world.bind_level(_level_root, start, "arena")
-	_owner = _observer(2)
-	_other = _observer(3)
-	_actor = _server.player_world.avatar_for(_owner.local_player_id()).actor
-	_actor.position = Vector3(-24, 0.1, -3)
-	_actor.inventory_data.inventory_slots.fill(null)
-
-
-func _grant(asset: String, count := 1) -> InventorySlotPD:
-	var origin := InventorySlotPD.new()
-	origin.inventory_item = load("res://addons/cogito/InventoryPD/Items/Cogito_%s.tres" % asset)
-	assert_int(GRID.insert(_actor.inventory_data, origin, count, false)).is_equal(count)
-	_server.player_world.inventory.flush_actor(_actor)
-	_pump()
-	return _actor.inventory_data.find_slots(origin.inventory_item.name)[0]
-
-
-func _equip(slot: InventorySlotPD, wrong := false) -> void:
-	_server.player_world.inventory.flush_actor(_actor)
-	_pump()
-	var api := _owner.player_world.inventory
-	var replica := api.local.data.inventory_slots[slot.origin_index]
-	var id := api.local.id_of(replica)
-	var request := api.make_request("use", [slot.origin_index, id + int(wrong)])
-	api.dispatch(request)
-	api.dispatch(request)
-	_pump()
-
-
-func _tick(edge: int, delta := 1.0 / 60, held := 0, stale := false) -> void:
-	var wield := _server.player_world.avatar_for(_owner.local_player_id()).wield
-	var command := CogitoPlayerCommand.new()
-	_sequence += 1
-	command.sequence = _sequence
-	command.wield_generation = wield.generation - int(stale)
-	command.held = held
-	if edge >= 0:
-		command.add_edge(edge)
-	_actor.current_command = command
-	wield.tick(delta)
-	_pump()
+extends "wield_session_suite.gd"
 
 
 func test_hitscan_rate_empty_private_ammo_and_reload(_timeout := 20000) -> void:
@@ -249,8 +175,10 @@ func test_pistol_ammo_quickslot_and_predicted_rejection(_timeout := 15000) -> vo
 	var submenu := local_item.get_quickslot_set(actor.player_interaction_component)
 	assert_bool(submenu.activate(1, actor)).is_true()
 	_pump()
-	assert_int(local_item.current_ammo_type).is_equal(1)
-	assert_float(local_item.charge_current).is_zero()
+	var preview := _owner.player_world.actions.local_avatar().wield.projected
+	assert_int(preview.decode_s32(Phase.Field.INDEX * 4)).is_equal(1)
+	assert_float(Phase.charge(preview)).is_zero()
+	assert_int(local_item.current_ammo_type).is_zero()
 	assert_bool(own.snapshot.reloading).is_true()
 	_tick(-1, 5.0)
 	assert_float(local_item.charge_current).is_equal(3.0)
@@ -261,6 +189,7 @@ func test_pistol_ammo_quickslot_and_predicted_rejection(_timeout := 15000) -> vo
 	var cmd := CogitoPlayerCommand.new()
 	cmd.sequence = _sequence + 1
 	cmd.add_edge(ACTION.PRIMARY)
+	cmd.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(cmd, 1.0)
 	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
 		ACTION.PRIMARY, cmd.sequence
@@ -331,13 +260,6 @@ func test_owner_viewmodel_stays_visible_when_firing_after_equip(_timeout := 1500
 	assert_bool(mesh.visible).is_true()
 
 
-func _rays(branch: Facade) -> Array[Node]:
-	var level := branch.player_world.active_level()
-	return level.find_children("*", "", true, false).filter(
-		func(node: Node) -> bool: return node.get_script() == LaserRay
-	)
-
-
 func test_rifle_draws_laser_ray_for_owner_and_observers(_timeout := 15000) -> void:
 	_open()
 	var rifle := _grant("LaserRifle")
@@ -348,6 +270,7 @@ func test_rifle_draws_laser_ray_for_owner_and_observers(_timeout := 15000) -> vo
 	var cmd := CogitoPlayerCommand.new()
 	cmd.sequence = _sequence + 1
 	cmd.add_edge(ACTION.PRIMARY)
+	cmd.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(cmd, 1.0)
 	# Offline the rifle draws its laser_ray_prefab from the muzzle on every shot.
 	assert_int(_rays(_owner).size()).is_equal(1)
@@ -390,8 +313,11 @@ func test_accepted_top_up_plays_spatial_sound_once(
 	var command := CogitoPlayerCommand.new()
 	command.sequence = _sequence + 1
 	command.add_edge(ACTION.RELOAD)
+	command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(command, 1.0)
+	assert_int(sounds.size()).is_equal(1)
 	_tick(ACTION.RELOAD)
+	command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(command, 1.0)
 	var expected := []
 	for branch: Facade in viewers:
@@ -417,12 +343,14 @@ func test_stone_switch_presents_one_live_reload_to_both_views() -> void:
 	animator.animation_started.connect(func(clip): clips.append(clip))
 	var submenu := item.get_quickslot_set(actor.player_interaction_component)
 	assert_bool(submenu.activate(1, actor)).is_true()
+	assert_array(own_events).contains_exactly([&"reload"])
+	assert_array(other_events).is_empty()
 	_pump()
 	var wield := _owner.player_world.avatar_for(id).wield
 	assert_str(wield._view.animation.current_animation).is_equal(wield.profile.reload_clip)
-	assert_float(item.charge_current).is_zero()
+	assert_float(Phase.charge(wield.projected)).is_zero()
 	_tick(-1, wield.profile.reload_seconds / 2)
-	assert_float(item.charge_current).is_zero()
+	assert_float(Phase.charge(wield.projected)).is_zero()
 	_tick(-1, wield.profile.reload_seconds)
 	assert_float(item.charge_current).is_equal(3.0)
 	assert_array(own_events).contains_exactly([&"reload"])
@@ -430,7 +358,7 @@ func test_stone_switch_presents_one_live_reload_to_both_views() -> void:
 	assert_array(clips).contains_exactly([&"Pistol_Reload"])
 
 
-func test_rejected_reload_has_no_owner_feedback() -> void:
+func test_ineligible_reload_is_silent_and_server_rejection_stops_tentative_clip() -> void:
 	_open()
 	var pistol := _grant("Pistol")
 	_equip(pistol)
@@ -453,12 +381,14 @@ func test_rejected_reload_has_no_owner_feedback() -> void:
 		command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 		command.add_edge(ACTION.RELOAD)
 		remote.predict(command, 5.0)
-		assert_str(remote._view.animation.current_animation).is_not_equal(
-			remote.profile.reload_clip
+		var previewing: bool = (
+			remote._view.animation.current_animation == remote.profile.reload_clip
 		)
+		assert_bool(previewing).is_equal(attempt == 2)
 		_tick(ACTION.RELOAD)
 		assert_bool(_owner.player_world.inventory.local.snapshot.reloading).is_false()
-	assert_array(events).is_empty()
+	assert_array(events).contains_exactly([&"reload"])
+	assert_bool(remote._view.animation.is_playing()).is_false()
 
 
 func test_reload_interrupting_equip_shows_the_pistol_mesh() -> void:

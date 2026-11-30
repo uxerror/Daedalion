@@ -87,7 +87,7 @@ func claim_command(avatar: Avatar, command: CogitoPlayerCommand) -> void:
 			edges.append(edge)
 			if edges.size() == Channel.MAX_EDGES:
 				break
-	if command.fire_preview and ACTION.PRIMARY not in edges:
+	if command.fire_intent and ACTION.PRIMARY not in edges:
 		edges.append(128 | ACTION.PRIMARY)
 	if not edges.is_empty():
 		_claim.rpc_id(
@@ -137,7 +137,9 @@ func _for_peer(peer: int) -> Avatar:
 	return players.avatar_for(record.get("player_id", ""))
 
 
-func publish(peer: int, key: String, reason: String, sequence: int, revision: int) -> Dictionary:
+func publish(
+	peer: int, key: String, reason: String, sequence: int, revision: int, phase := PackedByteArray()
+) -> Dictionary:
 	var avatar := _for_peer(peer)
 	if (
 		not avatar
@@ -149,6 +151,8 @@ func publish(peer: int, key: String, reason: String, sequence: int, revision: in
 	if reason in ["Stale life", "Stale pose revision", "Command expired", "Old request", "Travel"]:
 		status = "superseded"
 	var row := avatar.feedback.seal(key, sequence, get_parent()._tick, status, reason)
+	if not phase.is_empty() and not row.has("phase"):
+		row.phase = phase
 	if peer == 1:
 		avatar.feedback.receive([row])
 		avatar.feedback.acknowledge(row.serial)

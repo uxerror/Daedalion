@@ -488,6 +488,13 @@ func _inventory_stage(order: Dictionary) -> void:
 				actor.inventory_data.inventory_updated.emit(actor.inventory_data)
 			"box":
 				point.z = -0.5
+			"last_item":
+				point = $Vendor.to_global(Vector3(0.4 if first else -0.2, 0.1, 1.5))
+				actor.player_currencies.credits.value_current = 20
+				players.inventory.flush_actor(actor)
+				if first:
+					$Vendor.amount_remaining = 1
+					$Vendor.net_changed.emit(&"stock")
 			"vendor":
 				point = $Vendor.to_global(Vector3(0.4, 0.1, 1.5)) if first else Vector3(31, 0.1, 2)
 			"potion":
@@ -829,6 +836,9 @@ func _execute(order: Dictionary) -> void:
 			_inventory_order(order)
 		"close_box":
 			CogitoNet.local_player().player_hud.set_inventory_visibility(false)
+		"prepare_purchase":
+			var api := CogitoNet.player_world.interactions
+			_pickup_request = api.make_request($Vendor/GenericButton/BasicInteraction, &"interact")
 		"prepare_pickup":
 			var api := CogitoNet.player_world.interactions
 			_pickup_request = api.make_request($LooseItem/PickupComponent, &"interact")

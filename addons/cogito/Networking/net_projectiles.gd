@@ -1,11 +1,12 @@
 extends Node
-## Authority sweeps each ballistic step. Observers integrate only a mesh with no physics body.
+## Authority sweeps each ballistic step. Views sample the launch on the room clock.
 
 ## A new or baselined flight. Dedicated authority supplies a null visual.
 signal launched(id: int, visual: Node3D)
 ## A live flight ended on impact, expiry or loss of its shooter.
 signal ended(id: int, impact: bool)
 
+const Ballistic := preload("net_ballistic_path.gd")
 const STOCK := preload("net_stock.gd")
 const PROFILE := preload("net_wield_profile.gd")
 const COMBAT := preload("net_combat_events.gd")
@@ -16,11 +17,22 @@ var element_contact_policy: Callable
 
 var _serial := 0
 var _flights := {}
+var _tentative := {}
+
+
+func _ready() -> void:
+	# Seal the segment after Players advances the room clock and commits launches.
+	process_physics_priority = 101
 
 
 ## Launch only from the equipped server definition and its current ammo selection.
 func launch(
-	shooter: String, life: int, stack: InventorySlotPD, profile: PROFILE, aim: Transform3D
+	shooter: String,
+	life: int,
+	stack: InventorySlotPD,
+	profile: PROFILE,
+	aim: Transform3D,
+	key := ""
 ) -> bool:
 	var item := stack.inventory_item as WieldableItemPD
 	var index := item.current_ammo_type
@@ -32,6 +44,8 @@ func launch(
 	var row := {
 		"shooter": shooter,
 		"life": life,
+		"key": key,
+		"revision": get_parent().avatar_for(shooter).revision,
 		"item": STOCK.definition(item).resource_path,
 		"index": index,
 		"pos": aim.origin,
@@ -74,6 +88,8 @@ func _launch(row: Dictionary, scene: PackedScene, damage: float, pickup: Invento
 		row.erase("muzzle")
 		row.erase("carry_template")
 	var lifespan := template.get_node_or_null("Lifespan") as Timer
+	row.launch_tick = get_parent()._tick
+	row.rate = Engine.physics_ticks_per_second
 	var gravity: Vector3 = ProjectSettings.get_setting("physics/3d/default_gravity_vector")
 	gravity *= float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 	row.gravity = gravity * template.gravity_scale
@@ -95,15 +111,33 @@ func _launch(row: Dictionary, scene: PackedScene, damage: float, pickup: Invento
 		flight.pickup = STOCK.copy_stack(pickup, 1)
 	template.free()
 	for peer: int in get_parent().observers():
-		_spawn.rpc_id(peer, get_parent().world.entities.epoch, row)
+		var public_row := row.duplicate()
+		if row.has("shooter") and get_parent().avatar_for(row.shooter).wield.owner_peer != peer:
+			public_row.erase("key")
+		_spawn.rpc_id(peer, get_parent().world.entities.epoch, public_row)
 	return true
 
 
 func _create(row: Dictionary, template: Node3D) -> Dictionary:
 	var visual: Node3D
+	var owner_view := {}
 	if not multiplayer.is_server() or get_parent().local_actor:
-		visual = _visual(row, template)
-	var flight := {"row": row, "visual": visual}
+		var key: String = row.get("key", "")
+		var trial: Dictionary = _tentative.get(key, {})
+		if not trial.is_empty() and trial.life == row.life and trial.revision == row.revision:
+			visual = trial.visual
+			_tentative.erase(key)
+			visual.global_basis = row.basis
+			if not multiplayer.is_server():
+				owner_view = trial
+				owner_view.row = row
+				owner_view.stopped = false
+				_present_owner(owner_view)
+		else:
+			visual = _visual(row, template)
+	var flight := {"row": row, "visual": visual, "clear_tick": row.launch_tick}
+	if not owner_view.is_empty():
+		flight.owner_view = owner_view
 	get_parent().world.entities.simulation.bind_flight(row.id, row)
 	_flights[row.id] = flight
 	launched.emit(row.id, visual)
@@ -140,12 +174,70 @@ func _visual(row: Dictionary, template: Node3D) -> Node3D:
 	return visual
 
 
+## Owner mesh exists before delivery. Its ray may stop the visual, never apply a hit.
+func preview(
+	key: String, actor: CogitoPlayerAdvanced, item: WieldableItemPD, profile: PROFILE
+) -> void:
+	var index := item.current_ammo_type
+	if index < 0 or index >= profile.projectiles.size() or not profile.projectiles[index]:
+		return
+	var template := profile.projectiles[index].instantiate() as CogitoProjectile
+	if not template:
+		return
+	var aim := actor.get_aim_transform()
+	var gravity: Vector3 = ProjectSettings.get_setting("physics/3d/default_gravity_vector")
+	var frame := Engine.get_physics_frames()
+	var clock: RefCounted = get_parent().world.clock
+	var tick: int = maxi(0, clock.latest + frame - clock.physics_frame)
+	var predictor := actor.owner_prediction
+	if predictor and predictor.active:
+		tick = predictor.baseline.tick + actor.current_command.sequence - predictor.baseline.ack
+	var row := {
+		"launch_tick": tick,
+		"rate": Engine.physics_ticks_per_second,
+		"pos": aim.origin,
+		"velocity": -aim.basis.z.normalized() * profile.speed,
+		"gravity":
+		(
+			gravity
+			* float(ProjectSettings.get_setting("physics/3d/default_gravity"))
+			* template.gravity_scale
+		),
+		"basis": aim.basis.orthonormalized() * profile.muzzle_basis
+	}
+	if profile.kind == &"throw":
+		row.basis *= template.basis
+	var avatar: Variant = get_parent().actions.local_avatar()
+	_tentative[key] = {
+		"visual": _visual(row, template),
+		"actor": actor,
+		"row": row,
+		"life": avatar.lifetime,
+		"revision": avatar.revision,
+		"stopped": false,
+		"start_frame": frame,
+		"shown_tick": tick
+	}
+	template.free()
+
+
+func cancel_preview(key: String) -> void:
+	if _tentative.has(key):
+		_tentative[key].visual.queue_free()
+		_tentative.erase(key)
+
+
 ## Capture ballistic simulation without a view node. Record whether a recoverable pickup exists.
 func capture() -> Array[Dictionary]:
 	var records: Array[Dictionary] = []
 	for flight: Dictionary in _flights.values():
 		var fields := flight.duplicate()
 		fields.row = flight.row.duplicate()
+		fields.row.pos = Ballistic.position(flight.row, flight.clear_tick)
+		fields.row.velocity = Ballistic.velocity(flight.row, flight.clear_tick)
+		for field: String in ["key", "revision", "launch_tick", "rate"]:
+			fields.row.erase(field)
+		fields.erase("clear_tick")
 		fields.erase("visual")
 		fields.pickup = flight.has("pickup")
 		records.append(fields)
@@ -155,7 +247,9 @@ func capture() -> Array[Dictionary]:
 ## An old player life expires on disconnect. NPCs can resume a flight in their restored world.
 func restore(records: Array) -> Error:
 	for fields: Dictionary in records:
-		var row: Dictionary = fields.row
+		var row: Dictionary = fields.row.duplicate()
+		row.launch_tick = get_parent()._tick
+		row.rate = Engine.physics_ticks_per_second
 		_serial = maxi(_serial, row.id)
 		if not row.has("npc"):
 			continue
@@ -172,6 +266,8 @@ func restore(records: Array) -> Error:
 			if not template:
 				return ERR_CANT_CREATE
 			flight.pickup = STOCK.copy_stack(template, 1)
+		flight.row = row
+		flight.clear_tick = row.launch_tick
 		flight.visual = null
 		if get_parent().get_parent().local_id != "":
 			var model := scene.instantiate() as Node3D
@@ -182,14 +278,16 @@ func restore(records: Array) -> Error:
 	return OK
 
 
-## Baseline includes current flight position and velocity. Completed launches have no record.
+## Late joiners receive each active launch and its latest collision-cleared room tick.
 func baseline(peer: int) -> void:
 	for flight: Dictionary in _flights.values():
-		_spawn.rpc_id(peer, get_parent().world.entities.epoch, flight.row)
+		var row: Dictionary = flight.row.duplicate()
+		row.erase("key")
+		_spawn.rpc_id(peer, get_parent().world.entities.epoch, row, flight.clear_tick)
 
 
 @rpc("authority", "call_remote", "reliable", 2)
-func _spawn(epoch: int, row: Dictionary) -> void:
+func _spawn(epoch: int, row: Dictionary, cleared := -1) -> void:
 	if get_parent().world.entities.epoch != epoch or _flights.has(row.id):
 		return
 	var scene: PackedScene
@@ -202,25 +300,63 @@ func _spawn(epoch: int, row: Dictionary) -> void:
 		var profile: PROFILE = get_parent().wield_profile(row.item)
 		scene = profile.projectiles[row.index]
 	var template := scene.instantiate() as Node3D
-	_create(row, template)
+	var flight := _create(row, template)
+	flight.clear_tick = maxi(row.launch_tick, cleared)
 	template.free()
 
 
 func _physics_process(delta: float) -> void:
+	for trial: Dictionary in _tentative.values():
+		_present_owner(trial)
+	if not multiplayer.is_server():
+		for flight: Dictionary in _flights.values():
+			if flight.has("owner_view"):
+				_present_owner(flight.owner_view)
+		return
+	var tick: int = get_parent()._tick
 	for id: int in _flights.keys():
 		var flight: Dictionary = _flights[id]
-		var row: Dictionary = flight.row
-		var start: Vector3 = row.pos
-		row.pos += row.velocity * delta + 0.5 * row.gravity * delta * delta
-		row.velocity += row.gravity * delta
-		if flight.visual:
-			flight.visual.global_position = row.pos
-		if multiplayer.is_server():
-			_step(id, flight, start, delta)
+		if tick > flight.clear_tick:
+			_step(id, flight, tick, delta)
+	if tick % 3 == 0 and not _flights.is_empty():
+		var ids := PackedInt64Array(_flights.keys())
+		for peer: int in get_parent().observers():
+			_cleared.rpc_id(peer, get_parent().world.entities.epoch, tick, ids)
 
 
-func _step(id: int, flight: Dictionary, start: Vector3, delta: float) -> void:
+func _present_owner(view: Dictionary) -> void:
+	if view.stopped or not is_instance_valid(view.actor):
+		return
+	var visual: Node3D = view.visual
+	view.shown_tick = view.row.launch_tick + Engine.get_physics_frames() - view.start_frame
+	var point := Ballistic.position(view.row, view.shown_tick)
+	if not point.is_equal_approx(visual.global_position):
+		var hit := COMBAT.trace(view.actor, visual.global_position, point)
+		view.stopped = not hit.is_empty()
+		visual.global_position = hit.get("position", point)
+
+
+@rpc("authority", "call_remote", "unreliable", 1)
+func _cleared(epoch: int, tick: int, ids: PackedInt64Array) -> void:
+	if get_parent().world.entities.epoch != epoch:
+		return
+	for id in ids:
+		if _flights.has(id):
+			_flights[id].clear_tick = maxi(_flights[id].clear_tick, tick)
+
+
+func present(tick: float) -> void:
+	for flight: Dictionary in _flights.values():
+		if flight.visual and not flight.has("owner_view"):
+			flight.visual.global_position = Ballistic.position(
+				flight.row, minf(tick, flight.clear_tick)
+			)
+
+
+func _step(id: int, flight: Dictionary, tick: int, delta: float) -> void:
 	var row: Dictionary = flight.row
+	var start := Ballistic.position(row, flight.clear_tick)
+	var next := Ballistic.position(row, tick)
 	var actor: CollisionObject3D
 	if row.has("npc"):
 		actor = get_parent().world.entities.live_object(row.npc) as CogitoNPC
@@ -231,14 +367,17 @@ func _step(id: int, flight: Dictionary, start: Vector3, delta: float) -> void:
 	if not actor:
 		_finish(id, false)
 		return
-	var hit := COMBAT.trace(actor, start, row.pos)
+	var hit := COMBAT.trace(actor, start, next)
 	flight.remaining -= delta
 	if hit.is_empty():
+		flight.clear_tick = tick
+		if flight.visual:
+			flight.visual.global_position = next
 		if flight.remaining <= 0:
 			_finish(id, false)
 		return
 	var point: Vector3 = hit.position
-	var dir: Vector3 = row.velocity.normalized()
+	var dir := Ballistic.velocity(row, tick).normalized()
 	_finish(id, true)
 	var combat: COMBAT = get_parent().combat
 	var props := CogitoProperties.get_properties_of(hit.collider)
@@ -290,6 +429,8 @@ func _remove(epoch: int, id: int, impact: bool) -> void:
 
 ## Discard all flights before unloading the level. Serial numbers survive rebinding.
 func clear() -> void:
+	for key: String in _tentative.keys():
+		cancel_preview(key)
 	if get_parent().world.entities.simulation:
 		get_parent().world.entities.simulation.flights.clear()
 	for flight: Dictionary in _flights.values():

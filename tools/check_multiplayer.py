@@ -246,6 +246,8 @@ def check_rc_route(run):
             raise CheckFailed(f"first turn did not respond by the next frame: {turn}")
         print(f"NS5 carry RTT {run['rtt_ms']} offline cm {stats} penetration {penetration:.6f} m; "
               "frozen/self controls rejected", flush=True)
+    if route == "fire" and (len(run["shots"]) < 3 or any(owner["suspensions"].values())):
+        raise CheckFailed(f"fire route: {len(run['shots'])} shots, {owner['suspensions']}")
     if route == "shield":
         hits = [shot["hit"] for shot in run["shots"]]
         reloads = run["clients"][1]["reload"]
@@ -1984,6 +1986,39 @@ class Scenario:
         self.sample(winner, lambda s: math.dist(s["corpse"], rest["corpse"]) > .10)
         print("PASS NS5 exclusive corpse grant, observer, rest and neck handover")
 
+    def ns6(self):
+        self.start(dedicated=True)
+        a = self.fixture("Ada", "client")
+        self.state(a, ["Ada"])
+        b = self.fixture("Ben", "client")
+        self.pose(b, ["Ada", "Ben"])
+        self.order(self.server, op="inventory_stage", place="start", first="Ada")
+        self.combat(a, b, "Ada", "Ben")
+        self.order(self.server, op="inventory_stage", place="last_item", first="Ada")
+        for peer in (a, b):
+            self.sample(peer, lambda s: s["stock"] == 1)
+            self.order(peer, op="prepare_purchase")
+            peer.events = deque(line for line in peer.events if not line.startswith("NET RESULT "))
+        for peer in (a, b):
+            self.order(peer, op="race")
+        replies = [json.loads(self.wait_line(peer, lambda line: line.startswith("NET RESULT "))
+                              .removeprefix("NET RESULT ")) for peer in (a, b)]
+        if sum(reply["ok"] for reply in replies) != 1:
+            raise CheckFailed(f"last vendor item: {replies}")
+        result = self.sample(self.server, lambda s: s["stock"] == 0 and s["potion"])
+        for peer, name, reply in zip((a, b), ("Ada", "Ben"), replies):
+            expected = 15 if reply["ok"] else 20
+            if result["inventories"][name]["wallet"] != expected:
+                raise CheckFailed(f"wrong debit for {name}")
+            self.sample(peer, lambda s: s["inventories"][name]["wallet"] == expected
+                        and s["stock"] == 0 and s["potion"]
+                        and "Health Potion" not in s["inventories"][name]["items"])
+        print("PASS NS6 fire/reload, dart recovery and last vendor item", replies)
+        for role in (a, b, self.server):
+            self.stop(role)
+        for rtt in (16, 150):
+            self.measure(1, rtt, 5, "fire")
+
     def ns0(self):
         for rtt in (16, 150):
             for route in (*NS0_ROUTES, *PROP_ROUTES):
@@ -1997,6 +2032,8 @@ class Scenario:
         reference = None
         if route in ("carry", "shield"):
             reference = offline_grip(route, seconds, self.directory)
+            scenes = ("grip_room",)
+        elif route == "fire":
             scenes = ("grip_room",)
         elif route == "sofa":
             scenes = ("COGITO_3_Lobby",)
@@ -2340,13 +2377,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")
     parser.add_argument("--players", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--rtt", type=int, choices=(0, 16, 150), default=16)
-    parser.add_argument("--measure-route", choices=("steady", "contacts", *PROP_ROUTES, *NS0_ROUTES), default="steady",
+    parser.add_argument("--measure-route", choices=("steady", "contacts", "fire", *PROP_ROUTES, *NS0_ROUTES), default="steady",
                         help="steady drive, PR9 contacts, or a named regression fixture")
     parser.add_argument("--topology", choices=("dedicated", "listen-client", "listen-host"), default="dedicated")
     parser.add_argument("--seconds", type=int, help="measurement seconds per demo room (default 60, gate 4)")

@@ -461,9 +461,12 @@ func _create(
 	if avatar.prediction or avatar.actor.authority_movement:
 		avatar.contact_set = AVATAR.ContactSet.new(world.contact_space)
 	if avatar.prediction:
+		avatar.prediction.record_history.steps[AVATAR.WIELD.Phase.KEY.y] = (
+			AVATAR.WIELD.Phase.advance
+		)
 		avatar.prediction.solver.room.use_query_space(world.contact_space)
 		avatar.prediction.solver.room.contact_set = avatar.contact_set
-	avatar.wield.feedback = avatar.feedback
+	avatar.wield.bind_feedback(avatar.feedback)
 	avatar.wield.actor = avatar.actor
 	avatar.wield.players = self
 	avatar.wield.player_id = id
@@ -525,10 +528,7 @@ func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dict
 	block.dynamic_support = false
 	block.epoch = world.entities.epoch
 	block.set_generation = avatar.set_generation
-	block.records.clear()
-	for key in avatar.checkpoint_members:
-		var member := avatar.checkpoint_members[key]
-		block.records[key] = {"life": member.life, "payload": member.capture.call(frame.tick)}
+	avatar.capture_members(block, frame.tick)
 	block.binding = _bindings[peer]
 	block.watermark = avatar.feedback.issued
 	if not avatar.feedback.journal.is_empty():
@@ -744,7 +744,7 @@ func _physics_process(delta: float) -> void:
 		if not is_inside_tree():
 			return
 	if _avatars.is_empty():
-		if multiplayer.is_server() and not world.supports.is_empty() and _level.can_process():
+		if _level and multiplayer.is_server() and _level.can_process():
 			_tick += 1
 		return
 	if local_actor:
@@ -755,7 +755,6 @@ func _physics_process(delta: float) -> void:
 	if local_actor and local_actor.owner_prediction and not local_actor.is_dead:
 		if local_actor.current_command.sequence <= local_actor.owner_prediction.newest:
 			return
-		local_actor.owner_prediction.live(local_actor.current_command)
 	if (
 		local_actor
 		and inventory.local
@@ -763,6 +762,8 @@ func _physics_process(delta: float) -> void:
 	):
 		var own := _avatars[_session.local_id].wield
 		own.predict(local_actor.current_command, delta)
+	if local_actor and local_actor.owner_prediction and not local_actor.is_dead:
+		local_actor.owner_prediction.live(local_actor.current_command)
 	if not multiplayer.is_server():
 		if local_actor and not local_actor.is_dead and local_actor.last_consumed_sequence >= 0:
 			var avatar := _avatars[_session.local_id]
@@ -894,6 +895,8 @@ func _process(delta: float) -> void:
 		if avatar.timeline:
 			avatar.present(delta, render_tick)
 	bodies.present(render_tick, delta)
+	if not multiplayer.is_server():
+		projectiles.present(render_tick)
 
 
 func _install_life(avatar: AVATAR, life: int) -> void:
