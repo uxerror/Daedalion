@@ -269,6 +269,13 @@ func bind(root: Node, key: String) -> void:
 
 
 func _register_contact(id: String, node: Node, handle: int) -> void:
+	if node is NetNpcCorpse and id.begins_with("runtime:"):
+		var serial := id.trim_prefix("runtime:").to_int()
+		if serial > 0 and serial < (1 << 23):
+			for index in mini(64, node.bones.size()):
+				var bone: PhysicalBone3D = node.bones[index]
+				if contact_space.proxies.has(bone):
+					contact_space.register_body(self, bone, 0x20000000 | (serial << 6) | index)
 	if node is RigidBody3D:
 		var rules := entities.simulation.capabilities(node)
 		for rule: ENTITIES.Registry.Profile in rules:

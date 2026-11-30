@@ -158,7 +158,7 @@ func start_interaction(action: String) -> void:
 		if network_interactions and player.is_local_presentation:
 			if carrying.is_carrying:
 				if carrying.carried_object.input_map_action == action:
-					network_interactions.get_parent().carry.input(&"drop")
+					network_interactions.get_parent().carry.drop_input()
 				else:
 					network_interactions.press(self, action)
 			else:

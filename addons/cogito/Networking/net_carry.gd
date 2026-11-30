@@ -1,12 +1,17 @@
 extends Node
 ## Exclusive server carry grants. Private input refers to a grant, never a supplied body or impulse.
 
-const MAX_ROTATION_INPUT := 48.0
+const Grip := preload("net_contact_grip.gd")
+const Intent := preload("net_grip_intent.gd")
+const MAX_ROTATION_INPUT := Intent.MAX_ROTATION
 
 var _serial := 0
 var _grants := {}
 var _local_token := 0
 var _motion := Vector2.ZERO
+var _release_sequence := -1
+var _release := -1
+var _sampled := -1
 var _throw_sequence := -1
 var _throw_held := false
 
@@ -34,6 +39,7 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 		"component": component,
 		"token": _serial,
 		"tick": -1,
+		"sequence": -1,
 		"stack": previous,
 		"id": address.entity_id
 	}
@@ -41,9 +47,21 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 	entity.set_meta(&"net_carrier", peer)
 	if body is PhysicalBone3D:
 		PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING, false)
+	if pic.player not in body.get_collision_exceptions():
+		body.add_collision_exception_with(pic.player)
+		_grants[peer].exclude_carrier = true
 	body.set_meta(&"net_damage_owner", wield.player_id)
 	if body.has_meta(&"net_snap_slot"):
 		body.get_meta(&"net_snap_slot").release_body(body)
+	if body is RigidBody3D:
+		_grants[peer].ccd = body.continuous_cd
+		body.continuous_cd = true
+	if body.has_meta(&"cogito_contact") and pic.player.authority_movement:
+		var spring := Grip.new(body.get_meta(&"cogito_contact").key, _serial, component)
+		spring.eye_offset = pic.player.eyes.position
+		spring.cadence = pic.player.wiggle_index
+		spring.intensity = pic.player.wiggle_current_intensity
+		component.set_meta(&"net_contact_grip", spring)
 	var token := _serial
 	component.carry_state_changed.connect(_changed.bind(peer))
 	players.world.publish_holder(address.entity_id, wield.player_id)
@@ -57,25 +75,48 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 func _notify(peer: int, token: int, address: Dictionary) -> void:
 	var entities: Variant = get_parent().world.entities
 	if peer == 1:
-		_local_token = token
+		_local_token = maxi(token, 0)
 		_motion = Vector2.ZERO
 	elif get_parent().peer_in_level(peer):
-		_owner.rpc_id(peer, entities.level_key, entities.epoch, token, address)
+		var players := get_parent()
+		var avatar: Variant = players.avatar_for(players.get_parent().for_peer(peer).player_id)
+		_owner.rpc_id(
+			peer,
+			entities.level_key,
+			entities.epoch,
+			players._bindings[peer],
+			avatar.lifetime,
+			token,
+			address
+		)
 
 
 @rpc("authority", "call_remote", "reliable", 2)
-func _owner(key: String, epoch: int, token: int, address: Dictionary) -> void:
+func _owner(
+	key: String, epoch: int, binding: int, life: int, token: int, address: Dictionary
+) -> void:
 	var players := get_parent()
 	if not players.world.entities.matches(key, epoch) or not players.local_actor:
 		return
 	var pic: PlayerInteractionComponent = players.local_actor.player_interaction_component
-	clear_owner(pic)
+	if players.world.binding() != binding or pic.player.get_meta(&"inventory_life") != life:
+		return
+	if token < 0 and _local_token != -token:
+		return
+	if token <= 0 or _local_token:
+		clear_owner(pic)
 	if token > 0 and not pic.player.is_dead:
 		var component: InteractionComponent = players.world.entities.resolve(
 			address.entity_id, address.component_key
 		)
 		if component:
 			_local_token = token
+			var prediction := (pic.player as CogitoPlayerAdvanced).owner_prediction
+			if prediction and prediction.solver.pending_grip == component:
+				prediction.solver.grip_token = token
+				var contacts := prediction.solver.room.contact_set
+				if contacts.grip and contacts.grip.component == component:
+					contacts.grip.token = token
 			pic.targeting.add_exception(component.get_parent())
 			pic.carrying.start_carrying(component)
 
@@ -88,7 +129,13 @@ func holstered_stack(peer: int) -> InventorySlotPD:
 ## Remove local presentation without running the replica's physical leave/throw hooks.
 func clear_owner(pic: PlayerInteractionComponent) -> void:
 	_local_token = 0
+	_release_sequence = -1
+	var prediction := (pic.player as CogitoPlayerAdvanced).owner_prediction
+	if prediction:
+		prediction.solver.pending_grip = null
+		prediction.solver.grip_sequence = -1
 	_motion = Vector2.ZERO
+	_release = -1
 	var component: Variant = pic.carrying.carried_object
 	if is_instance_valid(component):
 		pic.targeting.remove_exception(component.get_parent())
@@ -101,10 +148,18 @@ func _changed(held: bool, peer: int) -> void:
 	var grant: Dictionary = _grants[peer]
 	_grants.erase(peer)
 	var component: CogitoCarryableComponent = grant.component
+	if grant.has("ccd"):
+		component.parent_object.continuous_cd = grant.ccd
+	if grant.get("exclude_carrier", false):
+		component.parent_object.remove_collision_exception_with(
+			component.player_interaction_component.player
+		)
 	var world: Node = get_parent().world
 	var entity: Node = world.entities.objects.get(grant.id)
 	if is_instance_valid(entity):
 		entity.remove_meta(&"net_carrier")
+	if component.has_meta(&"net_contact_grip"):
+		component.remove_meta(&"net_contact_grip")
 	component.carry_state_changed.disconnect(_changed.bind(peer))
 	world.publish_holder(grant.id, "")
 	var actor := component.player_interaction_component.player
@@ -115,7 +170,7 @@ func _changed(held: bool, peer: int) -> void:
 			wield.stack = grant.stack
 		else:
 			wield.equip(grant.stack)
-	_notify(peer, 0, {})
+	_notify(peer, -grant.token, {})
 
 
 ## Release once on avatar removal, level exit, seat entry or death.
@@ -131,18 +186,60 @@ func rotate_input(motion: Vector2) -> void:
 	_motion = (_motion + motion).limit_length(MAX_ROTATION_INPUT)
 
 
-## Flush one bounded input sample from the owner.
-func flush_rotation() -> void:
-	if not _motion.is_zero_approx():
-		input(&"rotate", _motion)
-		_motion = Vector2.ZERO
+## The local attachment ends when the simulated release takes effect. Commit still owns the grant.
+func attachment_token(actor: CogitoPlayerAdvanced) -> int:
+	var prediction := actor.owner_prediction
+	if not _local_token or _release_sequence < 0 or not prediction or not prediction.active:
+		return _local_token
+	var grip := prediction.solver.room.contact_set.grip
+	return _local_token if grip and grip.token == _local_token and not grip.flight else 0
+
+
+## Freeze the carry decision before movement history, wield prediction and transport.
+func sample(command: CogitoPlayerCommand) -> void:
+	if command.sequence <= _sampled:
+		return
+	_sampled = command.sequence
+	Intent.clear(command)
+	var actor: CogitoPlayerAdvanced = get_parent().local_actor
+	var preview := (
+		not _local_token
+		and actor.owner_prediction
+		and is_instance_valid(actor.owner_prediction.solver.pending_grip)
+	)
+	var attached := attachment_token(actor)
+	if attached or preview:
+		if command.is_held(CogitoPlayerCommand.Action.PRIMARY):
+			_throw_held = true
+		if CogitoPlayerCommand.Action.PRIMARY in command.edges:
+			primary_pressed(command.sequence)
+	filter_trigger(command)
+	if attached and command.has_control and (_release >= 0 or _motion != Vector2.ZERO):
+		var intent := Intent.new()
+		intent.token = _local_token
+		intent.operation = (
+			_release as Intent.Operation if _release >= 0 else Intent.Operation.ROTATE
+		)
+		intent.rotation = _motion if _release < 0 else Vector2.ZERO
+		intent.apply_to(command)
+		if _release >= 0:
+			_release_sequence = command.sequence
+			var avatar: Variant = get_parent().actions.local_avatar()
+			avatar.feedback.start(
+				intent.key(command.sequence),
+				avatar.feedback.Policy.TENTATIVE,
+				Callable(),
+				_reject_release.bind(_local_token, command.sequence)
+			)
+	_release = -1
+	_motion = Vector2.ZERO
 
 
 ## Consume the primary press as a throw, including the held frames of an automatic weapon.
 func primary_pressed(sequence: int) -> void:
 	_throw_sequence = sequence
 	_throw_held = true
-	input(&"throw")
+	_release = Intent.Operation.THROW
 
 
 ## Remove the consumed trigger before owner prediction, weapon simulation or command encoding.
@@ -159,49 +256,142 @@ func filter_trigger(command: CogitoPlayerCommand) -> void:
 	command.edges = filtered
 
 
-## Submit a discrete throw/drop, or bounded rotation for the active local grant.
-func input(op: StringName, motion := Vector2.ZERO) -> void:
-	if not _local_token:
+func _reject_release(_reason: String, token: int, sequence: int) -> void:
+	if _local_token == token and sequence == _release_sequence:
+		_release_sequence = -1
+
+
+## If all four input copies vanished, a later coherent held checkpoint restores the hold.
+func observe_grip(block: NetOwnerState) -> void:
+	if _release_sequence < 0 or block.ack < _release_sequence:
 		return
-	if multiplayer.is_server():
-		apply_input(1, _local_token, op, motion)
-	else:
-		_request.rpc_id(1, _local_token, op, motion)
+	for key in block.records:
+		var row := block.records[key]
+		if key.y == Grip.WIRE and row.life == _local_token:
+			if row.payload[36] == 0:
+				_reject_release("Held checkpoint", row.life, _release_sequence)
 
 
-@rpc("any_peer", "call_remote", "reliable", 2)
-func _request(token: int, op: StringName, motion: Vector2) -> void:
-	if multiplayer.is_server():
-		apply_input(multiplayer.get_remote_sender_id(), token, op, motion)
+func reset_input() -> void:
+	_sampled = -1
+	_throw_sequence = -1
+	_throw_held = false
+	_release = -1
+	_motion = Vector2.ZERO
+
+
+func drop_input() -> void:
+	if _local_token:
+		_release = Intent.Operation.DROP
+
+
+## Commit at the accepted command boundary. Repeated held commands share one outcome.
+func consume(peer: int, command: CogitoPlayerCommand) -> void:
+	if not command.has_meta(Intent.META):
+		return
+	var intent: Intent = command.get_meta(Intent.META)
+	var avatar: Variant = get_parent().avatar_for(
+		get_parent().get_parent().for_peer(peer).player_id
+	)
+	var key := intent.key(command.sequence)
+	if avatar.feedback.has_result(key):
+		return
+	var grant: Dictionary = _grants.get(peer, {})
+	var why := "Grant expired"
+	if intent.token == grant.get("token", -1) and command.sequence > int(grant.sequence):
+		grant.sequence = command.sequence
+		var op: StringName = [&"rotate", &"drop", &"throw"][intent.operation]
+		var comp: CogitoCarryableComponent = grant.component
+		var spring: Grip
+		if comp.has_meta(&"net_contact_grip"):
+			spring = comp.get_meta(&"net_contact_grip")
+		why = apply_input(peer, intent.token, op, intent.rotation)
+		if spring and why.is_empty():
+			spring.remember(command, intent)
+	get_parent().actions.publish(peer, key, why, command.sequence, avatar.revision)
 
 
 ## Validate ownership and input again at consumption. A consumed grant cannot throw twice.
-func apply_input(peer: int, token: int, op: StringName, motion: Vector2) -> void:
+func apply_input(peer: int, token: int, op: StringName, motion: Vector2) -> String:
 	if not multiplayer.is_server() or get_parent().death.reject_dead_input(peer):
-		return
+		return "Input blocked"
 	var grant: Dictionary = _grants.get(peer, {})
 	if grant.get("token") != token:
-		return
+		return "Grant expired"
 	var component: CogitoCarryableComponent = grant.component
 	var pic := component.player_interaction_component
 	if pic.player.is_dead or not pic.player.can_act() or pic.player.network_input_blocked:
-		return
-	if op == &"rotate" and component.enable_manual_rotating:
-		if not motion.is_finite() or motion.length() > MAX_ROTATION_INPUT + 0.00001:
-			return
-		var tick := Engine.get_physics_frames()
-		if grant.tick != tick and not motion.is_zero_approx():
-			grant.tick = tick
-			var aim := pic.player.get_aim_transform().basis
-			var axis := (aim * Vector3(motion.y, motion.x, 0)).normalized()
-			var angle := deg_to_rad(component.rotation_speed * motion.length())
-			component.parent_object.global_rotate(axis, angle / Engine.physics_ticks_per_second)
-	elif motion == Vector2.ZERO and op in [&"throw", &"drop"]:
+		return "Input blocked"
+	if op == &"rotate":
+		return _rotate(grant, component, pic, motion)
+	var why := "Release rejected"
+	if motion == Vector2.ZERO and op in [&"throw", &"drop"]:
+		var spring: Variant = (
+			component.get_meta(&"net_contact_grip")
+			if component.has_meta(&"net_contact_grip")
+			else null
+		)
 		if op == &"throw":
 			pic.carrying.attempt_throw()
 		else:
 			pic.carrying.drop_carried_object()
+		if spring and not component.is_being_carried:
+			spring.flight = Grip.FLIGHT_TICKS
+			spring.release_tick = get_parent()._tick
 		get_parent().inventory.flush_actor(pic.player)
+		if not component.is_being_carried:
+			why = ""
+	return why
+
+
+func _rotate(
+	grant: Dictionary,
+	component: CogitoCarryableComponent,
+	pic: PlayerInteractionComponent,
+	motion: Vector2
+) -> String:
+	if (
+		not component.enable_manual_rotating
+		or not motion.is_finite()
+		or motion.length() > MAX_ROTATION_INPUT + 0.00001
+	):
+		return "Rotation rejected"
+	var tick := Engine.get_physics_frames()
+	if grant.tick == tick or motion.is_zero_approx():
+		return "Rotation already consumed"
+	grant.tick = tick
+	var intent := Intent.new()
+	intent.rotation = motion
+	var body: PhysicsBody3D = component.parent_object
+	var trial := preload("net_contact_body.gd").new()
+	trial.pose = body.global_transform
+	trial.turn(
+		body.get_rid(), intent.spin(pic.player.get_aim_transform().basis, component.rotation_speed)
+	)
+	body.global_basis = trial.pose.basis
+	return ""
+
+
+## A movement fallback still advances the validated authority grip.
+func follow_authority(component: CogitoCarryableComponent) -> void:
+	var spring: Variant = component.get_meta(&"net_contact_grip")
+	var pic := component.player_interaction_component
+	var aim := pic.player.get_aim_transform()
+	var target: Vector3 = spring.target(aim, pic.carryable_position.position)
+	component.carry_position = clamp_anchor(pic, component.parent_object, target)
+	if (
+		pic.player.is_dead
+		or pic.player.is_sitting
+		or (
+			component.carry_position.distance_to(component.parent_object.global_position)
+			>= component.drop_distance
+		)
+	):
+		component.leave()
+	else:
+		component.parent_object.linear_velocity = spring.drive(
+			component.parent_object.global_transform, component.carry_position
+		)
 
 
 ## Server collision query also works for headless avatars with a disabled targeting ray.

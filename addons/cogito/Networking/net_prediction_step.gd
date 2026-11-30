@@ -26,6 +26,10 @@ var profile: CogitoMovementProfile
 var world_from_room := Transform3D.IDENTITY
 var exclusions: Array[RID] = []
 var suspend_reason := "unsupported_contact"
+var sampled_eye := Transform3D.IDENTITY
+var pending_grip: CogitoCarryableComponent
+var grip_sequence := -1
+var grip_token := 0
 var _actor: CogitoPlayerAdvanced
 var _step := Tick.new()
 var _volume := Collision.Volumes.new()
@@ -55,6 +59,15 @@ func prepare() -> void:
 	room.set_exclusions(exclusions)
 
 
+func arm_grip(component: CogitoCarryableComponent, sequence: int) -> void:
+	var body := component.get_parent()
+	if not room.contact_set or not body.has_meta(&"cogito_contact"):
+		return
+	pending_grip = component
+	grip_sequence = sequence
+	grip_token = 0
+
+
 func advance(
 	s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerState, observed_tick := -1.0
 ) -> bool:
@@ -69,6 +82,9 @@ func advance(
 	var at := block.tick + raw.sequence - block.ack
 	if room.query:
 		room.query.actors.prepare(observed_tick if observed_tick >= 0 else float(at), room._mask)
+	if is_instance_valid(pending_grip) and raw.sequence == grip_sequence:
+		var key: int = pending_grip.get_parent().get_meta(&"cogito_contact").key
+		room.contact_set.start_grip(key, grip_token, pending_grip, at)
 	if not room.prepare_support(s, at, block):
 		suspend_reason = "dynamic_support"
 		return false
@@ -80,6 +96,8 @@ func advance(
 	s.head_pitch = cmd.pitch
 	s.neck_yaw = cmd.neck_yaw
 	s.has_control = cmd.has_control
+	var grip_head := s.head_position
+	var grip_mode := s.mode
 	var fixed_posture := s.mode in [MODE.SWIMMING, MODE.LEDGE_CLIMBING]
 	if cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
 		for edge in cmd.edges:
@@ -105,8 +123,14 @@ func advance(
 	if room.contact_set:
 		room.contact_set.select(hit.support_key, hit.touched, room.query_tick, false)
 		room.contact_set.push(hit.walls, s.requested_velocity, _actor)
+		room.contact_set.drive_grip(_actor, cmd, origin, grip_head, grip_mode, false, s.stamina)
 		room.contact_set.store(raw.sequence, room.query_tick)
 	step.finish(s, profile, cmd, hit, dt, world_from_room.affine_inverse())
+	if room.contact_set and room.contact_set.grip:
+		var body := Transform3D(Basis(Vector3.UP, cmd.yaw), _actor.body.position)
+		var neck := Transform3D(Basis(Vector3.UP, cmd.neck_yaw), _actor.neck.position)
+		var head := Transform3D(Basis(Vector3.RIGHT, cmd.pitch), s.head_position)
+		sampled_eye = world_from_room * s.transform * body * neck * head
 	if s.has_stamina:
 		_advance_stamina(s, block, step.jump, hit.pose.origin.y, dt)
 	return s.mode in SUPPORTED

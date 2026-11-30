@@ -214,7 +214,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 24 peer by a protocol 25 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 25 peer by a protocol 26 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -424,8 +424,8 @@ with up to 10 ms jitter at 150 ms.
 
 Run `python3 tools/check_multiplayer.py --file-transport --scenario ns0` for the dedicated
 16 and 150 ms matrix. The full multiplayer check also runs it. To repeat one cell, use
-one of the commands below. Each starts fresh peers and a fresh world. At 150 ms the
-seeded schedule adds uniform ±10 ms jitter to each one-way delay. Carry and shield
+one of the commands below. Each starts fresh peers and a fresh world. The carry route uses seeded ±10 ms jitter at both RTTs. At 150 ms the other
+routes also add uniform ±10 ms jitter to each one-way delay. Carry and shield
 delay channels 0, 1 and 2 after admission, including grant, release and wield events.
 Each grip cell first runs the same holder commands offline at 60 fixed frames/s in
 `grip_room`, with the player prefab, crate and CarryHandler. To inspect a solo trace,
@@ -440,7 +440,7 @@ python3 tools/check_multiplayer.py --file-transport --scenario measure --measure
 
 | Route | RC fixture and owning stage |
 |---|---|
-| `carry` | One owner grabs the authored crate on the test floor, walks through 90° turns, crouches, stops, carries it against a wall and throws once. The RC displays delayed body playback. The fixture requires visible travel, open-space p95 above 2 cm, a held wall contact and the server's throw signal. NS5 changes the grip assertion. |
+| `carry` | One owner grabs the authored crate on the test floor, walks through 90° turns, crouches, stops, carries it against a wall and throws once. The NS5 fixture compares each displayed attachment point to the independent offline trace for that command. It also verifies visible travel, wall contact, withheld packets and the server's throw signal. |
 | `shield` | P1 raises the crate between two players. P2 fires the equipped rifle along recorded sightlines. The four RC outcomes are holder, miss on the moving holder, crate and holder. In the last shot P2 still sees the shield as P1 lowers it. The test pairs accepted command sequences with the shooter's avatar and box view ticks. NS8 changes the present-time hit assertions. The subsequent two reload presses produce one confirmed start and one rejection while busy. NS6 adds tentative owner feedback to this baseline. |
 | `sofa` | A walk and two jumps cross the Lobby's actual `ENTRANCE_AREA/loungeDesignSofa2`. The server records footing on the sofa. The owner must have zero suspensions and p95 correction at most 2 cm. The route also brushes the loose plant beyond the sofa. |
 | `plate_walk`, `plate_jump`, `barrel_graze` | The Laboratory routes reuse `prop_route.gd`. The owner stands on the loaded plate and walks at least 1.6 m. The jump touches the plate assembly and rises at least 0.5 m. The graze pushes `barrel2` and travels at least 2 m. NS3 owns the plate implementation and NS4 the barrel. These travel floors continue to apply. |
@@ -472,8 +472,8 @@ The JSON reports retain the following samples and counts for later comparisons.
   p95 was 1.64 cm solo and on the server and below 1 cm on display at both RTTs. The
   metric self-test submits the crate at the independently placed hand target and then
   1 m away, with a displaced collider and offset mesh. It requires 0±0.5 and 100±0.5 cm.
-  The NS5 open-space limits remain absolute distances of p95 ≤2 cm and max ≤5 cm.
-  The offline trace measures spring lag for comparison. See the
+  NS5 applies p95 ≤2 cm and max ≤5 cm per phase to the distance between the displayed
+  attachment point and its offline trace. See the
   [phase distributions](dev/netsim-plan.md#ns0-baseline-numbers).
 - `membership` lists inclusive server-tick intervals with identical sets, including empty
   sets. `contact_ticks` counts ticks per body path. Touch uses a 5 mm hull margin plus slide
@@ -690,3 +690,32 @@ moving lip, brush the guard, cross the other player, then trigger an explosion a
 a crate supporting the owner. Verify the single health update, the independently moving
 crate and the absence of an extra visual kick. Repeat a fall on each side of the
 authored lethal threshold and repeat player crossing with `--solid-players true`.
+
+## NS5 carry, release and handover
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns0`. For the
+seven-second carry fixture alone, use `--scenario measure --measure-route carry
+--seconds 7 --rtt 16` and repeat with `--rtt 150`. Both links include ±10 ms
+jitter on this route. Each run starts a separate 60 Hz offline grip runner for the
+same input sequence. The owner records the submitted mesh attachment every rendered
+frame from grant through local release. The report pairs these frames by command
+with the offline attachment and checks p95 ≤2 cm and max ≤5 cm for pickup, walk,
+turn, crouch, stop and wall. It also prints absolute hand error as a diagnostic.
+An intentionally frozen mesh and a self-distance function must each fail.
+During the turn the file bus withholds motion and the ENet relay pauses downstream delivery. The fixture checks the last
+body tick and the direction of the first displayed response. Wall penetration
+is limited to 5 mm.
+
+`--scenario ns5` starts a dedicated authority and two clients. Both request the
+hip of the same resting corpse. The winner lifts it, drops it and the second holder
+takes the neck after rest. Both clients check all 40 bones at rest within 2 cm and
+3°. The observer reads public motion. The dedicated and listen physics scenarios
+also check final thrown-crate agreement within 3.5 cm.
+
+The memory suites cover a rotating four-metre box and a one-centimetre door
+(`net_contact_test`), a race in reverse peer order, stale releases and duplicate
+throws (`net_physics_actions_test`), and both bone addresses (`net_npc_test`).
+`net_grip_replay_test` displaces the authority by 0.30 m while a carrier turns,
+integrates the actor and free crate independently from the checkpoint and checks aim,
+effects, packets, stamina and live-body velocity. A second case equips a rifle,
+throws and holds primary through grant loss and re-equipment.

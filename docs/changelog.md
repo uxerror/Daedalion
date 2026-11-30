@@ -4,7 +4,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Breaking changes
 
-- Multiplayer peers must match protocol 20 and the server’s content version. Eligible owners receive a 568-byte v5 movement checkpoint. See [Networking](networking.md#owner-checkpoint-protocol-20).
+- Multiplayer peers must match protocol 26 and the server’s content version. Eligible owners receive a 612-byte avatar-only v6 movement checkpoint plus records for active contacts. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
 - Multiplayer worlds use layout 1 with separate world, level and player records in the v2 JSON envelope. Solo slots keep their 1.3.1 format. Import a solo slot into a new world to designate its owner. See [Saves](saves.md#multiplayer-saves) and [world generations](save-format.md#multiplayer-world-generations).
 
 ## Added
@@ -15,6 +15,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Changed
 
+- Held objects follow the local hand with the offline spring response. Players can rotate, throw and drag a corpse by the hips or neck while the server validates the grant. [Carry and release](networking.md#carry-release-and-grip-transfer-ns5-protocol-26).
+
 - Dedicated and listen servers run fixed-tick movement for the shipped Advanced prefab by default. Clients can opt out independently. See [owner prediction](networking.md#owner-prediction-and-replay-pr3pr8).
 - The [release measurement](testing.md#release-measurement) records tick time, replay cost, corrections and payload rates in both demo scenes.
 
@@ -23,7 +25,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 - Replacing the flashlight battery now plays its latch sound.
 - The `Explosion_01` prefab now hits players, NPCs and interactables. Its collision mask only covered the environment layer before, so its player damage and push never ran. Each body is affected once per explosion, and rigid bodies get a central impulse. Every instance has its own growing collision shape. Before, all instances shared one shape resource.
 - Sliding platforms carry the single-player camera smoothly at different frame rates, including when the Lobby lift starts and stops.
-- A prediction-enabled client follows server poses when the host disables the movement kernel. Reconnects and forced pose changes clear stale movement history. See [Networking](networking.md#owner-checkpoint-protocol-20).
+- A prediction-enabled client follows server poses when the host disables the movement kernel. Reconnects and forced pose changes clear stale movement history. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
 
 # Daedalion 1.3.1
 

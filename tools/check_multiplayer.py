@@ -121,12 +121,53 @@ def offline_grip(route, seconds, directory):
     return grip_summary(data["grip"], data["phases"], data["first_sequence"])
 
 
+def trace_gate(frames, reference, distance=math.dist):
+    """Compare submitted attachment positions at the same input sequence in two processes."""
+    offline = {frame[4]: frame[2] for frame in reference}
+    phases = {}
+    for _, phase, shown, _, tick, _ in frames:
+        if tick not in offline:
+            raise CheckFailed(f"held display has no offline reference at command {tick}")
+        actual = offline[tick]
+        error = 100 * distance(shown, actual)
+        if not math.isfinite(error):
+            raise CheckFailed(f"non-finite grip at command {tick}")
+        phases.setdefault(phase, []).append(error)
+    required = {"pickup", "walk", "turn", "crouch", "rest", "wall"}
+    if set(phases) != required:
+        raise CheckFailed(f"incomplete carry trace: {sorted(phases)}")
+    stats = {phase: percentiles(values, 6) for phase, values in phases.items()}
+    if any(max(v) > 5 or sorted(v)[math.ceil(.95 * len(v)) - 1] > 2 for v in phases.values()):
+        raise CheckFailed(f"carry vs offline (cm): {stats}")
+    # Inject a displaced display only. A mesh-to-itself metric would also accept this probe.
+    point = next(iter(offline.values()))
+    probe = [point[0] + 1, *point[1:]]
+    if not math.isclose(distance(probe, point), 1.0, abs_tol=1e-6):
+        raise CheckFailed("grip metric failed displaced-display calibration")
+    return stats
+
+
+def qualify_carry(frames, reference):
+    stats = trace_gate(frames, reference)
+    frozen = [[stamp, phase, frames[0][2], hand, tick, cm]
+              for stamp, phase, _, hand, tick, cm in frames]
+    for label, rows, metric in (("frozen", frozen, math.dist),
+                                ("self", frames, lambda shown, _: math.dist(shown, shown))):
+        try:
+            trace_gate(rows, reference, metric)
+        except CheckFailed:
+            continue
+        raise CheckFailed(f"negative control passed: {label}")
+    return stats
+
+
 def joined_samples(server, owner, name):
     clock = server["clock"]
     stamps = [row[0] for row in clock]
     authority_rows = server["grip"] if name == "P1" else []
     def summarize(rows, window=None):
         return grip_summary(rows, owner["phases"], owner["first_sequence"], window, stamps[0])
+    local_display = summarize(owner["grip"])
     display = summarize(owner["grip"], authority_rows)
     authority = summarize(authority_rows)
     frames = display["frames"]
@@ -151,6 +192,7 @@ def joined_samples(server, owner, name):
                        if s[3] and s[0] in avatar_ticks)
     return {
         "grip_frames": frames,
+        "local_grip_frames": local_display["frames"],
         "display_excursion_m": round(excursion, 3),
         "grip_cm": percentiles(row[-1] for row in frames if row[1] not in ("wall", "release")),
         "wall_grip_cm": percentiles(row[-1] for row in frames if row[1] == "wall"),
@@ -181,11 +223,29 @@ def check_rc_route(run):
             if not expected.issubset(phases):
                 raise CheckFailed(f"{route}: missing held phases {expected - phases.keys()}")
     if route == "carry":
-        if (owner["grip_cm"]["n"] < 30 or owner["grip_cm"]["p95"] <= 2
+        if (owner["grip_cm"]["n"] < 30
                 or owner["display_excursion_m"] < 2 or not owner["server_anchor_cm"]["n"]
                 or not run["wall_ticks"] or run["throws"] != 1):
             raise CheckFailed(f"NS5 carry baseline: {owner['grip_cm']}, "
                               f"wall ticks {run['wall_ticks']}, throws {run['throws']}")
+    if route == "carry" and run["prediction_requested"] and run["kernel_requested"]:
+        frames = owner["local_grip_frames"]
+        stats = qualify_carry(frames, run["offline_grip"]["frames"])
+        owner["offline_error_cm"] = stats
+        penetration = max((max(0, -6.925 - (row[2][2] - .5)) for row in frames), default=0)
+        if penetration > .005:
+            raise CheckFailed(f"wall penetration {penetration} m")
+        stamps = owner["withheld_ticks"]
+        if len(stamps) < 5 or len(set(stamps)) != 1:
+            raise CheckFailed(f"body stream moved during withheld turn: {stamps}")
+        # The first yaw change is command 73. The spring must bend towards -Z by the next frame.
+        start = next(i for i, row in enumerate(frames) if row[4] >= 73)
+        turn = frames[start:start + 3]
+        next_frame = next((row for row in turn[1:] if row[4] > turn[0][4]), None)
+        if not next_frame or next_frame[2][2] >= turn[0][2][2]:
+            raise CheckFailed(f"first turn did not respond by the next frame: {turn}")
+        print(f"NS5 carry RTT {run['rtt_ms']} offline cm {stats} penetration {penetration:.6f} m; "
+              "frozen/self controls rejected", flush=True)
     if route == "shield":
         hits = [shot["hit"] for shot in run["shots"]]
         reloads = run["clients"][1]["reload"]
@@ -328,14 +388,15 @@ class DelayRelay:
         self.running.set()
         self.meter_until = 0
         self.meter_error = None
+        self.withhold_downstream = None
         self.payload = [0, 0]
         self.profile(0)
         self.thread = threading.Thread(target=self.forward, daemon=True)
         self.thread.start()
 
-    def profile(self, rtt):
+    def profile(self, rtt, carry=False):
         # Queue entries retain their old statistics across a profile boundary.
-        self.link = (rtt / 2000, 0.010 if rtt >= 100 else 0.0,
+        self.link = (rtt / 2000, 0.010 if carry or rtt >= 100 else 0.0,
                      [random.Random(140), random.Random(141)], [[0.0, 0], [0.0, 0]])
 
     def meter(self, seconds):
@@ -349,6 +410,8 @@ class DelayRelay:
             now = time.monotonic()
             while pending and pending[0][0] <= now:
                 _, _, dest, data, started, stats = heapq.heappop(pending)
+                if dest == owner and self.withhold_downstream and self.withhold_downstream.exists():
+                    continue
                 self.sock.sendto(data, dest)
                 stats[0] += (time.monotonic() - started) * 1000
                 stats[1] += 1
@@ -1877,6 +1940,50 @@ class Scenario:
             self.stop(self.server)
         print("PASS NS4b external contacts", flush=True)
 
+    def ns5(self):
+        self.start(dedicated=True, friendly_fire=False)
+        a = self.fixture("Ada", "client")
+        self.state(a, ["Ada"])
+        b = self.fixture("Ben", "client")
+        self.pose(b, ["Ada", "Ben"])
+        self.order(self.server, op="stage_remains")
+        settled = self.sample(self.server, lambda s: s["corpse_rest"] and len(s["corpse_bones"]) == 40)
+        for role in (a, b):
+            self.sample(role, lambda s: self.same_corpse(s, settled))
+        self.order(self.server, op="npc_stage", place="drag_race", first="Ada", grip="DEF-hips")
+        for role in (a, b):
+            self.order(role, op="aim_at_grip")
+            self.order(role, op="prepare_corpse", grip="DEF-hips")
+        for role in (b, a):
+            self.order(role, op="race")
+        replies = [json.loads(self.wait_line(role, lambda s: s.startswith("NET RESULT ")).removeprefix("NET RESULT "))
+                   for role in (a, b)]
+        print("NS5 grip race", [(r["ok"], r.get("reason", "granted")) for r in replies])
+        if sum(reply["ok"] for reply in replies) != 1:
+            raise CheckFailed(f"corpse grab contention: {replies}")
+        winner, other = (a, b) if replies[0]["ok"] else (b, a)
+        self.sample(winner, lambda s: s["carrying"])
+        self.order(winner, op="lift_grip")
+        self.sample(other, lambda s: math.dist(s["corpse"], settled["corpse"]) > .10)
+        if self.prediction_enabled():
+            self.sample(winner, lambda s: s["predicted_bone"] == "DEF-hips")
+            if other.samples[-1]["predicted_bone"]:
+                raise CheckFailed("private grip on observer")
+        self.order(winner, op="drop_grip")
+        self.sample(winner, lambda s: not s["carrying"])
+        rest = self.sample(self.server, lambda s: s["corpse_rest"])
+        self.sample(other, lambda s: self.same_corpse(s, rest))
+        name = "Ben" if other is b else "Ada"
+        self.order(self.server, op="npc_stage", place="drag", first=name, grip="DEF-neck")
+        self.order(other, op="aim_at_grip")
+        self.order(other, op="drag_corpse", grip="DEF-neck")
+        self.sample(other, lambda s: s["carrying"])
+        self.order(other, op="lift_grip")
+        if self.prediction_enabled():
+            self.sample(other, lambda s: s["predicted_bone"] == "DEF-neck")
+        self.sample(winner, lambda s: math.dist(s["corpse"], rest["corpse"]) > .10)
+        print("PASS NS5 exclusive corpse grant, observer, rest and neck handover")
+
     def ns0(self):
         for rtt in (16, 150):
             for route in (*NS0_ROUTES, *PROP_ROUTES):
@@ -1917,10 +2024,12 @@ class Scenario:
                         relay = DelayRelay(port)
                         relays.append(relay)
                         cleanup.callback(relay.close)
-                        relay.profile(rtt)
+                        relay.profile(rtt, carry=route == "carry")
                         self.port = relay.port
                     client = self.fixture(f"P{index+1}", "client", extra=extra)
                     clients.append(client)
+                    if relays and route == "carry":
+                        relay.withhold_downstream = client.directory / "withhold-downstream"
                     self.wait_line(client, lambda s: s.startswith("NET STATE "))
                 roles = [self.server, *clients]
                 for role in roles:
@@ -1954,7 +2063,7 @@ class Scenario:
                             event["collider"] = next((c["collider"] for c in contacts
                                                       if c["start"] <= event["tick"] <= c["end"]), "")
                     owners.append({
-                        **joined_samples(server, data, f"P{i+1}"), "view_shots": data["view_shots"],
+                        **joined_samples(server, data, f"P{i+1}"), "withheld_ticks": data["withheld_ticks"], "view_shots": data["view_shots"],
                         "client": f"P{i+1}", "predicted_ticks": data["predicted_ticks"], "up_Bps": round(data["sent_Bps"]),
                         "down_Bps": round(data["received_Bps"]), "checkpoint_B": data["checkpoint_bytes"],
                         "replay_per_tick_us": percentiles(data["replay_us"]),
@@ -2231,7 +2340,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

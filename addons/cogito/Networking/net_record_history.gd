@@ -15,7 +15,10 @@ func supports(block: NetOwnerState) -> bool:
 		if (
 			key.y
 			in [
-				ContactSet.WIRE, NetOwnerState.Profile.IMPULSE, NetOwnerState.Profile.DISPLACEMENT.y
+				ContactSet.WIRE,
+				ContactSet.Grip.WIRE,
+				NetOwnerState.Profile.IMPULSE,
+				NetOwnerState.Profile.DISPLACEMENT.y
 			]
 		):
 			continue
@@ -28,7 +31,7 @@ func restore(block: NetOwnerState) -> void:
 	_posts.clear()
 	current = block.records.duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
 	for key: Vector2i in current.keys():
-		if key.y == ContactSet.WIRE:
+		if key.y in [ContactSet.WIRE, ContactSet.Grip.WIRE]:
 			current.erase(key)
 		else:
 			_posts[key] = {block.ack: current[key].payload}
@@ -37,7 +40,7 @@ func restore(block: NetOwnerState) -> void:
 func matches(block: NetOwnerState) -> bool:
 	var count := 0
 	for key in block.records:
-		if key.y == ContactSet.WIRE:
+		if key.y in [ContactSet.WIRE, ContactSet.Grip.WIRE]:
 			continue
 		count += 1
 		if not current.has(key) or current[key].life != block.records[key].life:

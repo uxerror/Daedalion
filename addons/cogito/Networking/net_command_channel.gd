@@ -1,10 +1,11 @@
 extends RefCounted
 ## Four length-prefixed MP1a commands, oldest first. No actor ID or position on this channel.
 
+const Intent := preload("net_grip_intent.gd")
 const REDUNDANCY := 4
 const MAX_EDGES := 32
 const GENERATION_BYTES := 4
-const MAX_FRAME := CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES
+const MAX_FRAME := CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES
 const ACTION := CogitoPlayerCommand.Action
 const FIRE_PREVIEW := 1 << 29
 const MOVEMENT_MASK := (1 << (ACTION.FREE_LOOK + 1)) - 1
@@ -54,7 +55,9 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 			count += 1
 			if count == MAX_EDGES:
 				break
-	frame.resize(CogitoPlayerCommand.HEADER_SIZE + count + GENERATION_BYTES)
+	var intent: Intent = command.get_meta(Intent.META) if command.has_meta(Intent.META) else null
+	var trailer := Intent.BYTES if intent else 0
+	frame.resize(CogitoPlayerCommand.HEADER_SIZE + count + GENERATION_BYTES + trailer)
 	frame.encode_u32(0, command.sequence)
 	frame.encode_float(4, command.move.x)
 	frame.encode_float(8, command.move.y)
@@ -63,6 +66,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	frame.encode_float(20, command.neck_yaw)
 	var flags := CogitoPlayerCommand.TOGGLE_CROUCH | CogitoPlayerCommand.SUPPRESSED
 	var buttons := command.held & (WIRE_MASK | flags)
+	if intent:
+		buttons |= Intent.FLAG
 	if command.fire_preview:
 		buttons |= FIRE_PREVIEW
 	if command.toggle_crouch:
@@ -75,9 +80,11 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 		if WIRE_MASK & (1 << (edge & ~CogitoPlayerCommand.RELEASE)):
 			frame[pos] = edge
 			pos += 1
-			if pos == frame.size() - GENERATION_BYTES:
+			if pos == frame.size() - GENERATION_BYTES - trailer:
 				break
 	frame.encode_u32(pos, command.wield_generation)
+	if intent:
+		intent.write(frame, pos + GENERATION_BYTES)
 
 
 ## Rejects malformed packets atomically and limits wire input to movement and wield actions.
@@ -141,9 +148,25 @@ static func _read_frame(
 	command.fire_preview = (buttons & FIRE_PREVIEW) != 0
 	command.held = (
 		buttons
-		& ~(FIRE_PREVIEW | CogitoPlayerCommand.SUPPRESSED | CogitoPlayerCommand.TOGGLE_CROUCH)
+		& ~(
+			Intent.FLAG
+			| FIRE_PREVIEW
+			| CogitoPlayerCommand.SUPPRESSED
+			| CogitoPlayerCommand.TOGGLE_CROUCH
+		)
 	)
+	Intent.clear(command)
 	var end := pos + size - GENERATION_BYTES
+	if buttons & Intent.FLAG:
+		end -= Intent.BYTES
+		if not command.has_control or end < pos + CogitoPlayerCommand.HEADER_SIZE:
+			return false
+		var intent: Intent = Intent.read(data, end + GENERATION_BYTES)
+		if not intent:
+			return false
+		intent.apply_to(command)
+	if end - pos - CogitoPlayerCommand.HEADER_SIZE > MAX_EDGES:
+		return false
 	if (
 		not command.has_control
 		and (command.held or axes or end != pos + CogitoPlayerCommand.HEADER_SIZE)

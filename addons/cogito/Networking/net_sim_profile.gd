@@ -5,7 +5,15 @@ enum Simulation { INPUT, CONTACT, SCRIPTED, COMMIT, OBSERVED }
 
 ## Index on the owner wire. Entity handle 1 always identifies the controlling avatar.
 const WIRE_IDS := [
-	&"", &"motion", &"grip", &"wield", &"seat", &"contact", &"impulse", &"displacement"
+	&"",
+	&"motion",
+	&"grip",
+	&"wield",
+	&"seat",
+	&"contact",
+	&"impulse",
+	&"displacement",
+	&"carry_spring"
 ]
 const DISPLACEMENT := Vector2i(1, 7)
 const IMPULSE := 6

@@ -140,6 +140,11 @@ func test_drag_grips_share_one_grant_and_move_observer(
 	assert_bool(denied.ok).is_false()
 	await _ticks(24)
 	var observer := _b.player_world.world.entities.live_object("runtime:1") as NetNpcCorpse
+	if _ada.authority_movement:
+		var set_state := players.avatar_for(_a.local_player_id()).contact_set
+		assert_bool(set_state.grip != null).is_true()
+		if set_state.grip:
+			assert_object(set_state.grip.component.get_parent()).is_same(selected)
 	var index := corpse.bones.find(selected)
 	assert_float(selected.global_position.distance_to(origin)).is_greater(0.1)
 	assert_float(observer.bones[index].global_position.distance_to(origin)).is_greater(0.1)

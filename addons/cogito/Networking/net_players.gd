@@ -486,6 +486,7 @@ func _create(
 			world.observe_tick(initial_pose.tick)
 	if local:
 		command_channel.clear()
+		carry.reset_input()
 		local_actor = avatar.actor
 		local_changed.emit(local_actor)
 		world.acknowledge_local_avatar()
@@ -504,17 +505,14 @@ func _observe_mode(avatar: AVATAR, tick: int) -> void:
 	var eligible := kernel != null and kernel.owns_checkpoint(avatar.actor, tick)
 	if eligible:
 		var previous := avatar.contact_set.generation
-		if (
-			kernel.contacts.support_key
-			or not kernel.contacts.touched.is_empty()
-			or not avatar.contact_set.members.is_empty()
-		):
-			world.contact_space.prepare(_tick)
-		avatar.contact_set.select(kernel.contacts.support_key, kernel.contacts.touched, _tick, true)
+		avatar.contact_set.sample_actor(avatar.actor, _tick)
 		if avatar.contact_set.generation != previous:
 			avatar.set_generation += 1
 	elif avatar.contact_set:
 		avatar.contact_set.clear()
+		var held: Variant = avatar.actor.player_interaction_component.carrying.carried_object
+		if held and held.has_meta(&"net_contact_grip"):
+			carry.follow_authority(held)
 	if eligible != avatar.checkpoint_eligible:
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = eligible
@@ -749,10 +747,9 @@ func _physics_process(delta: float) -> void:
 		if multiplayer.is_server() and not world.supports.is_empty() and _level.can_process():
 			_tick += 1
 		return
-	carry.flush_rotation()
 	if local_actor:
 		_avatars[_session.local_id].feedback.expire(Time.get_ticks_msec())
-		carry.filter_trigger(local_actor.current_command)
+		carry.sample(local_actor.current_command)
 	if local_actor and inventory.local:
 		local_actor.current_command.wield_generation = inventory.local.snapshot.get("generation", 0)
 	if local_actor and local_actor.owner_prediction and not local_actor.is_dead:
@@ -790,13 +787,15 @@ func _physics_process(delta: float) -> void:
 			continue
 		if local_actor:
 			avatar.present_mode(avatar.actor.is_sitting, SNAPSHOT.roll_phase(avatar.actor))
+		carry.consume(_peer_by_id[id], avatar.actor.current_command)
 		avatar.wield.tick(delta)
 		actions.drain(_peer_by_id[id], avatar)
 
+	interactions.flush_grabs()
 	var positions := {}
 	for id in _avatars:
 		var avatar := _avatars[id]
-		if avatar.source:
+		if avatar.source or avatar.actor.authority_movement:
 			_observe_mode(avatar, _physics_frame)
 		positions[_peer_by_id[id]] = avatar.actor.global_position
 	var peers := observers()
@@ -891,10 +890,10 @@ func _observe_actor(avatar: AVATAR, frame: Dictionary, reset: bool) -> void:
 
 func _process(delta: float) -> void:
 	var render_tick := world.present_supports(delta)
-	bodies.present(render_tick)
 	for avatar in _avatars.values():
 		if avatar.timeline:
 			avatar.present(delta, render_tick)
+	bodies.present(render_tick, delta)
 
 
 func _install_life(avatar: AVATAR, life: int) -> void:

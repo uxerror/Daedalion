@@ -33,6 +33,9 @@ var impulses := NetOwnerState.Impulses.new()
 var dynamic_support := false
 var handoff_support := false
 var handoff_velocity := Vector3.ZERO
+var grip_root := Transform3D.IDENTITY
+var grip_head := Vector3.ZERO
+var grip_mode := 0
 var solves := 0
 var committed_tick := -1
 var modifier_generation := 0
@@ -261,6 +264,9 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 		excluded.append(held.get_parent().get_rid())
 	room.set_exclusions(excluded)
 	var origin := actor.global_transform
+	grip_root = origin
+	grip_head = actor.head.position
+	grip_mode = actor.current_moving_state
 	if _teleported or (not contacts and actor.is_on_floor()):
 		var support := room.support(origin, not actor.standing_collision_shape.disabled)
 		if support.legacy:

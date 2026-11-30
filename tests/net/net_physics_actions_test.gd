@@ -1,5 +1,6 @@
 extends "memory_session_suite.gd"
 
+const GripIntent := preload("res://addons/cogito/Networking/net_grip_intent.gd")
 const CHANNEL := preload("res://addons/cogito/Networking/net_command_channel.gd")
 
 var _server: Facade
@@ -13,10 +14,13 @@ var _scene: Node3D
 class ThrowInput:
 	extends CogitoPlayerInputSource
 	var pressed := false
+	var held := false
 	var issued := -1
 
 	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 		var cmd := super.sample(actor, sequence)
+		if held:
+			cmd.held = 1 << CogitoPlayerCommand.Action.PRIMARY
 		if pressed:
 			pressed = false
 			issued = sequence
@@ -65,12 +69,17 @@ func test_grab_race_bounded_rotation_and_single_charged_throw() -> void:
 	var component: CogitoCarryableComponent = box.get_node("CarryableComponent")
 	component.attribute_check = InteractionComponent.AttributeCheck.NONE
 	component.enable_manual_rotating = true
-	_grab(_a)
-	_grab(_b)
+	# Reverse peer order inside one authority poll, then commit the complete window.
+	for branch in [_b, _a]:
+		var obj: Node = branch.player_world.active_level().get_node("CarryBox/CarryableComponent")
+		branch.player_world.interactions.submit(obj, &"interact2")
+	_pump()
 	assert_object(component.carrier).is_same(_actor(_a))
 	assert_bool(_b.local_player().player_interaction_component.carrying.is_carrying).is_false()
 	var api := _server.player_world.carry
 	var token := _a.player_world.carry._local_token
+	# The staging pose intersects the arena door. Test free rotation after clearing it.
+	box.global_position += Vector3.UP * 4
 	var initial_basis := box.global_basis
 	api.apply_input(3, token, &"throw", Vector2.ZERO)
 	api.apply_input(2, token, &"rotate", Vector2(100, 0))
@@ -86,8 +95,17 @@ func test_grab_race_bounded_rotation_and_single_charged_throw() -> void:
 	var stamina := pic.stamina_attribute.value_current
 	var impulses: Array[Vector3] = []
 	component.thrown.connect(func(impulse: Vector3): impulses.append(impulse))
-	api.apply_input(2, token, &"throw", Vector2.ZERO)
-	api.apply_input(2, token, &"throw", Vector2.ZERO)
+	var cmd := CogitoPlayerCommand.new()
+	cmd.sequence = _actor(_a).last_consumed_sequence + 1
+	var intent := GripIntent.new()
+	intent.token = token
+	intent.operation = GripIntent.Operation.THROW
+	intent.apply_to(cmd)
+	var feedback := _server.player_world.avatar_for(_a.local_player_id()).feedback
+	var watermark := feedback.issued
+	api.consume(2, cmd)
+	api.consume(2, cmd)
+	assert_int(feedback.issued).is_equal(watermark + 1)
 	assert_int(impulses.size()).is_equal(1)
 	assert_float(pic.stamina_attribute.value_current).is_equal(stamina - pic.throw_stamina_drain)
 	assert_bool(component.is_being_carried).is_false()
@@ -352,3 +370,66 @@ func test_two_owners_exchange_the_driver_grant() -> void:
 			if view.owner_prediction and _actor(peer).authority_movement:
 				assert_bool(view.owner_prediction.active).is_true()
 				assert_bool(view.owner_prediction.state.is_sitting).is_false()
+
+
+func test_granted_rigid_body_is_in_private_contact_checkpoint() -> void:
+	await _stage("carry")
+	_grab(_a)
+	await _ticks(5)
+	var avatar := _server.player_world.avatar_for(_a.local_player_id())
+	if not avatar.checkpoint_eligible:
+		assert_bool(avatar.actor.authority_movement == null).is_true()
+		return
+	var box: RigidBody3D = _level_root.get_node("CarryBox")
+	var handle: int = box.get_meta(&"cogito_contact").key
+	var rows := avatar.contact_set.records(_server.player_world._tick)
+	assert_bool(rows.has(Vector2i(handle, NetOwnerState.Profile.CONTACT))).is_true()
+
+
+func test_release_with_all_command_batches_held_waits_for_the_bound_command() -> void:
+	await _stage("carry")
+	_grab(_a)
+	var actor := _a.local_player() as CogitoPlayerAdvanced
+	var driver := ThrowInput.new()
+	actor.input_source = driver
+	InputRouter.push(actor.on_input)
+	_network[1].configure(2, 1, {"loss": 1.0})
+	driver.pressed = true
+	await _ticks(2)
+	var held: bool = _actor(_a).player_interaction_component.carrying.is_carrying
+	assert_bool(held).is_true()
+	_network[1].configure(2, 1, {"loss": 0.0})
+	await _ticks(12)
+	assert_bool(_actor(_a).player_interaction_component.carrying.is_carrying).is_false()
+
+
+func test_expired_release_and_held_primary_after_grant_loss() -> void:
+	await _stage("carry")
+	_grab(_a)
+	var carry := _server.player_world.carry
+	var old_token := _a.player_world.carry._local_token
+	var actor := _a.local_player() as CogitoPlayerAdvanced
+	var driver := ThrowInput.new()
+	actor.input_source = driver
+	InputRouter.push(actor.on_input)
+	driver.held = true
+	await _ticks(1)
+	carry.release(2)
+	_pump()
+	await _ticks(3)
+	assert_bool(actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	assert_bool(_actor(_a).current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	await _stage("carry")
+	_grab(_a)
+	var new_token := _a.player_world.carry._local_token
+	assert_int(new_token).is_greater(old_token)
+	var stale := CogitoPlayerCommand.new()
+	stale.sequence = actor.last_consumed_sequence
+	var intent := GripIntent.new()
+	intent.operation = GripIntent.Operation.THROW
+	intent.token = old_token
+	intent.apply_to(stale)
+	carry.consume(2, stale)
+	var grant: Dictionary = carry._grants[2]
+	assert_int(grant.token).is_equal(new_token)
+	assert_bool(_actor(_a).player_interaction_component.carrying.is_carrying).is_true()

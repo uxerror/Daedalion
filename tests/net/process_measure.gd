@@ -56,6 +56,8 @@ var _hit := "miss"
 var _prop_rise := 0.0
 var _throws := 0
 var _wall_ticks := 0
+var _withheld_ticks := PackedInt64Array()
+var _withholding := false
 var _nonempty_cpu := PackedInt64Array()
 
 
@@ -182,7 +184,10 @@ func _prepare() -> void:
 func _impair(peer: MultiplayerPeer, source: int) -> void:
 	var channels := [0, 1, 2] if _grip_driver.route else [1]
 	for channel: int in channels:
-		peer.configure(source, channel, Schedule.profile(int(args["--rtt"])))
+		var options := Schedule.profile(int(args["--rtt"]))
+		if _grip_driver.route == "carry":
+			options.jitter_ms = 10
+		peer.configure(source, channel, options)
 
 
 func _rider() -> bool:
@@ -393,9 +398,31 @@ func _process(_delta: float) -> void:
 	if _running and _actor:
 		if not CogitoNet.is_server():
 			_samples.frame(_room, _actor, _grip_driver.route != "" and not _grip_driver.shooter)
+			if _grip_driver.route == "carry" and _actor.owner_prediction:
+				_withhold_turn(_grip_driver.ticks - 1)
 		var eye := _actor.camera.global_position
 		_camera_step = maxf(_camera_step, eye.distance_to(_previous_eye))
 		_previous_eye = eye
+
+
+func _withhold_turn(tick: int) -> void:
+	var pause := tick >= 52 and tick < 79
+	if pause != _withholding:
+		_withholding = pause
+		var peer := multiplayer.multiplayer_peer
+		var path := _control.path_join("withhold-downstream")
+		if peer.has_method("configure"):
+			if pause:
+				peer.configure(1, 1, {"loss": 1.0})
+			else:
+				_impair(peer, 1)
+		elif pause:
+			FileAccess.open(path, FileAccess.WRITE).close()
+		else:
+			DirAccess.remove_absolute(path)
+	if pause and tick >= 68:
+		var id: String = _room.world.entities.id_for(_room.active_level().get_node("Crate"))
+		_withheld_ticks.append(_room.bodies._timelines[id].tick)
 
 
 func _tick() -> void:
@@ -499,6 +526,7 @@ func _finish() -> void:
 		"view_shots": _grip_driver.shots,
 		"throws": _throws,
 		"wall_ticks": _wall_ticks,
+		"withheld_ticks": _withheld_ticks,
 		"nonempty_us": _nonempty_cpu,
 		"contacts": _authority_contacts,
 		"ticks_us": _ticks,

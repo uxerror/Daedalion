@@ -150,8 +150,9 @@ func frame(room: Node, actor: CogitoPlayerAdvanced, measure_holder: bool) -> voi
 		_observe("avatar/" + id, stamp, observed, latest, false, bracketed)
 	if measure_holder:
 		var handler := actor.player_interaction_component.carrying
-		var row := [stamp, actor.last_consumed_sequence, room.carry._local_token]
-		if room.carry._local_token:
+		var token: int = room.carry.attachment_token(actor)
+		var row := [stamp, actor.last_consumed_sequence, token]
+		if token:
 			var body: Node3D = handler.carried_object.get_parent()
 			var id: String = room.world.entities.id_for(body)
 			row.append_array(display_sample(handler, room.bodies, id))

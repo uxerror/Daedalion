@@ -10,6 +10,8 @@ var _previous_poses := {}
 var _original := {}
 var _visuals := {}
 var _presented: Dictionary[String, Transform3D] = {}
+var _private_poses: Dictionary[String, Transform3D] = {}
+var _handover: Dictionary[String, Transform3D] = {}
 var _observers := {}
 var _timelines: Dictionary[String, TIMELINE] = {}
 var _seed_frame := -1
@@ -102,6 +104,8 @@ func _untrack(id: String) -> void:
 		_original.erase(id)
 	for seen: Dictionary in _observers.values():
 		seen.erase(id)
+	_private_poses.erase(id)
+	_handover.erase(id)
 	_previous_poses.erase(id)
 	_bodies.erase(id)
 	_timelines.erase(id)
@@ -317,7 +321,17 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 			)
 			_bodies[id].set_meta(&"cogito_replica_moving", moving)
 			_bodies[id].global_transform = row[1]
-		if _timelines[id].push(tick, row):
+		var snap := _timelines[id].push(tick, row)
+		if corpse:
+			var joints: Array = _timelines[id]._frames.back()[4]
+			for index in corpse.bones.size():
+				var bone := corpse.bones[index]
+				if bone.has_meta(&"cogito_contact"):
+					world.contact_space.observe(
+						bone, tick, row[1] * joints[index], Vector3.ZERO, Vector3.ZERO, row[6], snap
+					)
+		if snap:
+			_handover.erase(id)
 			if corpse:
 				_timelines[id].snap_corpse(corpse)
 				corpse.reset_physics_interpolation()
@@ -326,19 +340,82 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 				_bodies[id].global_transform = row[1]
 				_bodies[id].reset_physics_interpolation()
 			if _visuals.has(id):
-				_present_rigid(id, row[1])
+				_present_rigid(id, _private_poses.get(id, row[1]))
 
 
 ## Apply client presentation only. Gameplay collisions keep their server geometry.
-func present(render_tick: float) -> void:
+func present(render_tick: float, delta := 1.0 / 60) -> void:
 	for id in _timelines:
+		var dragged := _bodies[id] as NetNpcCorpse
+		var was_dragged := dragged and dragged.corrected_bone >= 0
+		if was_dragged:
+			dragged.corrected_bone = -1
+		if _present_owner_grip(id):
+			if dragged:
+				_timelines[id].pose(render_tick, Engine.physics_ticks_per_second, dragged)
+			continue
+		if was_dragged and _timelines[id].resting:
+			_timelines[id].snap_corpse(dragged)
+		if _timelines[id].resting and _private_poses.erase(id) and _visuals.has(id):
+			_present_rigid(id, _bodies[id].global_transform)
 		if _timelines[id].tick >= 0 and not _timelines[id].resting:
 			var corpse := _bodies[id] as NetNpcCorpse
 			var pose := _timelines[id].pose(render_tick, Engine.physics_ticks_per_second, corpse)
 			if _visuals.has(id):
+				if _private_poses.has(id):
+					_handover[id] = pose.affine_inverse() * _private_poses[id]
+					_private_poses.erase(id)
+				if _handover.has(id):
+					var offset := _handover[id]
+					pose *= offset
+					_handover[id] = Transform3D.IDENTITY.interpolate_with(offset, exp(-delta * 24))
+					if _handover[id].is_equal_approx(Transform3D.IDENTITY):
+						_handover.erase(id)
 				_present_rigid(id, pose)
 			elif not corpse:
 				_bodies[id].global_transform = pose
+
+
+func _present_owner_grip(id: String) -> bool:
+	var room := get_parent()
+	var actor: CogitoPlayerAdvanced = room.local_actor
+	if not actor or not actor.owner_prediction or not actor.owner_prediction.active:
+		return false
+	var contacts := actor.owner_prediction.solver.room.contact_set
+	if not contacts or not contacts.grip or not is_instance_valid(contacts.grip.component):
+		return false
+	if not contacts.grip.flight and contacts.grip.token != room.carry._local_token:
+		return false
+	if (
+		not contacts.grip.token
+		and contacts.grip.component != actor.owner_prediction.solver.pending_grip
+	):
+		return false
+	var grip := contacts.grip
+	var prop := grip.component.get_parent()
+	var corpse := _bodies[id] as NetNpcCorpse
+	var bone := corpse.bones.find(prop) if corpse and prop is PhysicalBone3D else -1
+	var holder: String = room.world.holders.get(id, "")
+	if (
+		(prop != _bodies[id] and bone < 0)
+		or (holder and holder != actor.get_meta(&"net_player_id"))
+	):
+		return false
+	var state := contacts.members[grip.handle]
+	var pose := state.pose
+	if not grip.flight:
+		var sampled := actor.owner_prediction.solver.sampled_eye
+		var eye := actor.camera.global_transform
+		var shift := eye * (sampled.affine_inverse() * pose.origin) - pose.origin
+		pose.origin = state.display_origin(contacts.space.handles[grip.handle].rid, shift)
+	if corpse:
+		corpse.corrected_bone = bone
+		corpse.corrected_pose = pose
+	else:
+		_handover.erase(id)
+		_private_poses[id] = pose
+		_present_rigid(id, pose)
+	return true
 
 
 ## Recover the grip frame from the first mesh's submitted rendering transform.

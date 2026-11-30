@@ -15,12 +15,13 @@ var frozen := false
 var ground := 0
 var attachment := Vector3.ZERO
 var normal := Vector3.ZERO
+var grip_friction := false
 var blocked := false
 var _params := PhysicsTestMotionParameters3D.new()
 var _hit := PhysicsTestMotionResult3D.new()
 
 
-func capture(body: RigidBody3D) -> void:
+func capture(body: PhysicsBody3D) -> void:
 	pose = body.global_transform
 	linear = PhysicsServer3D.body_get_state(
 		body.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY
@@ -28,8 +29,12 @@ func capture(body: RigidBody3D) -> void:
 	angular = PhysicsServer3D.body_get_state(
 		body.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY
 	)
-	sleeping = body.sleeping
-	frozen = body.freeze
+	sleeping = (
+		body.sleeping
+		if body is RigidBody3D
+		else PhysicsServer3D.body_get_state(body.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING)
+	)
+	frozen = body is RigidBody3D and body.freeze
 
 
 func encode() -> PackedByteArray:
@@ -72,7 +77,7 @@ func decode(bytes: PackedByteArray) -> bool:
 func advance(
 	space: Space, proxy: Space.Proxy, dt: float, impulse := Vector3.ZERO, carry := Vector3.ZERO
 ) -> void:
-	var body := proxy.source as RigidBody3D
+	var body: Variant = proxy.source
 	blocked = false
 	space.place(proxy, pose)
 	if frozen or (sleeping and impulse.is_zero_approx() and carry.is_zero_approx()):
@@ -87,10 +92,10 @@ func advance(
 	var gravity: float = ProjectSettings.get_setting("physics/3d/default_gravity")
 	var direction: Vector3 = ProjectSettings.get_setting("physics/3d/default_gravity_vector")
 	linear += direction * gravity * body.gravity_scale * dt
-	var drag := body.linear_damp
+	var drag: float = body.linear_damp
 	if body.linear_damp_mode == RigidBody3D.DAMP_MODE_COMBINE:
 		drag += float(ProjectSettings.get_setting("physics/3d/default_linear_damp"))
-	var spin_drag := body.angular_damp
+	var spin_drag: float = body.angular_damp
 	if body.angular_damp_mode == RigidBody3D.DAMP_MODE_COMBINE:
 		spin_drag += float(ProjectSettings.get_setting("physics/3d/default_angular_damp"))
 	linear *= maxf(0, 1.0 - drag * dt)
@@ -131,7 +136,52 @@ func _slide(rid: RID, motion: Vector3) -> void:
 		normal = n
 		linear -= n * minf(0.0, linear.dot(n))
 		motion = rest - n * minf(0.0, rest.dot(n))
+		if grip_friction:
+			var other := PhysicsServer3D.body_get_object_instance_id(rid)
+			var prop := instance_from_id(other) as RigidBody3D
+			var friction := 1.0
+			if prop and prop.physics_material_override:
+				friction = prop.physics_material_override.friction
+			motion = motion.move_toward(Vector3.ZERO, absf(rest.dot(n)) * friction)
 	blocked = not motion.is_zero_approx()
+
+
+## Sweep the orientation without adding spin to a locked carried body.
+func turn(rid: RID, spin: Vector3) -> void:
+	if spin.is_zero_approx():
+		return
+	_params.margin = MARGIN
+	_params.recovery_as_collision = true
+	var previous := angular
+	angular = spin
+	_rotate(rid, 1.0 / Engine.physics_ticks_per_second)
+	angular = previous
+
+
+func limit_drive(rid: RID, velocity: Vector3, dt: float) -> Vector3:
+	_params.from = pose
+	_params.motion = velocity * dt
+	_params.margin = MARGIN
+	_params.recovery_as_collision = false
+	if PhysicsServer3D.body_test_motion(rid, _params, _hit):
+		# CCD owns established contacts. Keep their normal pressure for Jolt friction.
+		if _hit.get_collision_safe_fraction() <= 0.01:
+			return velocity
+		var n := _hit.get_collision_normal()
+		var leftover := maxf(0.0, -_hit.get_remainder().dot(n) - MARGIN)
+		velocity += n * (leftover / dt)
+	return velocity
+
+
+func display_origin(rid: RID, offset: Vector3) -> Vector3:
+	if offset.is_zero_approx():
+		return pose.origin
+	_params.from = pose
+	_params.margin = MARGIN
+	_params.motion = offset
+	if PhysicsServer3D.body_test_motion(rid, _params, _hit):
+		return pose.origin + offset * _hit.get_collision_safe_fraction()
+	return pose.origin + offset
 
 
 func _rotate(rid: RID, dt: float) -> void:

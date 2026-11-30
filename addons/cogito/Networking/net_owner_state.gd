@@ -4,6 +4,7 @@ extends RefCounted
 
 enum Disposition { FRESH, HELD, NEUTRAL, GAP }
 
+const Grip := preload("net_contact_grip.gd")
 const Profile := preload("net_sim_profile.gd")
 const VERSION := 6
 const HEADER_BYTES := 96
@@ -285,6 +286,7 @@ static func _read_records(
 	var previous := Vector2i.ZERO
 	var found_avatar := false
 	var contact_count := 0
+	var found_grip := false
 	value.records = {}
 	for index in data.decode_u16(94):
 		if offset + RECORD_BYTES > data.size():
@@ -319,6 +321,12 @@ static func _read_records(
 				or not Impulses.valid(data.slice(offset, offset + length))
 			):
 				return false
+		if key.y == Grip.WIRE:
+			if found_grip or not value.records.has(Vector2i(key.x, Profile.CONTACT)):
+				return false
+			if not Grip.valid(data.slice(offset, offset + length)):
+				return false
+			found_grip = true
 		if key.y == Profile.CONTACT:
 			contact_count += 1
 			if contact_count > Profile.CONTACT_LIMIT or length != Profile.CONTACT_BYTES:

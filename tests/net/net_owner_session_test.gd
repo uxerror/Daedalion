@@ -241,7 +241,7 @@ func test_newer_held_state_and_movement_ack_preserve_pending_action() -> void:
 func test_incompatible_hello_is_rejected_at_admission(
 	protocol: int,
 	expected: String,
-	_test_parameters := [[24, "Protocol version mismatch"], [25, "Simulation schema mismatch"]]
+	_test_parameters := [[25, "Protocol version mismatch"], [26, "Simulation schema mismatch"]]
 ) -> void:
 	_start(false)
 	var old := _branch(3)

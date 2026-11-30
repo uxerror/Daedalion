@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 25, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 26, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -482,7 +482,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 added the private Contact motion record. Protocol 25 adds timed impulses, scripted actor displacement and observed actor hull state.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 added the private Contact motion record. Protocol 25 adds timed impulses, scripted actor displacement and observed actor hull state. Protocol 26 adds command-bound grip controls and the private spring record.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -576,8 +576,8 @@ the private frame and RPC/transport framing are outside these counts.
 Each record header contains an entity handle (u32), entity lifetime (i64), capability
 index (u8), codec version (u8) and payload length (u16). Handles are positive signed
 31-bit values. Handle 1 identifies this recipient's avatar within the binding. The
-schema maps indices 1–7 to `motion`, `grip`, `wield`, `seat`, `contact`, `impulse` and
-`displacement`. Handle 1 / motion uses the movement codec below. Other entities can use
+schema maps indices 1–8 to `motion`, `grip`, `wield`, `seat`, `contact`, `impulse`,
+`displacement` and `carry_spring`. Handle 1 / motion uses the movement codec below. Other entities can use
 motion for a contact body. Records are sorted by handle then capability. Omission
 removes a previous member. A new lifetime replaces its history. The reader rejects
 duplicates, unknown schemas, truncated or trailing bytes, and payloads above 4096 B.
@@ -728,8 +728,7 @@ Authority sweeps the standing or crouching prefab hull in the live room. Owner s
 Their query bodies stay on layer zero. Sweeps use the registry movement mask for the active actor profile (33 for the default Advanced player). The clearance query retains the
 prefab cast mask (3). Both exclude the actor and its held body. Replaying updates
 value states. The replica receives only the final live transform, and the physical
-carried object continues following the server anchor. Owner-side carry presentation for
-held props and corpse grips is deferred to a later release. Seats and vehicles use the authority movement path. A supported rigid floor supplies
+carried object continues following the server anchor. The owning view composes the predicted attachment relative to its presented hand. Seats and vehicles use the authority movement path. A supported rigid floor supplies
 a tick-indexed attachment. Static ledges, landing rolls and door-driven lifts and platforms
 use the same movement step as walking, sprinting, jumping, crouching, stairs, slides,
 ladders and swimming.
@@ -1361,22 +1360,46 @@ velocity and playback flags. Ordinary motion uses unreliable channel 1. A batch 
 an interest baseline or final rest pose uses reliable channel 2, ordered with runtime
 spawns. The entry tick distinguishes a new observation even if motion overtakes the baseline.
 Playback interpolates position and orientation 100 ms behind the server clock and extrapolates
-for at most 50 ms. The same playback draws the owner's carried body. An authored
+for at most 50 ms. The holder uses its private grip while prediction is active. An authored
 `ImpactSounds` collision sends a one-shot to ready listeners in body interest. Joining or
 returning to interest installs the pose silently.
 
-**Carrying and dragging.** The grab uses the existing MP2 component action, attribute check,
-reach and line of sight. The server grants one body to one actor. The reliable world row
-exposes its durable player id through `player_world.world.holders.get(body_id, "")`.
-A private grant token binds drop, throw and rotation input to the sending connection.
-The server computes the carry point from the avatar's eye, command aim, authored carry
-marker and body size. A server ray clamps that point to walls, including for a headless
-avatar. Secondary plus mouse or right stick rotates a manually rotatable body. The owner
-accumulates one vector per physics tick. The server accepts one finite vector of length
-at most 48 per tick and uses the authored rotation speed. Throw uses the server mass,
-force limits, stamina threshold and stamina drain. Break distance, avatar death, seat
-entry, level departure and disconnect release the grant. The owner's grab binding drops
-the body. Its own pickup action still works while carried.
+### Carry, release and grip transfer (NS5, protocol 26)
+
+The ordinary interaction request checks the actor, component action, strength, reach,
+line of sight and object revision. The server orders eligible grabs in the same room
+step by peer ID, preserves each sender's order and grants the whole entity to one actor.
+`world.holders` names the holder publicly. The owner receives the private generation
+with the room binding and actor life. A rejected requester cancels its tentative grip.
+The next common checkpoint supplies the body and actor state for the pending commands.
+
+Both simulations derive the carry target from the sampled actor root, head, look,
+authored marker, distance offset and available object bounds. The spring retains its
+previous anchor and eye cadence, feeds forward the change in target and bounds the
+residual by the authored break distance. The authority drives the live body and
+checks the break. Contact advances the owner's hull inside its private space. Manual
+rotation tests intermediate orientations. The owner's mesh follows the spring in the
+presented hand frame, including local look and collision-limited correction. Other
+viewers interpolate the ordinary body stream on their observation clock.
+
+A direct grip takes precedence in the owner's bounded Contact set. V6 record 5
+carries the physical pose and velocities. Record 8 on the same handle uses the grant
+generation as its lifetime. Its 50-byte payload contains the previous target, eye
+offset, cadence, intensity, component index, initialization flag, remaining flight
+ticks and last applied command sequence, operation and rotation vector. Each record
+has its own 16-byte header. Restoring these values has no gameplay callbacks.
+
+Secondary plus mouse or right stick collects up to 48 units of rotation per tick.
+A throw or drop takes precedence over rotation. Flag 28 in a movement command
+introduces a 17-byte trailer containing the grant (i64), operation (u8) and two
+rotation components (f32). All four redundant copies refer to the same command.
+The carry sampler consumes primary through button-up, including when a grant ends
+and the previous weapon becomes available again. Commit validates the generation,
+applies the authored mass limits and stamina policy once and publishes an action
+result. A stale release cannot affect the next grant. Contact predicts the initial
+impulse and up to 12 ticks of flight. Public samples accumulate during that time,
+then resume driving the mesh. Death, seat entry, departure, disconnect and excess
+distance also release the grant. The carried object's pickup action stays available.
 
 **Seats and vehicles.** A seat's ordinary MP2 interaction enters, swaps or exits. An auto
 seat uses its server area overlap. Manual area restrictions are checked for each actor.
@@ -1405,7 +1428,10 @@ bodies as well as `CogitoObject` and `FloatableBody3D`. The spawn service regist
 pickup bodies automatically. A custom spawn service must first create the matching object
 on each peer and register the same server-issued id with `world.entities.register_runtime`.
 Attach a direct `CogitoCarryableComponent` child to the interactable rigid body to allow
-grabs. An authored `CogitoBodyDrag` on a rigid body uses this same contract. For a seat,
+grabs. A matching registered body with a supported convex collision shape gets the
+shared owner spring, manual rotation when enabled, release prediction and observer
+playback. The designer sets the existing component distance, spring gain and break
+distance, plus the player interaction handler’s throw and stamina settings. An authored `CogitoBodyDrag` on a rigid body uses this same contract. For a seat,
 use `CogitoSittable` with its `BasicInteraction`, sit marker, look marker and optional area
 and exit marker. For driving, use `CogitoVehicle` and point `vehicle_node` at the
 level-local vehicle body. The vehicle itself is the default network target. A custom
@@ -1518,8 +1544,10 @@ the corpse is asleep. The client removes the authored body offsets to place skel
 and moves kinematic collision shapes to the displayed physical poses. The interaction ray
 can select the authored hip and neck grips. Both use the corpse ID and their own component
 path. One exclusive carry grant covers both. The authority validates reach and sight to the
-selected bone, then the original carry component pulls that bone towards the player's
-anchor and applies the release impulse.
+selected bone and drives it in the full joint simulation. Contact advances the selected
+bone hull for the holder. Its rendered skin retains the relative poses from the observed
+joint stream, aligning their selected hip or neck to the corrected grip. On release
+other viewers continue on the same authoritative joint timeline.
 
 A world snapshot stores the runtime spawn spec and the body stream's root and packed pose.
 Restart restores each bone and puts it to sleep. An old rigid-box record uses the former

@@ -8,6 +8,8 @@ const SLEEP_CAP := 10.0
 var bones: Array[PhysicalBone3D] = []
 var anchor: PhysicalBone3D
 var replica := false
+var corrected_bone := -1
+var corrected_pose := Transform3D.IDENTITY
 var resting := false
 var _elapsed := 0.0
 var _awake_seconds := 0.0
@@ -123,6 +125,11 @@ func restore_frame(root: Transform3D, bytes: PackedByteArray) -> void:
 ## Global body pose includes the authored body offset from the skeleton joint.
 func apply_frame(root: Transform3D, poses: Array, following: Array = [], weight := 0.0) -> void:
 	if replica:
+		if corrected_bone >= 0:
+			var local: Transform3D = poses[corrected_bone]
+			if not following.is_empty():
+				local = local.interpolate_with(following[corrected_bone], weight)
+			root = corrected_pose * local.affine_inverse()
 		global_transform = root
 		if not _presented:
 			for bone in bones:

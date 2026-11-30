@@ -77,7 +77,14 @@ func bind(root: Node, prefix := "") -> void:
 		if node != root and CogitoLevel.root_of(node) != CogitoLevel.root_of(root):
 			continue
 		var proxy: Proxy
-		if node is StaticBody3D or node is RigidBody3D or node is Area3D:
+		if (
+			node is PhysicalBone3D
+			and node.find_children("*", "CogitoCarryableComponent", false, false)
+		):
+			proxy = _collision_object(node)
+			# A selected bone supplies a sweep hull, never an extra locomotion obstacle.
+			PhysicsServer3D.body_set_collision_layer(proxy.rid, 0)
+		elif node is StaticBody3D or node is RigidBody3D or node is Area3D:
 			proxy = _collision_object(node)
 		elif node is CSGShape3D and node.is_root_shape() and node.use_collision:
 			proxy = _csg(node)
@@ -170,7 +177,7 @@ func _grid(node: GridMap) -> Proxy:
 	return proxy
 
 
-func register_body(room: Node, body: RigidBody3D, handle: int) -> void:
+func register_body(room: Node, body: PhysicsBody3D, handle: int) -> void:
 	var proxy := proxies.get(body) as Proxy
 	if not proxy or proxy.provider or handles.has(handle) or room.supports.has(handle):
 		return
@@ -206,6 +213,8 @@ func flush_impulses(tick: int) -> void:
 func sample_authority(tick: int) -> void:
 	for proxy in handles.values():
 		var prop := proxy.source as RigidBody3D
+		if not prop:
+			continue
 		var rest := prop.freeze or prop.sleeping
 		if rest and not proxy.samples.is_empty():
 			var last: Dictionary = proxy.samples.back()

@@ -58,6 +58,9 @@ func _pump() -> void:
 		for branch: Facade in _branches:
 			if branch.is_online():
 				branch.multiplayer.poll()
+		for branch in _branches:
+			if branch.is_server() and branch.player_world:
+				branch.player_world.interactions.flush_grabs()
 
 
 func after_test() -> void:

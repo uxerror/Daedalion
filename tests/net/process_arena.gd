@@ -625,11 +625,14 @@ func _npc_sample() -> Dictionary:
 	var joints := []
 	var loot := 0
 	var rest := false
+	var selected := ""
 	for id: String in world.entities.objects:
 		if not id.begins_with("runtime:"):
 			continue
 		var body := world.entities.live_object(id) as Node3D
 		if body is NetNpcCorpse:
+			if body.corrected_bone >= 0:
+				selected = body.bones[body.corrected_bone].bone_name
 			var p: Vector3 = body.anchor.global_position
 			corpse = [p.x, p.y, p.z]
 			rest = _corpse_stream.resting if _corpse_stream else body.resting
@@ -647,6 +650,7 @@ func _npc_sample() -> Dictionary:
 		"npc_deaths": _npc_deaths,
 		"corpse": corpse,
 		"corpse_bones": joints,
+		"predicted_bone": selected,
 		"corpse_bytes": _corpse_stream.total_bytes if _corpse_stream else 0,
 		"corpse_moving_rate": _corpse_rate(),
 		"corpse_rest": rest,
@@ -696,12 +700,12 @@ func _stage_npc(order: Dictionary) -> void:
 					continue
 				guard.health.value_current = 1
 				actor.position = guard.position + Vector3(0, 0.91, 3)
-			"drag":
-				if not first:
+			"drag", "drag_race":
+				if not first and order.place != "drag_race":
 					continue
 				var corpse := players.world.entities.live_object("runtime:1") as NetNpcCorpse
 				var grip := _corpse_grip(corpse, order.grip)
-				actor.position = grip.global_position + Vector3(0, 0, 0.9)
+				actor.position = grip.global_position + Vector3(0.0 if first else 0.65, 0, 0.9)
 				actor.position.y = 0.91
 		actor.velocity = Vector3.ZERO
 		players.mark_teleport(record.player_id)
@@ -758,14 +762,25 @@ func _execute(order: Dictionary) -> void:
 		"npc_stage":
 			_stage_npc(order)
 		"aim_at_grip":
+			_driver.combat_lane = true
+			if _loss:
+				_loss.muted = false
 			_driver.aim_pitch = -0.75
 		"lift_grip":
 			_driver.aim_pitch = -0.36
-		"drag_corpse":
+		"stage_remains":
+			var guard := $Guard as CogitoNPC
+			guard.damage_received.emit(1000.0, null, Vector3.ZERO, guard.position)
+		"drop_grip":
+			CogitoNet.player_world.carry.drop_input()
+		"prepare_corpse", "drag_corpse":
 			var players := CogitoNet.player_world
 			var corpse := players.world.entities.live_object("runtime:1")
 			var grip := _corpse_grip(corpse, order.grip)
-			players.interactions.submit(grip, &"interact2")
+			if order.op == "prepare_corpse":
+				_pickup_request = players.interactions.make_request(grip, &"interact2")
+			else:
+				players.interactions.submit(grip, &"interact2")
 		"survival":
 			_survival_stage(order)
 		"respawn":

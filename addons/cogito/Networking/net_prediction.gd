@@ -173,6 +173,7 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 			cmd.has_control = true
 			cmd.wield_generation = 0
 			cmd.fire_preview = false
+			Channel.Intent.clear(cmd)
 			return cmd
 	var fresh := CogitoPlayerCommand.new()
 	fresh.sequence = sequence
@@ -180,6 +181,8 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 
 
 func reset(crossing := false) -> void:
+	solver.pending_grip = null
+	solver.grip_sequence = -1
 	record_history.clear()
 	minimum_revision = 0
 	if active or following_authority:
@@ -420,6 +423,9 @@ func begin_tick() -> void:
 		return
 	if solver.room.contact_set:
 		solver.room.contact_set.observe(block)
+		_actor.player_interaction_component.network_interactions.get_parent().carry.observe_grip(
+			block
+		)
 	var post := post_at(block.ack)
 	if not post and previous and previous.ack == block.ack:
 		post = previous.state

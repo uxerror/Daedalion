@@ -35,9 +35,11 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 				var crate := offline_level.get_node("Crate/CarryableComponent")
 				crate.interact(actor.player_interaction_component)
 			else:
+				actor.network_action_sequence = seq
 				room.interactions.submit(
 					room.active_level().get_node("Crate/CarryableComponent"), &"interact2"
 				)
+				actor.network_action_sequence = -1
 		if route == "shield":
 			_shield(actor, cmd)
 		else:

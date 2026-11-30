@@ -156,3 +156,29 @@ func test_authority_aggregates_once_and_opposite_or_tangential_pushes_cancel() -
 	assert_vector(World.Push.impulse(-direction, direction * 4, Vector3.ZERO, 1, 4, 1)).is_equal(
 		direction * 0.2
 	)
+
+
+func test_rotating_long_grip_and_fast_translation_stop_at_thin_door() -> void:
+	var crate := RigidBody3D.new()
+	crate.freeze = true
+	crate.gravity_scale = 0
+	_box(crate, Vector3.ZERO, Vector3(4, 0.2, 0.08))
+	_box(AnimatableBody3D.new(), Vector3.FORWARD * 0.25, Vector3(5, 2, 0.01))
+	var space := World.ContactSpace.new()
+	space.bind(_level)
+	await get_tree().physics_frame
+	var state := Body.new()
+	state.capture(crate)
+	var proxy := space.proxies[crate]
+	for tick in 8:
+		state.turn(proxy.rid, Vector3.UP * 8)
+	var tip := state.pose * Vector3(2, 0, -0.04)
+	assert_float(-tip.z).is_between(0.17, 0.25)
+	assert_bool(state.blocked).is_true()
+	state.pose = Transform3D.IDENTITY
+	state.linear = Vector3.FORWARD * 180
+	state.sleeping = false
+	state.frozen = false
+	state.advance(space, proxy, 1.0 / 60)
+	assert_float(-state.pose.origin.z + 0.04).is_between(0.24, 0.25)
+	space.close()

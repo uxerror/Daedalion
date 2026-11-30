@@ -9,6 +9,7 @@ const WORLD := preload("net_world_state.gd")
 const AVATAR := preload("net_avatar.gd")
 const SESSION := preload("net_session.gd")
 const DEVICES := preload("net_devices.gd")
+const InputSource := preload("net_input_source.gd")
 const UNSUPPORTED := ACTIONS.UNSUPPORTED
 ## Retries older than this many requests per peer get "Old request" instead of a cached reply.
 const RESULT_CACHE := 64
@@ -22,6 +23,7 @@ var _session: SESSION
 var _next_id := 0
 var _results := {}
 var _servicing := false
+var _grabs: Dictionary[int, Array] = {}
 var _queued: Array[Array] = []
 var _last_id := {}
 var _holds := {}
@@ -43,6 +45,7 @@ func _ready() -> void:
 
 ## Clear per-level requests and holds when the registry is released.
 func clear() -> void:
+	_grabs.clear()
 	_pending_results.clear()
 	_last_success.clear()
 	_results.clear()
@@ -54,6 +57,7 @@ func clear() -> void:
 
 ## A new connection gets its own sequence space.
 func forget(peer: int) -> void:
+	_grabs.erase(peer)
 	devices.forget(peer)
 	_results.erase(peer)
 	_last_id.erase(peer)
@@ -206,7 +210,23 @@ func dispatch(request: Dictionary) -> void:
 	if owner_avatar and request.has("request_id"):
 		var key := "interact/%d" % request.request_id
 		var stop := _cancel_hint.bind(owner_avatar.actor)
-		owner_avatar.feedback.start(key, owner_avatar.feedback.Policy.WAIT, Callable(), stop)
+		var play := Callable()
+		var policy := owner_avatar.feedback.Policy.WAIT
+		var grip := (
+			world.entities.resolve(request.get("entity_id", ""), request.get("component_key", ""))
+			as CogitoCarryableComponent
+		)
+		var prediction := owner_avatar.prediction
+		if grip and prediction and prediction.active and request.phase == "act":
+			var seq: int = request.sequence
+			if seq >= 0:
+				seq = InputSource.unwrap(seq, prediction.newest + 1)
+			else:
+				seq = prediction.newest + 1
+			play = prediction.solver.arm_grip.bind(grip, seq)
+			policy = owner_avatar.feedback.Policy.TENTATIVE
+			stop = _cancel_grip.bind(owner_avatar.actor, seq)
+		owner_avatar.feedback.start(key, policy, play, stop)
 	if multiplayer.is_server():
 		_server_request(1, request)
 	else:
@@ -239,7 +259,32 @@ func _server_request(peer: int, request: Dictionary) -> void:
 		get_parent().actions.schedule(peer, request, _enqueue)
 
 
+## Peers eligible in one room step race in stable peer order. Preserve each sender's FIFO.
+func flush_grabs() -> void:
+	if _grabs.is_empty():
+		return
+	var pending := _grabs
+	_grabs = {}
+	var peers := pending.keys()
+	peers.sort()
+	for peer: int in peers:
+		for entry: Array in pending[peer]:
+			_serve(peer, entry[0], entry[1])
+
+
 func _enqueue(peer: int, request: Dictionary, reason: String) -> void:
+	var target := world.entities.resolve(request.entity_id, request.component_key)
+	if _grabs.has(peer) or (reason.is_empty() and target is CogitoCarryableComponent):
+		var queue: Array = _grabs.get_or_add(peer, [])
+		if queue.size() < InputSource.WINDOW:
+			queue.append([request, reason])
+		else:
+			_serve(peer, request, "Action queue full")
+		return
+	_serve(peer, request, reason)
+
+
+func _serve(peer: int, request: Dictionary, reason: String) -> void:
 	_queued.append([peer, request, reason])
 	if _servicing:
 		return
@@ -259,7 +304,9 @@ func _commit_request(peer: int, request: Dictionary, invalid: String) -> void:
 		return
 	var avatar: AVATAR = get_parent().avatar_for(record.player_id)
 	if avatar and (avatar.lifetime != request.life or avatar.revision != request.pose_revision):
-		_deliver(peer, _response(request, {"ok": false, "reason": invalid}))
+		_deliver(
+			peer, _response(request, {"ok": false, "reason": invalid if invalid else "Stale pose"})
+		)
 		return
 	var cache: Dictionary = _results.get_or_add(peer, {})
 	if cache.has(request.request_id):
@@ -588,6 +635,18 @@ func _present_hints(pic: PlayerInteractionComponent, result: Dictionary) -> void
 		var message := ACTIONS.hud_reason(result.reason)
 		if not message.is_empty():
 			pic.hint_prompt.emit(null, message)
+
+
+func _cancel_grip(reason: String, actor: CogitoPlayerAdvanced, sequence: int) -> void:
+	if is_instance_valid(actor) and actor.owner_prediction:
+		var solver := actor.owner_prediction.solver
+		if sequence == solver.grip_sequence:
+			var contacts := solver.room.contact_set
+			if contacts and contacts.grip and contacts.grip.token == 0:
+				contacts.grip = null
+			solver.pending_grip = null
+			solver.grip_sequence = -1
+	_cancel_hint(reason, actor)
 
 
 func _cancel_hint(reason: String, actor: CogitoPlayer) -> void:
