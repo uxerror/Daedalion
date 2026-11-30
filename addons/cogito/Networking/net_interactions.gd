@@ -66,16 +66,33 @@ func forget(peer: int) -> void:
 	_views.erase(peer)
 
 
+func _seat_for(component: InteractionComponent) -> CogitoSittable:
+	var seat := component.get_parent() as CogitoSittable if component else null
+	return seat if seat and seat.BasicInteraction == component else null
+
+
 ## Text for a local HUD. No attribute check here can spend effects or address a player.
 func prompt(pic: PlayerInteractionComponent, component: InteractionComponent) -> String:
 	var address := world.entities.address(component)
-	if address.is_empty() or component.is_disabled:
-		return ""
-	if not ACTIONS.supported(world.entities.objects[address.entity_id], component):
+	if (
+		address.is_empty()
+		or component.is_disabled
+		or not ACTIONS.supported(world.entities.objects[address.entity_id], component)
+	):
 		return ""
 	if component.attribute_check == InteractionComponent.AttributeCheck.HIDE_INTERACTION:
 		if not component.attribute_passes(pic):
 			return ""
+	if _seat_for(component):
+		var avatar: AVATAR = get_parent().actions.local_avatar()
+		if avatar:
+			for entry: Dictionary in avatar.feedback.pending.values():
+				if entry.get("seat") == component:
+					return (
+						"Standing up…"
+						if pic.player.current_seat == component.get_parent()
+						else "Sitting…"
+					)
 	var choices := component.get_actions(pic)
 	if choices.is_empty():
 		return ""
@@ -236,7 +253,13 @@ func dispatch(request: Dictionary) -> void:
 			play = prediction.solver.arm_grip.bind(grip, seq)
 			policy = owner_avatar.feedback.Policy.TENTATIVE
 			stop = _cancel_grip.bind(owner_avatar.actor, seq)
-		owner_avatar.feedback.start(key, policy, play, stop)
+		var seat_use: bool = request.phase == "act" and _seat_for(component) != null
+		if seat_use:
+			stop = _cancel_seat.bind(owner_avatar.actor)
+			policy = owner_avatar.feedback.Policy.TENTATIVE
+		if owner_avatar.feedback.start(key, policy, play, stop) and seat_use:
+			owner_avatar.feedback.pending[key].seat = component
+			owner_avatar.actor.player_interaction_component.targeting.rebuild_interaction_prompts()
 	if multiplayer.is_server():
 		_server_request(1, request)
 	else:
@@ -284,7 +307,8 @@ func flush_grabs() -> void:
 
 func _enqueue(peer: int, request: Dictionary, reason: String) -> void:
 	var target := world.entities.resolve(request.entity_id, request.component_key)
-	if _grabs.has(peer) or (reason.is_empty() and target is CogitoCarryableComponent):
+	var claim := target is CogitoCarryableComponent or _seat_for(target) != null
+	if _grabs.has(peer) or (reason.is_empty() and claim):
 		var queue: Array = _grabs.get_or_add(peer, [])
 		if queue.size() < InputSource.WINDOW:
 			queue.append([request, reason])
@@ -313,14 +337,20 @@ func _commit_request(peer: int, request: Dictionary, invalid: String) -> void:
 		_deliver(peer, _response(request, {"ok": false, "reason": "Wrong level epoch"}))
 		return
 	var avatar: AVATAR = get_parent().avatar_for(record.player_id)
+	var cache: Dictionary = _results.get_or_add(peer, {})
+	var cached: Dictionary = cache.get(request.request_id, {})
+	if (
+		avatar
+		and avatar.lifetime == request.life
+		and cached.get("request") == request
+		and cached.response.pose_revision == avatar.revision
+	):
+		_deliver(peer, cached.response)
+		return
 	if avatar and (avatar.lifetime != request.life or avatar.revision != request.pose_revision):
 		_deliver(
 			peer, _response(request, {"ok": false, "reason": invalid if invalid else "Stale pose"})
 		)
-		return
-	var cache: Dictionary = _results.get_or_add(peer, {})
-	if cache.has(request.request_id):
-		_deliver(peer, cache[request.request_id])
 		return
 	if request.request_id <= int(_last_id.get(peer, 0)):
 		invalid = "Old request"
@@ -342,11 +372,11 @@ func _commit_request(peer: int, request: Dictionary, invalid: String) -> void:
 			avatar.actor.last_consumed_sequence,
 			avatar.revision
 		)
-	cache[request.request_id] = response
+	cache[request.request_id] = {"request": request.duplicate(true), "response": response}
 	for old_id: int in cache.keys():
 		if old_id <= int(_last_id[peer]) - RESULT_CACHE:
 			cache.erase(old_id)
-	_deliver(peer, cache[request.request_id])
+	_deliver(peer, response)
 
 
 func _evaluate(peer: int, pic: PlayerInteractionComponent, request: Dictionary) -> Dictionary:
@@ -421,14 +451,22 @@ func _request_error(component: InteractionComponent, request: Dictionary) -> Str
 	return ""
 
 
+func _actor_revision_error(pic: PlayerInteractionComponent, request: Dictionary) -> String:
+	if request.expected_revision != world.revisions[request.entity_id]:
+		return "Stale revision"
+	return "Player is dead" if pic.player.is_dead else ""
+
+
 func _actor_guard(
 	peer: int, pic: PlayerInteractionComponent, component: InteractionComponent, request: Dictionary
 ) -> String:
-	if request.expected_revision != world.revisions[request.entity_id]:
-		return "Stale revision"
-	if pic.player.is_dead:
-		return "Player is dead"
-	var seated_use: bool = pic.player.is_sitting and component.get_parent() is CogitoSittable
+	var seat := _seat_for(component)
+	if seat and seat.is_occupied and pic.player.current_seat != seat:
+		return "In use"
+	var seated_use: bool = pic.player.is_sitting and seat != null
+	var invalid := _actor_revision_error(pic, request)
+	if invalid:
+		return invalid
 	if not pic.player.can_act() or (not seated_use and pic._is_interaction_blocked(component)):
 		return "Posture blocks interaction"
 	var private_view := (
@@ -522,7 +560,7 @@ func _act(
 	var previous: String = quests.signal_subject
 	quests.signal_subject = pic.player.get_meta(&"net_player_id")
 	var result := ACTIONS.commit(
-		node, action, pic, request.get("payload"), "wield/interact/%d" % request.request_id
+		node, action, pic, request.get("payload"), "interact/%d" % request.request_id
 	)
 	quests.signal_subject = previous
 	get_parent().inventory.flush_actor(pic.player)
@@ -658,6 +696,12 @@ func _cancel_grip(reason: String, actor: CogitoPlayerAdvanced, sequence: int) ->
 				contacts.grip = null
 			solver.pending_grip = null
 			solver.grip_sequence = -1
+	_cancel_hint(reason, actor)
+
+
+func _cancel_seat(reason: String, actor: CogitoPlayer) -> void:
+	if is_instance_valid(actor) and actor.is_inside_tree():
+		actor.player_interaction_component.targeting.rebuild_interaction_prompts()
 	_cancel_hint(reason, actor)
 
 

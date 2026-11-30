@@ -111,6 +111,8 @@ enum PlacementOnLeave {
 	DISPLACEMENT	## The displacement between player and Sittable is taken on sit down, and used on standup relative to Sittables new location
 }
 
+var grant_generation := 0
+
 @onready var BasicInteraction = $BasicInteraction
 
 var is_occupied: bool = false
@@ -384,7 +386,10 @@ func _interact_local(player_interaction_component, actor: CogitoPlayer) -> void:
 			CogitoSceneManager.emit_signal("stand_requested")
 		else:
 			player_node._on_stand_requested()
-		_stand_up()
+		if not actor is CogitoPlayerAdvanced:
+			_stand_up()
+		elif is_occupied:
+			return
 
 	# If the player is already sitting in a seat, and interacts with a different seat then move seat
 	elif player_node.is_sitting and player_node.current_seat != self :
@@ -413,6 +418,43 @@ func _interact_local(player_interaction_component, actor: CogitoPlayer) -> void:
 		if nodepath != null:
 			var object = get_node(nodepath)
 			object.interact(player_interaction_component)
+
+
+## Test the standing body in its room before changing occupancy or starting a tween.
+func exit_candidates(actor: CogitoPlayerAdvanced) -> Array[Transform3D]:
+	var marker := get_node_or_null(leave_node_path) as Node3D
+	var displaced := actor.original_position
+	displaced.origin = global_position - actor.displacement_position
+	# The authored placement comes first; the other placements and the ring are fallbacks.
+	var candidates: Array[Transform3D] = [actor.original_position]
+	match placement_on_leave:
+		PlacementOnLeave.DISPLACEMENT:
+			candidates = [displaced]
+		PlacementOnLeave.TRANSFORM, PlacementOnLeave.AUTO:
+			if marker:
+				candidates = [marker.global_transform]
+	if marker:
+		candidates.append(marker.global_transform)
+	candidates.append(displaced)
+	candidates.append(actor.original_position)
+	for index in 8:
+		var pose := displaced
+		var offset := Vector3.RIGHT.rotated(Vector3.UP, index * TAU / 8)
+		pose.origin.x = global_position.x + offset.x * 1.25
+		pose.origin.z = global_position.z + offset.z * 1.25
+		candidates.append(pose)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = actor.standing_collision_shape.shape
+	query.collision_mask = actor.initial_collision_mask
+	query.exclude = [actor.get_rid()]
+	var space := actor.get_world_3d().direct_space_state
+	for pose in candidates:
+		# Stand completion restores an upright root, even for a tilted leave marker.
+		var upright := Transform3D(Basis.IDENTITY, pose.origin)
+		query.transform = upright * actor.standing_collision_shape.transform
+		if space.intersect_shape(query, 1).is_empty():
+			return [pose]
+	return []
 
 
 func _is_fallen() -> bool:

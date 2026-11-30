@@ -485,7 +485,7 @@ func _create(
 			avatar.actor.last_consumed_sequence = checkpoint.ack
 		if avatar.receive(initial_pose, checkpoint):
 			if not local:
-				_observe_actor(avatar, initial_pose, true)
+				avatar.observe_hull(world, _level, initial_pose, true)
 			world.observe_tick(initial_pose.tick)
 	if local:
 		command_channel.clear()
@@ -505,8 +505,9 @@ func _observe_mode(avatar: AVATAR, tick: int) -> void:
 	var kernel := avatar.actor.authority_movement
 	if kernel:
 		kernel.observe_modifiers(avatar.actor)
-	var eligible := kernel != null and kernel.owns_checkpoint(avatar.actor, tick)
-	if eligible:
+	var seated := avatar.actor.is_sitting and is_instance_valid(avatar.actor.current_seat)
+	var eligible := kernel != null and (kernel.owns_checkpoint(avatar.actor, tick) or seated)
+	if eligible and not seated:
 		var previous := avatar.contact_set.generation
 		avatar.contact_set.sample_actor(avatar.actor, _tick)
 		if avatar.contact_set.generation != previous:
@@ -545,7 +546,8 @@ func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dict
 	block.generation = avatar.mode_generation
 	if avatar.checkpoint_eligible:
 		avatar.actor.authority_movement.capture_checkpoint(avatar.actor, block)
-		block.records.merge(avatar.contact_set.records(block.tick, true))
+		if not seats.capture(avatar.actor, block):
+			block.records.merge(avatar.contact_set.records(block.tick, true))
 	elif avatar.actor.authority_movement:
 		block.dynamic_support = avatar.actor.authority_movement.dynamic_support
 	frame.ack = block.ack
@@ -603,7 +605,7 @@ func _spawn(key: String, binding: int, id: String, life: int, frame: Dictionary)
 		if avatar.receive(frame, checkpoint):
 			world.observe_tick(frame.tick)
 			if avatar.actor != local_actor:
-				_observe_actor(avatar, frame, true)
+				avatar.observe_hull(world, _level, frame, true)
 		if avatar.actor == local_actor:
 			_life_ready.rpc_id(1, life)
 	else:
@@ -674,14 +676,14 @@ func peer_for_actor(actor: CogitoPlayer) -> int:
 
 
 ## Increment after a server-forced look, seat change, teleport or respawn in place.
-func mark_teleport(id: String) -> void:
+func mark_teleport(id: String, confirmed_key := "") -> void:
 	if multiplayer.is_server() and _avatars.has(id):
 		var avatar := _avatars[id]
 		if avatar.actor.authority_movement:
 			avatar.actor.authority_movement.invalidate()
 		if avatar.movement_audio:
 			avatar.movement_audio.reset()
-		avatar.feedback.clear("Pose replaced")
+		avatar.feedback.replace_pose(confirmed_key)
 		avatar.revision += 1
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = false
@@ -777,6 +779,7 @@ func _physics_process(delta: float) -> void:
 	_tick += 1
 	_physics_frame = Engine.get_physics_frames()
 	world.pushes.flush()
+	seats.advance(_avatars.values(), delta)
 	for id in _avatars:
 		var avatar := _avatars[id]
 		if avatar.source:
@@ -868,7 +871,7 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 			return
 		world.observe_tick(frame.tick)
 		if avatar.actor != local_actor:
-			_observe_actor(avatar, frame, avatar.revision != previous_revision)
+			avatar.observe_hull(world, _level, frame, avatar.revision != previous_revision)
 		if avatar.actor == local_actor:
 			actions.receive(avatar, frame.get("action_results", []))
 			if avatar.revision != previous_revision:
@@ -879,16 +882,6 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 			avatar.prediction.measured_receive_usec = Time.get_ticks_usec() - started
 
 
-func _observe_actor(avatar: AVATAR, frame: Dictionary, reset: bool) -> void:
-	if not frame.has("hull_bits"):
-		return
-	var pose := avatar.actor.global_transform
-	pose.origin = _level.to_global(frame.position)
-	world.contact_space.actors.observe(
-		avatar.actor, frame.tick, pose, frame.velocity, frame.hull_bits, reset
-	)
-
-
 func _process(delta: float) -> void:
 	var render_tick := world.present_supports(delta)
 	for avatar in _avatars.values():
@@ -896,6 +889,7 @@ func _process(delta: float) -> void:
 			avatar.present(delta, render_tick)
 	bodies.present(render_tick, delta)
 	if not multiplayer.is_server():
+		seats.present(_avatars.values(), bodies)
 		projectiles.present(render_tick)
 
 

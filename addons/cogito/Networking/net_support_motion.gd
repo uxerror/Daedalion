@@ -369,7 +369,8 @@ func displayed_attachment(marker: Node3D) -> Transform3D:
 
 func close() -> void:
 	for mesh: VisualInstance3D in _meshes:
-		RenderingServer.instance_set_transform(mesh.get_instance(), mesh.global_transform)
+		if is_instance_valid(mesh) and mesh.is_inside_tree():
+			RenderingServer.instance_set_transform(mesh.get_instance(), mesh.global_transform)
 	if collision_shape and _original_shape:
 		for property: String in _initial_shape:
 			collision_shape.set_indexed(NodePath(property), _initial_shape[property])

@@ -165,3 +165,32 @@ func test_mixed_set_replays_records_from_one_tick_and_replaces_membership() -> v
 	block.records.clear()
 	history.restore(block)
 	assert_dict(history.current).is_empty()
+
+
+func test_seat_record_requires_avatar_and_bound_grant() -> void:
+	var block := _block()
+	block.state = CogitoMovementState.new()
+	block.state.mode = CogitoMovementState.Mode.SITTING
+	block.state.is_sitting = true
+	var seat := Codec.SeatMotion.new()
+	seat.driver_generation = 31
+	seat.driving = true
+	seat.drive.pose.origin = Vector3(4, 1, -2)
+	seat.attachment.origin = Vector3(0.75, 0.8, 0)
+	seat.drive.turn = -0.13
+	var row := {"life": 31, "payload": seat.encode()}
+	block.records[Codec.SeatMotion.KEY] = row
+	var wire := Codec.encode(block)
+	var check := Codec.decode(wire)
+	assert_object(check).is_not_null()
+	assert_bool(seat.matches(check.records[Codec.SeatMotion.KEY].payload)).is_true()
+	wire.encode_double(wire.size() - 17, NAN)
+	assert_object(Codec.decode(wire)).is_null()
+	block.records.clear()
+	assert_object(Codec.decode(Codec.encode(block))).is_null()
+	block.records[Vector2i(2, 4)] = row
+	assert_object(Codec.decode(Codec.encode(block))).is_null()
+	block.records.clear()
+	block.records[Codec.SeatMotion.KEY] = row
+	block.state = null
+	assert_object(Codec.decode(Codec.encode(block))).is_null()

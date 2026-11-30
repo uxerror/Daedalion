@@ -1185,6 +1185,38 @@ class Scenario:
         self.elements(a, b, "Ada")
         print("PASS dedicated friendly_fire=false: protected rifle target, fire damage, burnout, late join")
 
+    def ns7(self):
+        self.start(dedicated=True)
+        driver = self.fixture("Ada", "client")
+        self.state(driver, ["Ada"])
+        passenger = self.fixture("Ben", "client")
+        _, roster = self.state(passenger, ["Ada", "Ben"])
+        for role in (self.server, driver, passenger):
+            self.pose(role, roster)
+        self.order(self.server, op="physics_stage", place="vehicle", first="Ada")
+        self.pose(self.server, roster, self.server.samples[-1]["tick"] + 12)
+        for role in (driver, passenger):
+            self.order(role, op="prepare_seat")
+        for role in (driver, passenger):
+            self.order(role, op="race")
+        replies = [json.loads(self.wait_line(role, lambda s: s.startswith("NET RESULT "))[11:])
+                   for role in (driver, passenger)]
+        if sum(row["ok"] for row in replies) != 1 or not any(row.get("reason") == "In use" for row in replies):
+            raise CheckFailed(f"seat race {replies}")
+        if replies[1]["ok"]:
+            driver, passenger = passenger, driver
+        self.use(passenger, "Vehicle/Passenger/BasicInteraction")
+        self.use(passenger, "Vehicle/BasicInteraction", reason="In use")
+        start = self.sample(self.server, lambda s: s["driver"] and s["passenger"])
+        self.order(driver, op="walk")
+        self.sample(passenger, lambda s: math.dist(start["vehicle"], s["vehicle"]) > 0.2)
+        self.stop(driver)
+        stopped = self.sample(self.server, lambda s: not s["driver"] and s["passenger"] == start["passenger"])
+        later = self.sample(self.server, lambda s: s["tick"] > stopped["tick"] + 20)
+        if later["driver_meta"] or later["drive_speed"] or later["vehicle"] != stopped["vehicle"]:
+            raise CheckFailed(f"driver departure moved vehicle {stopped['vehicle']} -> {later['vehicle']}")
+        print("NS7 PASS race, occupied swap, passenger drive and driver disconnect", flush=True)
+
     def owner_baseline(self, owner, observer, roster):
         expected = "eligible" if os.getenv("COGITO_AUTHORITY_MOVEMENT") != "0" else "fallback"
         for role, own_name in ((owner, "Ada"), (observer, "Ben")):
@@ -1665,7 +1697,7 @@ class Scenario:
         self.sample(owner, lambda s: at_chair(s) and s["route_rest"])
         chair = "CogitoSittable2/BasicInteraction"
         self.use(owner, chair)
-        seated = self.sample(owner, lambda s: s["seated"] and not s["predicting"])
+        seated = self.sample(owner, lambda s: s["seated"] and s["predicting"] == enabled)
         self.use(owner, chair)
         self.sample(owner, lambda s: not s["seated"] and s["predicting"] == enabled)
         return seated
@@ -2377,7 +2409,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

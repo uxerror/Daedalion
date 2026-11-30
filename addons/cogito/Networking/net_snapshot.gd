@@ -66,9 +66,7 @@ static func capture_into(
 		actor.initial_collision_mask & CogitoPhysics.CollisionMask.PLAYER
 		and actor.has_meta(&"cogito_actor_profile")
 	):
-		frame.hull_bits = (
-			0 if actor.is_sitting else preload("net_actor_hulls.gd").active_shapes(actor)
-		)
+		frame.hull_bits = (preload("net_actor_hulls.gd").active_shapes(actor))
 	frame.erase("support")
 	frame.erase("footing")
 	frame.erase("roll_phase")

@@ -31,7 +31,7 @@ class ChairStageTest(unittest.TestCase):
             seated = not requests
             requests.append(seated)
             role.events.append('NET RESULT {"ok": true}')
-            role.samples.append(dict(landed, seated=seated, predicting=not seated))
+            role.samples.append(dict(landed, seated=seated, predicting=True))
 
         scenario.order = order
         self.assertTrue(scenario._use_lobby_chair(owner, enabled=True)["seated"])

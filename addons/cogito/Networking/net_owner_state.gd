@@ -4,6 +4,7 @@ extends RefCounted
 
 enum Disposition { FRESH, HELD, NEUTRAL, GAP }
 
+const SeatMotion := preload("net_seat_motion.gd")
 const WieldPhase := preload("net_wield_phase.gd")
 const Grip := preload("net_contact_grip.gd")
 const Profile := preload("net_sim_profile.gd")
@@ -301,6 +302,9 @@ static func _read_records(
 			return false
 		if not _valid_record(key, lifetime, length):
 			return false
+		if key.y == SeatMotion.KEY.y:
+			if key != SeatMotion.KEY or not SeatMotion.valid(data.slice(offset, offset + length)):
+				return false
 		if key == WieldPhase.KEY:
 			if lifetime != value.life or length != WieldPhase.BYTES:
 				return false
@@ -348,7 +352,13 @@ static func _read_records(
 		offset += length
 	if not found_avatar:
 		value.state = null
-	return found_avatar == eligible and offset == data.size()
+	var seated := found_avatar and value.state.mode == CogitoMovementState.Mode.SITTING
+	return (
+		found_avatar == eligible
+		and offset == data.size()
+		and value.records.has(SeatMotion.KEY) == seated
+		and (not seated or value.state.is_sitting)
+	)
 
 
 func _valid_alignment() -> bool:

@@ -446,7 +446,7 @@ func test_concurrent_retry_replica_events_and_late_baseline(_timeout := 15000) -
 
 func test_hold_release_cancel_and_personal_interfaces(_timeout := 15000) -> void:
 	var server := _branch(1)
-	assert_int(server.host({"save_dir": "user://net/holds"})).is_equal(OK)
+	assert_int(server.host({"save_dir": create_temp_dir("holds")})).is_equal(OK)
 	var level := _arena(server)
 	var client := _observer(2)
 	var replica := client.player_world.active_level()
@@ -465,7 +465,13 @@ func test_hold_release_cancel_and_personal_interfaces(_timeout := 15000) -> void
 	assert_bool(level.get_node("Door").is_open).is_false()
 	api.perform(hold.get_actions(client.local_player().player_interaction_component)[0])
 	_pump()
-	await get_tree().create_timer(0.36).timeout
+	# The server measures this interval on its monotonic clock after consuming the request.
+	var holds := server.player_world.interactions._holds
+	while not holds.has(2):
+		await _ticks(1)
+	var deadline := int(holds[2].time) + ceili(1000.0 * hold.hold_time)
+	while Time.get_ticks_msec() < deadline:
+		await _ticks(1)
 	api.release("interact2")
 	_pump()
 	assert_bool(level.get_node("Door").is_open).is_true()

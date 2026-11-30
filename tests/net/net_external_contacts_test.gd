@@ -259,7 +259,9 @@ func test_npc_brush_stops_owner_without_steering_guard(
 
 
 func test_profile_players_and_independent_hit_shapes(
-	solid: bool, _test_parameters := [[false], [true]]
+	solid: bool,
+	doorway: bool,
+	_test_parameters := [[false, false], [true, false], [false, true], [true, true]]
 ) -> void:
 	# A fresh reliable spawn delivers the server-selected profile to this owner.
 	_server.get_node("Session").config.solid_players = solid
@@ -276,24 +278,54 @@ func test_profile_players_and_independent_hit_shapes(
 	OS.set_environment("COGITO_AUTHORITY_MOVEMENT", setting)
 	await _ticks(48)
 	var local := guest.player_world.avatar_for(guest.local_player_id())
-	var remote := guest.player_world.avatar_for(blocker.local_player_id())
 	var rule: Avatar.Registry.Profile = local.actor.get_meta(&"cogito_actor_profile")
 	assert_int(rule.hittable.size()).is_equal(2)
 	assert_bool(bool(rule.query_mask & CogitoPhysics.CollisionMask.PLAYER)).is_equal(solid)
-	var host_actor := _server.player_world.avatar_for(guest.local_player_id()).actor
-	host_actor.position = remote.actor.position + Vector3.BACK * 1.5
-	_server.player_world.mark_teleport(guest.local_player_id())
-	var driver := Driver.new()
-	local.actor.input_source = driver
+	var endpoint := _server.player_world
+	var host_actor := endpoint.avatar_for(guest.local_player_id()).actor
+	var other := endpoint.avatar_for(blocker.local_player_id()).actor
+	var other_local := blocker.player_world.actions.local_avatar().actor
+	var x := -16.0 if doorway else -12.0
+	host_actor.position = Vector3(x, 0.802, -2.5)
+	other.position = Vector3(x, 0.802, -5.5)
+	endpoint.mark_teleport(guest.local_player_id())
+	endpoint.mark_teleport(blocker.local_player_id())
+	var forward := Driver.new()
+	var backward := Driver.new()
+	backward.reverse = true
+	local.actor.input_source = forward
+	other_local.input_source = backward
 	await _ticks(30)
-	driver.walking = true
-	await _ticks(50)
-	var gap: float = local.actor.position.z - remote.actor.position.z
+	# The two scripted clients share one test viewport and sample independent controls.
+	local.actor._input_suspended = false
+	other_local._input_suspended = false
+	forward.walking = true
+	backward.walking = true
+	await _ticks(70)
+	var gap := host_actor.position.z - other.position.z
+	var predicted_gap := local.actor.position.z - other_local.position.z
+	print("NS7 HULL solid=", solid, " doorway=", doorway, " server/owners=", [gap, predicted_gap])
 	if solid:
-		assert_float(gap).is_between(0.2, 0.95)
+		assert_float(gap).is_between(0.55, 0.95)
+		assert_float(predicted_gap).is_between(0.50, 0.95)
 	else:
 		assert_float(gap).is_less(-0.5)
-	assert_float(absf(host_actor.position.z - local.actor.position.z)).is_less_equal(0.08)
+		assert_float(predicted_gap).is_less(-0.5)
+	forward.walking = false
+	backward.walking = false
+	await _ticks(40)
+	assert_float(absf(host_actor.position.z - local.actor.position.z)).is_less_equal(0.02)
+	assert_float(absf(other.position.z - other_local.position.z)).is_less_equal(0.02)
+	if doorway:
+		forward.walking = false
+		backward.walking = false
+		External.stage(endpoint, "npc_brush", guest.local_player_id())
+		await _ticks(35)
+		forward.walking = true
+		await _ticks(65)
+		var guard := endpoint.active_level().get_node("Guard") as CogitoNPC
+		assert_float(host_actor.position.z - guard.position.z).is_between(0.2, 1.0)
+		assert_float(local.actor.position.z - guard.position.z).is_between(0.2, 1.0)
 
 
 func test_displacement_provider_and_future_impulse_survive_replay() -> void:

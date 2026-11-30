@@ -752,3 +752,35 @@ it again. With the pistol holstered and the inventory full, choose an alternate 
 type whose reserve stack will be consumed. Fire the final recoverable dart across a
 target visible in both windows. Collect its one shared pickup. Have both players buy
 the last vendor item and compare their balances and the item on the dispensing pad.
+
+## NS7 seats and driving
+
+`tests/net/offline_vehicle_test.gd` compares 120 fixed drive ticks with the original
+offline recurrence. Both the offline suite and `net_seats_test.gd` exercise a clear
+exit marker, a marker inside a wall, a clear ring candidate and an enclosed seat.
+The precision golden uses a markerless seat for its original return path. Its committed
+CSV and SHA-256 still describe the same trajectory.
+
+The memory suite contests the ordinary passenger chair and driver seat at 16 and 150 ms
+RTT. It checks both arrival orders, tentative cancellation, the first driver command,
+matched-ack errors, nonempty replay cost and passenger error relative to the rendered
+vehicle. The fixture lives in `tests/net/two_seat_vehicle.tscn`. Run the process scenario
+with `python3 tools/check_multiplayer.py --file-transport --scenario ns7`; remove
+`--file-transport` for ENet on a host with socket access. `net_external_contacts_test.gd`
+runs player contention on open ground and through a doorway with both movement masks.
+
+### GUI recheck
+
+1. Open a dedicated server and two clients. Approach the Lobby office chair from opposite
+   sides and interact together. Verify one seated mannequin and one rejection. Repeat
+   with one client delayed and try switching to an occupied seat.
+2. For manual driver and passenger controls, save a disposable copy of the Lobby under
+   `tests/` and replace its office chair with an instance of `tests/net/two_seat_vehicle.tscn`.
+   Give both clients this map and start a fresh server world with `--level res://tests/<map>.tscn`.
+   Take both seats. Hold forward and steer immediately after the driver grant. On both screens check the passenger
+   against the marker throughout the turn. Turn the camera to both authored look limits.
+3. Attempt to stand with a clear marker, then block the marker, then enclose the ring.
+   Check the final pose and prompt in solo and on the client. Disconnect the driver
+   while turning and check that the vehicle stops with the passenger still attached.
+4. Walk two players head-on across open floor and through a doorway, then walk into an
+   NPC. Repeat with `--solid-players true`. Repeat the drive and contention at 16 and 150 ms.

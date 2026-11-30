@@ -440,7 +440,7 @@ func test_owner_checkpoint_changes_generation_on_legacy_crossings() -> void:
 	var count := _actor.authority_solve_count
 	assert_bool(players.seats.use(seat, _actor.player_interaction_component).ok).is_true()
 	var seated := _actor.position
-	block = await _crossing(block, false)
+	block = await _crossing(block, true)
 	assert_vector(_actor.position).is_equal(seated)
 	assert_int(_actor.authority_solve_count).is_equal(count)
 	players.seats.release(_actor)

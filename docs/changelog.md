@@ -4,7 +4,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Breaking changes
 
-- Multiplayer peers must match protocol 27 and the server’s content version. Eligible owners receive a 612-byte avatar-only v6 movement checkpoint plus records for active contacts. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
+- Multiplayer peers must match protocol 28 and the server’s content version. Eligible owners receive a 612-byte avatar-only v6 movement checkpoint plus records for active capabilities. See [Networking](networking.md#owner-checkpoint-v6-protocol-22).
 - Multiplayer worlds use layout 1 with separate world, level and player records in the v2 JSON envelope. Solo slots keep their 1.3.1 format. Import a solo slot into a new world to designate its owner. See [Saves](saves.md#multiplayer-saves) and [world generations](save-format.md#multiplayer-world-generations).
 
 ## Added
@@ -23,6 +23,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 - The [release measurement](testing.md#release-measurement) records tick time, replay cost, corrections and payload rates in both demo scenes.
 
 ## Fixed
+
+- Standing up from a seat checks space for the full standing player in solo and multiplayer. A blocked exit now keeps the player seated and displays `Exit blocked`. The seat's leave placement is still tried first; `AUTO` uses a fixed ring of nearby points instead of a random navmesh search.
 
 - Replacing the flashlight battery now plays its latch sound.
 - The `Explosion_01` prefab now hits players, NPCs and interactables. Its collision mask only covered the environment layer before, so its player damage and push never ran. Each body is affected once per explosion, and rigid bodies get a central impulse. Every instance has its own growing collision shape. Before, all instances shared one shape resource.

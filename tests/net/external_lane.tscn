@@ -7,6 +7,9 @@
 [sub_resource type="BoxShape3D" id="bank"]
 size = Vector3(4, 1.75, 5)
 
+[sub_resource type="BoxShape3D" id="jamb"]
+size = Vector3(2, 3, 1)
+
 [node name="ExternalLane" instance=ExtResource("room")]
 
 [node name="MovingBank" type="AnimatableBody3D" parent="."]
@@ -29,3 +32,14 @@ shape = SubResource("bank")
 
 [node name="Guard" parent="." instance=ExtResource("npc")]
 position = Vector3(-23, 0.1, -4)
+
+[node name="Doorway" type="StaticBody3D" parent="."]
+position = Vector3(-16, 1.5, -4)
+
+[node name="Left" type="CollisionShape3D" parent="Doorway"]
+position = Vector3(-1.5, 0, 0)
+shape = SubResource("jamb")
+
+[node name="Right" type="CollisionShape3D" parent="Doorway"]
+position = Vector3(1.5, 0, 0)
+shape = SubResource("jamb")

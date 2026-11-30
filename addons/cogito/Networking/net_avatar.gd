@@ -214,6 +214,9 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 			clear_baseline(not last.is_empty())
 			_baseline = checkpoint
 		if revision != frame.revision:
+			for row: Dictionary in frame.get("action_results", []):
+				if row.status == "accepted" and feedback.pending.get(row.id, {}).has("seat"):
+					feedback.confirm(row.id)
 			feedback.clear("Pose replaced")
 		revision = frame.revision
 		var snap := not prediction or not prediction.active
@@ -277,6 +280,18 @@ func present(delta: float, render_tick: float) -> void:
 		apply_pose(frame, weight, false)
 		if prediction and prediction.following_authority:
 			prediction.render(delta)
+
+
+## Publish movement geometry at the server tick and forced-pose boundary.
+func observe_hull(world: Node, level: Node3D, frame: Dictionary, reset: bool) -> void:
+	if not frame.has("hull_bits"):
+		return
+	var pose: Transform3D = (
+		level.global_transform * Transform3D(frame.get("basis", Basis.IDENTITY), frame.position)
+	)
+	world.contact_space.actors.observe(
+		actor, frame.tick, pose, frame.velocity, frame.hull_bits, reset
+	)
 
 
 ## Applies the snapshot to the body, animated rig and first-person eye height.
@@ -379,12 +394,6 @@ func despawn() -> void:
 			)
 		else:
 			carried.leave()
-	var seat := actor.current_seat
-	if is_instance_valid(seat) and seat.player_node == actor:
-		seat._stand_up(false)
-		seat.player_node = null
-		seat.occupant_id = ""
-		actor.current_seat = null
 	if CogitoSceneManager.get_player() == actor:
 		CogitoSceneManager.register_player(null)
 	actor.input_source = null

@@ -352,6 +352,9 @@ func _physics_process(_delta: float) -> void:
 	data["carrying"] = local != null and local.player_interaction_component.carrying.is_carrying
 	data["seat"] = $Seat.occupant_id
 	data["driver"] = $Vehicle.occupant_id
+	data["passenger"] = $Vehicle/Passenger.occupant_id
+	data["driver_meta"] = $Vehicle.has_meta(&"net_driver")
+	data["drive_speed"] = $Vehicle.velocity.length() + absf($Vehicle.rotation_momentum)
 	data["vehicle"] = [vehicle_pos.x, vehicle_pos.y, vehicle_pos.z]
 	print("NET POS ", JSON.stringify(data))
 
@@ -801,6 +804,9 @@ func _execute(order: Dictionary) -> void:
 			InputRouter.on_input.emit(event)
 		"physics_stage":
 			stage_physics(CogitoNet.player_world, order.place, order.first)
+		"prepare_seat":
+			var api := CogitoNet.player_world.interactions
+			_pickup_request = api.make_request($Vehicle/BasicInteraction, &"interact")
 		"prepare_grab":
 			var api := CogitoNet.player_world.interactions
 			_pickup_request = api.make_request($CarryBox/CarryableComponent, &"interact2")

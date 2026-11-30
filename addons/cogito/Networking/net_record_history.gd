@@ -2,6 +2,7 @@ extends RefCounted
 ## Private value-state history for the non-avatar members of one owner's replay set.
 
 const ContactSet := preload("net_contact_set.gd")
+const Seat := preload("net_seat_motion.gd")
 const CAPACITY := 128
 
 ## Each step(payload, command, room_tick) returns the new payload without side effects.
@@ -37,6 +38,10 @@ func restore(block: NetOwnerState) -> void:
 			_posts[key] = {block.ack: current[key].payload}
 
 
+func post_at(key: Vector2i, sequence: int) -> PackedByteArray:
+	return _posts.get(key, {}).get(sequence, PackedByteArray())
+
+
 func matches(block: NetOwnerState) -> bool:
 	var count := 0
 	for key in block.records:
@@ -45,7 +50,13 @@ func matches(block: NetOwnerState) -> bool:
 		count += 1
 		if not current.has(key) or current[key].life != block.records[key].life:
 			return false
-		if _posts[key].get(block.ack) != block.records[key].payload:
+		var post: Variant = _posts[key].get(block.ack)
+		if key == Seat.KEY and post != null:
+			var seat := Seat.new()
+			seat.read(post)
+			if not seat.matches(block.records[key].payload):
+				return false
+		elif post != block.records[key].payload:
 			return false
 	return count == current.size()
 

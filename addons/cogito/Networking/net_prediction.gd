@@ -5,6 +5,7 @@ signal measurement_event(kind: String, detail: String, sequence: int, collider_i
 
 const Solver := preload("net_prediction_step.gd")
 const Channel := preload("net_command_channel.gd")
+const SeatMotion := preload("net_seat_motion.gd")
 const Audio := preload("net_movement_audio.gd")
 const CAPACITY := 128
 const REPLAY_BUDGET := 24
@@ -46,9 +47,9 @@ const MOTION_EYE_MODES := [
 	Solver.MODE.ROLLING,
 ]
 const ANGLES := ["body_yaw", "neck_yaw", "head_pitch"]
-const ANGLE_EPSILON := 0.001
+const ANGLE_EPSILON := SeatMotion.ANGLE_EPSILON
 const LENGTH_EPSILON := 0.01
-const SPEED_EPSILON := 0.10
+const SPEED_EPSILON := SeatMotion.SPEED_EPSILON
 const FIELD_EPSILONS := {
 	"velocity": SPEED_EPSILON,
 	"main_velocity": SPEED_EPSILON,
@@ -109,6 +110,7 @@ var replay_usec := 0
 var replay_steps := -1
 var corrections := 0
 var last_position_error := 0.0
+var last_vehicle_error := 0.0
 var compared_post := false
 var reasons := {}
 var render_offset := Vector3.ZERO
@@ -140,6 +142,7 @@ var _debug := OS.get_environment("COGITO_PREDICTION_DEBUG") == "1"
 
 func _init(actor: CogitoPlayerAdvanced, p: CogitoMovementProfile, mask: int, audio: Audio) -> void:
 	_actor = actor
+	record_history.steps[SeatMotion.KEY.y] = advance_seat
 	_rig = actor.get_node("Rig")
 	_rig_rest = _rig.position
 	_audio = audio
@@ -301,9 +304,9 @@ func _problem(block: NetOwnerState, first: int) -> String:
 		problem = "physics_rate"
 	elif block.ack > newest or block.ack < _last_valid_ack:
 		problem = "impossible_ack"
-	elif block.teleported or block.state.mode not in Solver.SUPPORTED:
+	elif block.teleported or (block.state.mode not in Solver.SUPPORTED and not _seated(block)):
 		problem = "unsupported_mode"
-	elif block.ack < _boundary_sequence:
+	elif block.ack < _boundary_sequence and not _seated(block):
 		problem = "awaiting_boundary_ack"
 	elif newest - first + 1 > CAPACITY:
 		problem = "missing_history"
@@ -316,6 +319,63 @@ func _problem(block: NetOwnerState, first: int) -> String:
 				problem = "missing_history"
 				break
 	return problem
+
+
+func _seated(block: NetOwnerState) -> bool:
+	return block.state.is_sitting and block.records.has(SeatMotion.KEY) and _actor.current_seat
+
+
+func advance_seat(data: PackedByteArray, cmd: CogitoPlayerCommand, _at: int) -> PackedByteArray:
+	var seat := SeatMotion.new()
+	seat.read(data)
+	if seat.driving:
+		var vehicle := _actor.current_seat as CogitoVehicle
+		if vehicle:
+			vehicle.step_drive(seat.drive, cmd, 1.0 / baseline.rate)
+	return seat.encode()
+
+
+func driven_pose(target: Node3D) -> Variant:
+	var seat := _actor.current_seat as CogitoVehicle
+	if (
+		active
+		and seat
+		and seat.drive_target() == target
+		and record_history.current.has(SeatMotion.KEY)
+	):
+		var motion := SeatMotion.new()
+		motion.read(record_history.current[SeatMotion.KEY].payload)
+		if motion.driving:
+			return motion.drive.pose
+	return null
+
+
+func _advance(cmd: CogitoPlayerCommand, tick: float) -> bool:
+	var at := baseline.tick + cmd.sequence - baseline.ack
+	if state.mode == CogitoMovementState.Mode.SITTING and _actor.current_seat:
+		record_history.advance(cmd, at)
+		var seat := SeatMotion.new()
+		seat.read(record_history.current[SeatMotion.KEY].payload)
+		var pose := seat.drive.pose * seat.attachment
+		state.transform = solver.world_from_room.affine_inverse() * pose
+		var target := SeatMotion.target(_actor.current_seat)
+		var spin := CogitoVehicle.parent_basis(target).y.normalized() * seat.drive.turn
+		state.velocity = seat.drive.velocity + spin.cross(pose.origin - seat.drive.pose.origin)
+		state.body_basis = pose.basis
+		state.has_control = cmd.has_control
+		var center := SeatMotion.center_yaw(_actor, _actor.current_seat)
+		var limit := deg_to_rad(_actor.current_seat.horizontal_look_angle)
+		state.body_yaw = 0
+		state.neck_yaw = (
+			center + clampf(wrapf(cmd.yaw + cmd.neck_yaw - center, -PI, PI), -limit, limit)
+		)
+		limit = deg_to_rad(_actor.current_seat.vertical_look_angle)
+		state.head_pitch = clampf(cmd.pitch, -limit, limit)
+		return true
+	if not solver.advance(state, cmd, baseline, tick):
+		return false
+	record_history.advance(cmd, at)
+	return true
 
 
 func _miss(key: String, magnitude := 0.0) -> bool:
@@ -333,8 +393,7 @@ func _difference(a: Variant, b: Variant) -> float:
 		TYPE_VECTOR2, TYPE_VECTOR3:
 			return a.distance_to(b)
 		TYPE_BASIS:
-			# Axis chords also detect changes of scale, and work on non-unit bases.
-			return maxf(a.x.distance_to(b.x), maxf(a.y.distance_to(b.y), a.z.distance_to(b.z)))
+			return SeatMotion.basis_error(a, b)
 	return 0.0
 
 
@@ -356,6 +415,15 @@ func _matches(block: NetOwnerState, previous: NetOwnerState, post: CogitoMovemen
 		return _miss("seed")
 	if block.disposition != NetOwnerState.Disposition.FRESH:
 		return _miss("disposition")
+	if block.state.is_sitting or post.is_sitting:
+		return (
+			last_position_error <= 0.02
+			and block.state.is_sitting == post.is_sitting
+			and block.state.mode == post.mode
+			and post.velocity.distance_to(block.state.velocity) <= SPEED_EPSILON
+			and absf(angle_difference(post.neck_yaw, block.state.neck_yaw)) <= ANGLE_EPSILON
+			and absf(post.head_pitch - block.state.head_pitch) <= ANGLE_EPSILON
+		)
 	return _state_matches(block, post)
 
 
@@ -442,6 +510,14 @@ func begin_tick() -> void:
 	last_position_error = (
 		post.transform.origin.distance_to(block.state.transform.origin) if active and post else 0.0
 	)
+	if measure_replay and compared_post and block.records.has(SeatMotion.KEY):
+		var data: PackedByteArray = record_history.post_at(SeatMotion.KEY, block.ack)
+		if not data.is_empty():
+			var predicted := SeatMotion.new()
+			var sealed := SeatMotion.new()
+			predicted.read(data)
+			sealed.read(block.records[SeatMotion.KEY].payload)
+			last_vehicle_error = predicted.drive.pose.origin.distance_to(sealed.drive.pose.origin)
 	var matched := _matches(block, previous, post) and record_history.matches(block)
 	if matched and solver.room.contact_set:
 		matched = solver.room.contact_set.matches(block)
@@ -468,7 +544,7 @@ func begin_tick() -> void:
 	for seq in range(first, newest + 1):
 		var slot := posmod(seq, CAPACITY)
 		var step_start := Time.get_ticks_usec() if measure_replay else 0
-		if not solver.advance(state, _commands[slot], block, _observed_ticks[slot]):
+		if not _advance(_commands[slot], _observed_ticks[slot]):
 			# Retry as soon as an eligible checkpoint can supply the dependency.
 			_boundary_sequence = seq if was_active else _floor_sequence
 			if measure_replay:
@@ -479,7 +555,6 @@ func begin_tick() -> void:
 			if measure_replay:
 				_time_correction(correction_start, block.tick)
 			return
-		record_history.advance(_commands[slot], block.tick + seq - block.ack)
 		_store_post(slot)
 		last_replay.append(seq)
 		if solver.room.contact_set and not solver.room.contact_set.members.is_empty():
@@ -623,11 +698,10 @@ func live(raw: CogitoPlayerCommand) -> void:
 		_suspend("missing_history")
 		return
 	var was_rolling := state.mode == Solver.MODE.ROLLING
-	if not solver.advance(state, command, baseline, _observed_ticks[slot]):
+	if not _advance(command, _observed_ticks[slot]):
 		_boundary_sequence = newest
 		_suspend(solver.suspend_reason, solver.room.boundary_collider_id)
 		return
-	record_history.advance(command, baseline.tick + newest - baseline.ack)
 	_store_post(slot)
 	_actor.transform = state.transform
 	if presented_support_key != state.support_key:
@@ -655,6 +729,9 @@ func live(raw: CogitoPlayerCommand) -> void:
 	var roll_impact := (
 		state.last_velocity.y if not was_rolling and state.mode == Solver.MODE.ROLLING else INF
 	)
+	var vehicle := _actor.current_seat as CogitoVehicle
+	if state.is_sitting and vehicle and SeatMotion.predicts_vehicle(vehicle):
+		vehicle.vehicle_moved.emit()
 	_audio.observe_actor(newest, baseline.revision, state.submerged, roll_impact)
 
 

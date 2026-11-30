@@ -39,7 +39,7 @@
 [ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/carriable_box.tscn" id="carry"]
 [ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/snap_slot_metalbar.tscn" id="snap"]
 [ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/cogito_vehicle.tscn" id="seat"]
-[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/chair_desk.tscn" id="vehicle"]
+[ext_resource type="PackedScene" path="res://tests/net/two_seat_vehicle.tscn" id="vehicle"]
 
 [ext_resource type="Script" path="res://addons/cogito/CogitoNPC/cogito_body_drag.gd" id="drag"]
 [ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/CarryableComponent.tscn" id="grab"]

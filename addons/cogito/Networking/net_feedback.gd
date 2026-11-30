@@ -128,6 +128,12 @@ func cancel_all(reason: String) -> void:
 		cancel(key, reason)
 
 
+func replace_pose(confirmed_key := "") -> void:
+	if confirmed_key:
+		confirm(confirmed_key)
+	clear("Pose replaced")
+
+
 func clear(reason: String) -> void:
 	cancel_all(reason)
 	_retired.clear()

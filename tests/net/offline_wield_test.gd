@@ -55,8 +55,7 @@ func test_original_inventory_and_authored_actions(
 	assert_object(model.item_reference).is_same(item)
 	assert_bool(_actor.has_meta(&"net_wield")).is_false()
 	assert_int(CogitoNet.get_child_count()).is_zero()
-	var equip_time := model.animation_player.current_animation_length
-	await get_tree().create_timer(equip_time + 0.12).timeout
+	await _finish_clip(model)
 	if asset == "HealthExtension":
 		assert_float(hp.value_max).is_equal(maximum + 50)
 		assert_int(slot.quantity).is_zero()
@@ -72,8 +71,7 @@ func test_original_inventory_and_authored_actions(
 	handler.attempt_action_primary(true)
 	match asset:
 		"Flashlight":
-			var duration := model.animation_player.current_animation_length + 0.2
-			await get_tree().create_timer(duration).timeout
+			await _finish_clip(model)
 			assert_bool(model.get("is_on")).is_true()
 		"LaserRifle", "Pistol":
 			assert_float(item.charge_current).is_equal(charge - 1)
@@ -86,6 +84,21 @@ func test_original_inventory_and_authored_actions(
 			)
 
 
+func _finish_clip(model: CogitoWieldable) -> void:
+	var clip := model.animation_player.current_animation
+	var handler := _actor.player_interaction_component.wieldables
+	while is_instance_valid(model):
+		if (
+			model.animation_player.current_animation != clip
+			or not model.animation_player.is_playing()
+		):
+			if not handler.is_changing_wieldables:
+				break
+		await get_tree().process_frame
+	# Deferred animation method tracks run at the end of the frame.
+	await get_tree().process_frame
+
+
 func _equip_reloadable(asset: String) -> CogitoWieldable:
 	var path := "res://addons/cogito/InventoryPD/Items/Cogito_%s.tres" % asset
 	var slot := InventorySlotPD.new()
@@ -94,7 +107,7 @@ func _equip_reloadable(asset: String) -> CogitoWieldable:
 	_actor.inventory_data.pick_up_slot_data(slot)
 	_actor.inventory_data.use_slot_data(0)
 	var model := _actor.player_interaction_component.equipped_wieldable_node
-	await get_tree().create_timer(model.animation_player.current_animation_length + 0.12).timeout
+	await _finish_clip(model)
 	return model
 
 
@@ -112,7 +125,7 @@ func test_ammo_cycle_and_radial_use_authored_reload() -> void:
 	pic.wieldables.attempt_change_ammo()
 	assert_str(model.animation_player.current_animation).is_equal(model.anim_reload)
 	assert_float(item.charge_current).is_equal(3.0)
-	await get_tree().create_timer(model.animation_player.current_animation_length + 0.12).timeout
+	await _finish_clip(model)
 	assert_bool(item.get_quickslot_set(pic).activate(0, _actor)).is_true()
 	assert_str(model.animation_player.current_animation).is_equal(model.anim_reload)
 	assert_float(item.charge_current).is_equal(10.0)

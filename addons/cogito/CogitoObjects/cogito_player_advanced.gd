@@ -1959,107 +1959,24 @@ func _sit_down_finished():
 
 
 func _stand_up():
-	var sittable = current_seat
-	if sittable:
-		collision_mask = CogitoPhysics.CollisionMask.NONE
-		state_chart.send_event("grounded")
-		#TODO: Implement crouch handling
-		# Handle player exit placement on stand-up based on the placement_leave_behaviour of the sittable
-		match sittable.placement_on_leave:
-			sittable.PlacementOnLeave.ORIGINAL:
-				_move_to_original_position(sittable)
-			sittable.PlacementOnLeave.AUTO:
-				_move_to_nearby_location(sittable)
-			sittable.PlacementOnLeave.TRANSFORM:
-				_move_to_leave_node(sittable)
-			sittable.PlacementOnLeave.DISPLACEMENT:
-				_move_to_displacement_position(sittable) 
-					
-		moving_seat = false
-
-#Functions to handle Exit types
-
-
-#Return player to Original position
-func _move_to_original_position(sittable):
+	var sittable := current_seat
+	if not sittable:
+		return
+	var poses := sittable.exit_candidates(self)
+	if poses.is_empty():
+		player_interaction_component.send_hint(null, "Exit blocked")
+		return
+	collision_mask = CogitoPhysics.CollisionMask.NONE
+	state_chart.send_event("grounded")
 	currently_tweening = true
-	var tween = create_tween()
-	tween.tween_property(self, "global_transform", original_position, sittable.tween_duration)
-	tween.tween_property(neck, "global_transform:basis", original_neck_basis, sittable.rotation_tween_duration)
-	tween.tween_callback(Callable(self, "_stand_up_finished"))
-
-
-#Return player to Leave node position
-func _move_to_leave_node(sittable):
-	currently_tweening = true
-	if sittable.leave_node_path:
-		var leave_node = sittable.get_node(sittable.leave_node_path)
-		if leave_node:
-			var tween = create_tween()
-			tween.tween_property(self, "global_transform", leave_node.global_transform, sittable.tween_duration)
-			tween.tween_property(neck, "global_transform:basis", original_neck_basis, sittable.rotation_tween_duration)
-			tween.tween_callback(Callable(self, "_stand_up_finished"))
-		else:
-			CogitoGlobals.debug_log(true, "CogitoProjectile", "No leave node found. Returning to Original position")
-			_move_to_original_position(sittable)
-
-
-#Find location using navmesh to place player
-func _move_to_nearby_location(sittable):
-	CogitoGlobals.debug_log(true, "CogitoPlayer", "Attempting to find available locations to move player to")
-	var seat_position = sittable.global_transform.origin
-	var exit_distance: float = 1.0
-	var max_distance: float = 10.0 # Max distance from Sittable to try, multiplies the random direction
-	var step_increase: float = 0.5
-	var max_attempts: int = 10
-	var navmesh_offset_y: float = 0.25
-	var attempts: int = 0
-
-
-	var player_position = self.global_transform.origin
-
-	while attempts < max_attempts:
-		# Generate random direction
-		var random_direction = Vector3(
-			randf_range(-0.1, 0.1),
-			randf_range(-0.1, 0.1),  # Degree of Y random actually makes this work better at finding candidates
-			randf_range(-0.1, 0.1)
-		).normalized()
-		
-		var candidate_pos = seat_position + (random_direction * exit_distance)
-		candidate_pos.y = navmesh_offset_y  # to check navmesh at navmesh height
-
-		navigation_agent.target_position = candidate_pos
-
-		# Check if position is reachable
-		if navigation_agent.is_navigation_finished():
-			currently_tweening = true
-			var tween = create_tween()
-			navigation_agent.target_position.y += 1 # To avoid player going through floor
-			tween.tween_property(self, "global_transform:origin", navigation_agent.target_position, sittable.tween_duration)
-			tween.tween_property(neck, "global_transform:basis", original_neck_basis, sittable.rotation_tween_duration)
-			tween.tween_callback(Callable(self, "_stand_up_finished"))
-			return
-		else:
-			exit_distance += step_increase
-			attempts += 1
-
-		if exit_distance > max_distance:
-			exit_distance = 1
-
-	# If no valid location found, try leave node
-	CogitoGlobals.debug_log(true, "CogitoPlayer", "No available location found after " + str(attempts) + " tries. Testing for leave node.")
-	_move_to_leave_node(sittable)
-
-
-func _move_to_displacement_position(sittable):
-	var tween = create_tween()
-	var new_position = sittable.global_transform.origin - displacement_position
-	var new_transform = self.global_transform
-	new_transform.origin = new_position
-	tween.tween_property(self, "global_transform", new_transform, sittable.tween_duration)
-	tween.tween_property(neck, "global_transform:basis", original_neck_basis, sittable.rotation_tween_duration)
-	tween.tween_callback(Callable(self, "_stand_up_finished"))
+	var tween := create_tween()
+	tween.tween_property(self, "global_transform", poses[0], sittable.tween_duration)
+	tween.tween_property(
+		neck, "global_transform:basis", original_neck_basis, sittable.rotation_tween_duration
+	)
+	tween.tween_callback(_stand_up_finished)
+	moving_seat = false
+	sittable._stand_up()
 
 
 func _stand_up_finished():

@@ -172,11 +172,11 @@ func test_seat_race_swap_drive_exit_and_disconnect() -> void:
 	assert_array(CHANNEL.decode(forged, true)).is_empty()
 	var initial := vehicle.position
 	_actor(_b).current_command.move = Vector2.UP
-	vehicle._physics_process(0.1)
+	vehicle._drive_command(0.1)
 	assert_vector(vehicle.position).is_equal(initial)
 	_actor(_a).current_command.move = Vector2.UP
 	_actor(_a).current_command.has_control = true
-	vehicle._physics_process(0.1)
+	vehicle._drive_command(0.1)
 	assert_bool(vehicle.position.is_equal_approx(initial)).is_false()
 	await _owner_revision(_server, _a)
 	_use(_a, "Vehicle/BasicInteraction")
@@ -207,9 +207,10 @@ func test_seat_result_allows_immediate_exit_with_delayed_owner_poses() -> void:
 			scopes.append(replica.revision)
 			seated.append(replica.actor.is_sitting)
 			if replies.size() == 1 and reply.ok:
-				assert_object(replica.latest_owner_baseline().state).is_null()
-				if replica.prediction:
-					assert_bool(replica.prediction.active).is_false()
+				if _actor(_b).authority_movement:
+					assert_bool(replica.latest_owner_baseline().state.is_sitting).is_true()
+				else:
+					assert_object(replica.latest_owner_baseline().state).is_null()
 				api.submit(component, &"interact")
 	)
 	_network[3].configure(1, 1, {"delay_ms": 150})
@@ -358,7 +359,7 @@ func test_two_owners_exchange_the_driver_grant() -> void:
 		var actor := driver.local_player() as CogitoPlayerAdvanced
 		assert_bool(actor.is_sitting).is_true()
 		if actor.owner_prediction:
-			assert_bool(actor.owner_prediction.active).is_false()
+			assert_bool(actor.owner_prediction.active).is_true()
 			assert_vector(actor.owner_prediction.render_offset).is_equal(Vector3.ZERO)
 		_use(driver, "Vehicle/BasicInteraction")
 		await _ticks(20)

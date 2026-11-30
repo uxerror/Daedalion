@@ -220,9 +220,9 @@ static func commit(
 	if component is CogitoCarryableComponent:
 		reply = players.carry.grab(component, pic)
 	elif node is CogitoSittable and component == node.BasicInteraction:
-		reply = players.seats.use(node, pic)
+		reply = players.seats.use(node, pic, key)
 	elif pickup or component is BackpackComponent:
-		reply = players.spawner.collect(component, pic, action.action_id == &"hold", key)
+		reply = players.spawner.collect(component, pic, action.action_id == &"hold", "wield/" + key)
 	elif node is CogitoButton and node.get_parent().has_method("net_trade"):
 		reply = node.get_parent().net_trade(pic, action.action_id == &"sell")
 		if reply.ok:

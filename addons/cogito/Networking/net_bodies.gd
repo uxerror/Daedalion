@@ -1,6 +1,7 @@
 extends Node
 ## Level-scoped authoritative physics stream. Motion never advances an interaction revision.
 
+const SeatMotion := preload("net_seat_motion.gd")
 const TIMELINE := preload("net_body_timeline.gd")
 const NEAR := 24.0
 const INTEREST := 96.0
@@ -184,6 +185,11 @@ func advance(delta: float, players: Dictionary, peers: Array[int]) -> void:
 				break
 		var linear := rigid.linear_velocity if rigid and not rest else Vector3.ZERO
 		var angular := rigid.angular_velocity if rigid and not rest else Vector3.ZERO
+		if driven:
+			var driver: CogitoVehicle = body.get_meta(&"net_driver")
+			if SeatMotion.predicts_vehicle(driver):
+				linear = driver.velocity
+				angular = CogitoVehicle.parent_basis(body).y.normalized() * driver.rotation_momentum
 		if body is CogitoNPC or body is CogitoDoor:
 			var previous: Transform3D = _previous_poses.get(id, pose)
 			rest = pose.is_equal_approx(previous)
@@ -194,10 +200,6 @@ func advance(delta: float, players: Dictionary, peers: Array[int]) -> void:
 					else ((pose.origin - previous.origin) / 0.05)
 				)
 			_previous_poses[id] = pose
-		if driven:
-			var vehicle: CogitoVehicle = body.get_meta(&"net_driver")
-			linear = vehicle.velocity
-			angular = body.global_basis.y.normalized() * vehicle.rotation_momentum
 		samples[id] = [pose, linear, angular, rest, nearby or driven]
 	var entities: Variant = get_parent().world.entities
 	for peer in peers:
@@ -350,7 +352,7 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 		var was_dragged := dragged and dragged.corrected_bone >= 0
 		if was_dragged:
 			dragged.corrected_bone = -1
-		if _present_owner_grip(id):
+		if _present_owner_drive(id) or _present_owner_grip(id):
 			if dragged:
 				_timelines[id].pose(render_tick, Engine.physics_ticks_per_second, dragged)
 			continue
@@ -374,6 +376,30 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 				_present_rigid(id, pose)
 			elif not corpse:
 				_bodies[id].global_transform = pose
+
+
+func seat_pose(seat: CogitoSittable) -> Transform3D:
+	var target := SeatMotion.target(seat)
+	var id: String = get_parent().world.entities.id_for(target)
+	if _bodies.has(id):
+		return displayed_rigid_pose(id, seat.sit_position_node)
+	return seat.sit_position_node.global_transform
+
+
+func _present_owner_drive(id: String) -> bool:
+	var actor: CogitoPlayerAdvanced = get_parent().local_actor
+	if not actor or not actor.owner_prediction or not actor.current_seat is CogitoVehicle:
+		return false
+	var pose: Variant = actor.owner_prediction.driven_pose(_bodies[id])
+	if pose == null:
+		return false
+	if _visuals.has(id):
+		_handover.erase(id)
+		_private_poses[id] = pose
+		_present_rigid(id, pose)
+	else:
+		_bodies[id].global_transform = pose
+	return true
 
 
 func _present_owner_grip(id: String) -> bool:

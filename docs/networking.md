@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 26, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 28, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -482,7 +482,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 added the private Contact motion record. Protocol 25 adds timed impulses, scripted actor displacement and observed actor hull state. Protocol 26 adds command-bound grip controls and the private spring record.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 added the private Contact motion record. Protocol 25 adds timed impulses, scripted actor displacement and observed actor hull state. Protocol 26 added command-bound grip controls and the private spring record. Protocol 27 added command-frame fire intent. Protocol 28 adds the private seat and driver record.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -701,7 +701,7 @@ Set `COGITO_PREDICTION_DEBUG=1` on the client to print transitions and their seq
 
 | Reason | Condition |
 |---|---|
-| `fallback` | Authority supplied a legacy checkpoint, including seats. |
+| `fallback` | Authority supplied a legacy checkpoint. |
 | `unsupported_mode`, `unsupported_contact` | Invalidated pose, unsupported mode, dynamic obstruction, or a failed contact solve. |
 | `awaiting_boundary_ack` | A scoped checkpoint predates the boundary command. After a failed resume the next eligible checkpoint can retry the available suffix. |
 | `dynamic_support` | The floor is undeclared dynamic geometry or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
@@ -728,7 +728,7 @@ Authority sweeps the standing or crouching prefab hull in the live room. Owner s
 Their query bodies stay on layer zero. Sweeps use the registry movement mask for the active actor profile (33 for the default Advanced player). The clearance query retains the
 prefab cast mask (3). Both exclude the actor and its held body. Replaying updates
 value states. The replica receives only the final live transform, and the physical
-carried object continues following the server anchor. The owning view composes the predicted attachment relative to its presented hand. Seats and vehicles use the authority movement path. A supported rigid floor supplies
+carried object continues following the server anchor. The owning view composes the predicted attachment relative to its presented hand. Granted seats use the private seat record. A supported rigid floor supplies
 a tick-indexed attachment. Static ledges, landing rolls and door-driven lifts and platforms
 use the same movement step as walking, sprinting, jumping, crouching, stairs, slides,
 ladders and swimming.
@@ -882,7 +882,7 @@ Each eligible mode retains the same movement generation. Advanced owns the actor
 requested and resolved velocities, main and last momentum, posture, hull, timers and
 contact summary throughout the crossing. Its first body solve replaces the static contacts.
 Returning to the kernel captures those fields at the new origin. Seats and driver changes invalidate the pose revision and keep local
-limited look and driver axes. The unseated supported checkpoint permits resumption.
+limited look and driver axes. The next sampled command advances the new seat grant.
 
 Before each movement request both adapters query the standing or crouching hull and the
 authored head shape at the simulation pose in the bound room's World3D. The hull uses the
@@ -1072,7 +1072,8 @@ The ledger suppresses repeated starts and confirms. Baselines are silent.
 |---|---|---|
 | Primary fire | Tentative | First-person clip, sound, muzzle flash and beam. Rejection stops the pending clip and removes the sound and beam. |
 | Reload and ammo selection | Tentative | Eligible reload, long-use ammo top-up and ammo-wheel selection start the owner clip and sound immediately. The private magazine, reserve display and selection reconcile with Commit. |
-| Interaction, seat, pickup, dispenser and vendor | Wait | A successful transaction publishes one grant or shared spawn. The owner receives the private outcome and any authored hint. |
+| Seat claim, swap and exit | Tentative prompt | The owner sees a pending prompt until Commit confirms or cancels it. Seat animation starts on the grant. |
+| Other interactions, pickup, dispenser and vendor | Wait | A successful transaction publishes one grant or shared spawn. The owner receives the private outcome and any authored hint. |
 | Quickslot equip, inventory and container operations | Wait | The owner HUD reflects committed revisions and authored hints. |
 | Observers | Authoritative events | Fire, reload, impact and replicated world state. Private action keys and outcomes stay with the owner. |
 
@@ -1426,20 +1427,38 @@ impulse and up to 12 ticks of flight. Public samples accumulate during that time
 then resume driving the mesh. Death, seat entry, departure, disconnect and excess
 distance also release the grant. The carried object's pickup action stays available.
 
-**Seats and vehicles.** A seat's ordinary MP2 interaction enters, swaps or exits. An auto
-seat uses its server area overlap. Manual area restrictions are checked for each actor.
-The seat row contains `occupant`, the durable player id or an empty string. The avatar
-snapshot carries the seat id and its seated basis. The server attaches the actor to the
-sit marker and the mannequin uses the prefab's sitting animation. Owner look is immediate.
-The server clamps the composed body and neck yaw and head pitch to the authored seat limits.
-The occupant can exit using the seat binding. In network sessions `AUTO` exit uses the
-authored leave marker, falling back to the original position if there is no marker.
+### Seats, drivers and passengers (NS7, protocol 28)
 
-A vehicle has one driver. It consumes that occupant's validated movement vector from the
-ordinary command stream. Old command revisions are discarded at seat transitions and
-out-of-range driver axes reject the packet. Forward/back controls acceleration and
-left/right controls turning. A separate passenger sittable can follow the same vehicle
-as a child. Releasing the driver seat clears its drive input and momentum.
+The ordinary seat interaction submits a claim, swap or exit to Commit. The server checks
+the actor, reach, posture and authored area. Eligible seat and grip requests share the
+consumed-command queue, with peer ID breaking ties. The loser receives `In use` and
+the tentative prompt clears. A failed swap preserves the actor's original seat. An
+auto-seat can also claim through its authoritative overlap. A successful grant publishes
+the durable occupant ID, increments the pose revision and starts the sitting animation.
+
+Both multiplayer and solo try the seat's `placement_on_leave` pose first (ORIGINAL, the
+Leave Marker for TRANSFORM and AUTO, or DISPLACEMENT), then the Leave Marker, the approach
+displacement relative to the current seat and the original pose, then eight points on a
+1.25 m ring. AUTO no longer runs the random navmesh search; the ring replaces it. Each candidate must
+fit the player's standing hull. A blocked voluntary exit returns `Exit blocked` and
+preserves occupancy. Disconnect, identity takeover, death, departure and seat removal
+release the grant once. Driver release zeros the vehicle's momentum. Other seats retain
+their grants.
+
+A v6 private record at (1, 4) uses the seat grant generation as its lifetime. Its
+125-byte payload contains the vehicle pose, marker basis and offset relative to the
+vehicle, linear velocity, turn momentum, driver generation and driving flag. Avatar
+life, room binding and pose revision scope the enclosing checkpoint. The shipped chair
+uses the same steering, damping and integration for solo, authority and driver prediction.
+The first command sampled after a grant can move the vehicle. The owner compares
+position, orientation and momentum at the acknowledged command before replaying its tail.
+Only the live step emits `vehicle_moved`. Each peer clamps seated yaw and pitch locally.
+
+Other peers sample vehicle motion on the room clock. Passenger and observer presentation
+compose the seat marker with the same displayed vehicle pose, including when a driver
+looks at the passenger on their own predicted vehicle. In the solid-player profile
+the seated actor also retains its declared movement hull at the observed tick. The
+default profile lets players pass each other and both profiles block against NPCs.
 
 **Snap slots.** The server's snap area matches the expected scene or its nonempty authored
 object name, releases the entering body's carrier and freezes it at `SnapPosition`. The
@@ -1459,8 +1478,11 @@ playback. The designer sets the existing component distance, spring gain and bre
 distance, plus the player interaction handler’s throw and stamina settings. An authored `CogitoBodyDrag` on a rigid body uses this same contract. For a seat,
 use `CogitoSittable` with its `BasicInteraction`, sit marker, look marker and optional area
 and exit marker. For driving, use `CogitoVehicle` and point `vehicle_node` at the
-level-local vehicle body. The vehicle itself is the default network target. A custom
-gameplay callback outside the body's physics loop must check its branch authority.
+level-local vehicle body. The vehicle itself is the default network target. For a physical vehicle with
+game-specific dynamics, declare a Contact adapter with replayable state and collision
+geometry, or publish authoritative Observed motion and attach the seats to that body.
+The chair kernel describes the shipped axes and damping. A custom gameplay callback
+outside the body's physics loop must check its branch authority.
 
 **Bandwidth.** Motion traffic grows with the number of awake bodies inside each observer's
 interest radius. Sleep eliminates repeated rows. Reliable interest entry and world baselines
