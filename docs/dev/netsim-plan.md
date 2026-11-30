@@ -32,6 +32,7 @@ Numbers labelled **measured here**, **archived** and **target** have different m
 | Sign-off | NS0–NS9 are required. NS10 is a 2.0 option. Thresholds, set sizes and fairness windows below are recommended engineering defaults for review. |
 | Maintainer answers (2026-11-29) | All of NS0–NS9 before the 1.4 tag. Players stay pass-through to each other in locomotion with independent hittable shapes. PvP lag compensation rewinds up to 200 ms (shooter hits what he saw; a target can occasionally be hit just after reaching cover). Other section 8 defaults accepted as recommended. |
 | Carry feel (2026-11-29, maintainer) | Online carry = the offline spring without network delay; NS5 acceptance compares with the offline trace, not with the hand target. Offline carry tuning unchanged. |
+| NS4 split (2026-11-30) | NS4 ships in two parts on one chain. NS4a: private query space, swept Contact predictor, contact set, push/brush law, footing and stacks, correction cleanup (ledger 06–09). NS4b: moving ledge, free-fall eligibility, external impulses and actor/NPC hulls (ledger 01, 03, 16, 18). The NS3 plate cap now stands at its authored unpressed height online (route rise 0.195 m vs offline 0.184 m), which replaces the frozen depressed tread (0.095 m). |
 
 ## 1. RC inventory and migration ledger
 
