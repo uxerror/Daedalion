@@ -5,6 +5,7 @@ const Rifle := preload("res://addons/cogito/InventoryPD/Items/Cogito_LaserRifle.
 const Ledger := preload("res://addons/cogito/Networking/net_quest_ledger.gd")
 const PersonalQuest := preload("personal_quest.tres")
 const Arena := preload("process_arena.tscn")
+const Stock := preload("res://addons/cogito/Networking/net_stock.gd")
 
 var _dir: String
 var _previous: Node
@@ -24,6 +25,11 @@ func before_test() -> void:
 
 func _boot() -> void:
 	_root = Arena.instantiate()
+	# The arena enters the tree before the server peer exists, so the box keeps the
+	# scene's slot array. Godot shares an all-null array between local-to-scene copies:
+	# give it a private copy or a restored rifle leaks into later suites' arenas.
+	var box := _root.get_node("SharedBox") as CogitoContainer
+	box.inventory_data = Stock.private_copy(box.inventory_data)
 	get_tree().root.add_child(_root)
 	get_tree().current_scene = _root
 	_server = _branch(1, _root)
