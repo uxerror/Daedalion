@@ -84,6 +84,7 @@ class Ledge:
 	class Observation:
 		var target: Vector3
 		var collider: PhysicsBody3D
+		var shape_index := -1
 
 	static func rising(center_y: float, target_y: float, tall: float, low: float) -> bool:
 		return center_y + ((tall - (2 * low)) + low / 2) < target_y
@@ -96,23 +97,6 @@ class Ledge:
 
 	static func reached(center: Vector3, destination_point: Vector3) -> bool:
 		return destination_point.distance_to(center) < 0.1
-
-	static func moving(collider: PhysicsBody3D) -> bool:
-		if not is_instance_valid(collider):
-			return false
-		if collider is StaticBody3D:
-			if (
-				collider.constant_linear_velocity != Vector3.ZERO
-				or collider.constant_angular_velocity != Vector3.ZERO
-			):
-				return true
-		var velocity: Vector3 = PhysicsServer3D.body_get_state(
-			collider.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY
-		)
-		var angular: Vector3 = PhysicsServer3D.body_get_state(
-			collider.get_rid(), PhysicsServer3D.BODY_STATE_ANGULAR_VELOCITY
-		)
-		return velocity != Vector3.ZERO or angular != Vector3.ZERO
 
 
 class Roll:

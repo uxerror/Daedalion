@@ -257,6 +257,10 @@ func bind(root: Node, key: String) -> void:
 	pushes = Push.new()
 	contact_space = ContactSpace.new()
 	contact_space.bind(root)
+	if not multiplayer.is_server():
+		for npc in root.find_children("*", "CharacterBody3D", true, false):
+			if npc is CogitoNPC:
+				contact_space.actors.bind(npc, contact_space.world.space)
 	var ids := entities.objects.keys()
 	ids.sort()
 	for i in ids.size():
@@ -283,6 +287,8 @@ func _runtime_registered(id: String, node: Node) -> void:
 	scripted.bind_spawn(node, id)
 	if contact_space:
 		contact_space.bind(node, id + "/")
+		if node is CogitoNPC and not multiplayer.is_server():
+			contact_space.actors.bind(node, contact_space.world.space)
 		if id.begins_with("runtime:"):
 			_register_contact(id, node, 0)
 	if (node is RigidBody3D or node is NetNpcCorpse) and not node.has_meta(&"cogito_motion"):

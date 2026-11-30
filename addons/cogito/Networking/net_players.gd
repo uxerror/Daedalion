@@ -447,8 +447,15 @@ func _create(
 		multiplayer.is_server(),
 		travel.host.dedicated,
 		initial_pose.get("authority_movement", false),
-		world.entities.simulation
+		world.entities.simulation,
+		(
+			bool(_session.config.get("solid_players", false))
+			if multiplayer.is_server()
+			else bool(initial_pose.get("solid_players", false))
+		)
 	)
+	if not multiplayer.is_server() and not local and initial_pose.get("solid_players", false):
+		world.contact_space.actors.bind(avatar.actor, world.contact_space.world.space)
 	elements.track("avatar:" + id, avatar.actor)
 	avatar.actor.player_interaction_component.network_interactions = interactions
 	if avatar.prediction or avatar.actor.authority_movement:
@@ -474,6 +481,8 @@ func _create(
 			# Recovery can reinstall a source room whose server actor survived the load.
 			avatar.actor.last_consumed_sequence = checkpoint.ack
 		if avatar.receive(initial_pose, checkpoint):
+			if not local:
+				_observe_actor(avatar, initial_pose, true)
 			world.observe_tick(initial_pose.tick)
 	if local:
 		command_channel.clear()
@@ -538,7 +547,7 @@ func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dict
 	block.generation = avatar.mode_generation
 	if avatar.checkpoint_eligible:
 		avatar.actor.authority_movement.capture_checkpoint(avatar.actor, block)
-		block.records.merge(avatar.contact_set.records(block.tick))
+		block.records.merge(avatar.contact_set.records(block.tick, true))
 	elif avatar.actor.authority_movement:
 		block.dynamic_support = avatar.actor.authority_movement.dynamic_support
 	frame.ack = block.ack
@@ -568,6 +577,7 @@ func _send_spawn(peer: int, id: String) -> void:
 		frame = _private_frame(avatar, frame, peer)
 		frame.authority_movement = avatar.actor.authority_movement != null
 	var wield := avatar.wield
+	frame.solid_players = _session.config.get("solid_players", false)
 	frame.wield = [wield.public_item, wield.light_on, wield.aiming]
 	var private := Attributes.capture(avatar.actor) if peer == _peer_by_id[id] else {}
 	frame.vitals = _vitals(id, peer, private)
@@ -594,6 +604,8 @@ func _spawn(key: String, binding: int, id: String, life: int, frame: Dictionary)
 		avatar.revision = 0
 		if avatar.receive(frame, checkpoint):
 			world.observe_tick(frame.tick)
+			if avatar.actor != local_actor:
+				_observe_actor(avatar, frame, true)
 		if avatar.actor == local_actor:
 			_life_ready.rpc_id(1, life)
 	else:
@@ -793,6 +805,7 @@ func _physics_process(delta: float) -> void:
 	_elapsed += delta
 	var interval := 1.0 / clampi(snapshot_hz, 1, Engine.physics_ticks_per_second)
 	if _elapsed < interval:
+		world.contact_space.flush_impulses(_tick)
 		return
 	_elapsed = fmod(_elapsed, interval)
 	var poses := {}
@@ -817,6 +830,7 @@ func _physics_process(delta: float) -> void:
 				batch.append(pose)
 		if not batch.is_empty():
 			_poses.rpc_id(peer, batch)
+	world.contact_space.flush_impulses(_tick)
 
 
 @rpc("any_peer", "call_remote", "unreliable_ordered", 1)
@@ -853,6 +867,8 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 		if not avatar.receive(frame, checkpoint):
 			return
 		world.observe_tick(frame.tick)
+		if avatar.actor != local_actor:
+			_observe_actor(avatar, frame, avatar.revision != previous_revision)
 		if avatar.actor == local_actor:
 			actions.receive(avatar, frame.get("action_results", []))
 			if avatar.revision != previous_revision:
@@ -861,6 +877,16 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 		if measure:
 			avatar.prediction.measured_receive_tick = checkpoint.tick
 			avatar.prediction.measured_receive_usec = Time.get_ticks_usec() - started
+
+
+func _observe_actor(avatar: AVATAR, frame: Dictionary, reset: bool) -> void:
+	if not frame.has("hull_bits"):
+		return
+	var pose := avatar.actor.global_transform
+	pose.origin = _level.to_global(frame.position)
+	world.contact_space.actors.observe(
+		avatar.actor, frame.tick, pose, frame.velocity, frame.hull_bits, reset
+	)
 
 
 func _process(delta: float) -> void:

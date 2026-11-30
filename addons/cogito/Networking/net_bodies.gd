@@ -227,7 +227,17 @@ func batch_for(peer: int, viewer: Vector3, samples: Dictionary) -> Dictionary:
 		var rest: bool = sample[3]
 		var reset := last.is_empty()
 		var corpse := _bodies.get(id) as NetNpcCorpse
-		if not reset and rest and last[1] and pose.is_equal_approx(last[0]):
+		var npc := _bodies.get(id) as CogitoNPC
+		var hull_bits := 0
+		if npc and npc.collision_layer and npc.has_meta(&"cogito_actor_profile"):
+			hull_bits = preload("net_actor_hulls.gd").active_shapes(npc)
+		if (
+			not reset
+			and rest
+			and last[1]
+			and pose.is_equal_approx(last[0])
+			and last[3] == hull_bits
+		):
 			continue
 		if not reset and not rest and not sample[4] and _batch_number % 4:
 			if corpse:
@@ -235,7 +245,7 @@ func batch_for(peer: int, viewer: Vector3, samples: Dictionary) -> Dictionary:
 				last[1] = false
 			continue
 		var entry_tick: int = _tick if reset else last[2]
-		seen[id] = [pose, rest, entry_tick]
+		seen[id] = [pose, rest, entry_tick, hull_bits]
 		reset = reset or rest
 		reliable = reliable or reset
 		var row := [id, pose, sample[1], sample[2], reset, entry_tick, rest]
@@ -243,6 +253,8 @@ func batch_for(peer: int, viewer: Vector3, samples: Dictionary) -> Dictionary:
 			if sample.size() == 5:
 				sample.append(NetNpcCorpse.Codec.encode(corpse.bones, pose))
 			row.append(sample[5])
+		elif npc:
+			row.append(hull_bits)
 		rows.append(row)
 	return {"rows": rows, "reliable": reliable}
 
@@ -270,7 +282,9 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 			track(id, door)
 		if not _timelines.has(id):
 			_timelines[id] = TIMELINE.new()
-		if _bodies[id] is CogitoNPC and tick > _timelines[id].tick:
+		if _bodies[id] is CogitoNPC:
+			if row.size() != 8 or not row[7] is int or tick <= _timelines[id].tick:
+				continue
 			_bodies[id].network_state.motion(row[2])
 		var corpse := _bodies[id] as NetNpcCorpse
 		if corpse:
@@ -282,6 +296,11 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 		if tick <= _timelines[id].tick:
 			continue
 		world.observe_tick(tick)
+		if _bodies[id] is CogitoNPC:
+			var npc := _bodies[id] as CogitoNPC
+			world.contact_space.actors.observe(
+				npc, tick, row[1], row[2], row[7], row[5] != _timelines[id]._entry_tick
+			)
 		if _original.has(id):
 			world.contact_space.observe(
 				_bodies[id],

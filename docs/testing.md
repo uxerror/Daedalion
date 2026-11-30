@@ -214,7 +214,7 @@ adapter and fixed-tick stepper. It compares contacts, timers, permissions, postu
 stamina, position, velocity and simulation head height on every tick.
 
 `net_owner_session_test.gd` checks dedicated and listen owner privacy on serialized RPCs,
-reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 23 peer by a protocol 24 host.
+reliable life renewal, takeover, explicit pose acceptance and rejection of a protocol 24 peer by a protocol 25 host.
 The movement source test covers repeated, skipped, expired and wrapped sequences. The
 authority and travel suites check mode generations across handoffs and room bindings.
 
@@ -324,7 +324,7 @@ Run `tests/net/net_prediction_ledge_roll_test.gd` for matched-ack traces,
 jump-release abort and a 0.30 m authority push. The eight PR7 LANE rows report metres
 (p50, p95, maximum), maximum replay depth, inactive ticks and suspension counters.
 The owner and the independent replay run in their respective room physics spaces.
-The dynamic-bank case in the prediction boundary suite checks moving_ledge and recovery.
+The dynamic-bank case verifies a continuous climb with a moving target.
 
 The prediction_boundaries process route drops Ada above the test floor in Lobby.
 After travelling to Laboratory, Ada climbs the two stacked boxes at ClimbingTest3.
@@ -666,3 +666,27 @@ The owner reports membership and overflow. For NS0, `--scenario ns0` also runs h
 and sprint approaches at 16 and 150 ms. Per-client JSON includes overflow, missing seeds,
 maximum proxy age, unavailable history and Contact replay ticks alongside the nonempty
 correction CPU distribution. Compare the same routes and RTT before and after a change.
+
+## NS4b movement eligibility and external contacts
+
+Run `tests/net/net_external_contacts_test.gd` in gdUnit for both sides of the lethal
+threshold, sideways gravity, moving lips on a door and an externally pushed crate, a
+real explosion, and a moving NPC. A second NPC test disables a stationary hull and compares a ray across the previous and new observation ticks. The explosion checks one health debit, one private
+record for each of the player and crate, a presentation-only client area and matched-ack
+position error. A third peer spawns its own visual blast. The remote player and crate stay in place until the server triggers the real blast, after which the observed crate reaches the server pose. The scripted displacement test withholds snapshots across a future
+impulse. Loss windows of 20 and 140 ticks cover recovery of a 4 mm impulse after the journal expires, including command-ring exhaustion. The two-player tests check pass-through, the solid profile and independent
+hit shapes. `tests/player/player_command_test.gd` runs the offline threshold cases.
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario ns4b` for separate
+authority and owner processes. The fixture opens the occupied bank, walks into a moving
+guard, fires an explosion above a crate, crosses a second player's path and drops the
+owner from lethal height. Nominal RTTs are 16 and 150 ms. A second player tests the
+default at 16 ms and the solid profile at 150 ms. Each route reports active suspensions,
+matched-ack position errors, replay depths and CPU per nonempty correction. Run
+`--scenario ns0` for the eight existing routes under the same two RTTs.
+
+For a visual check, watch from both owner and observer windows. Hold jump through the
+moving lip, brush the guard, cross the other player, then trigger an explosion against
+a crate supporting the owner. Verify the single health update, the independently moving
+crate and the absence of an extra visual kick. Repeat a fall on each side of the
+authored lethal threshold and repeat player crossing with `--solid-players true`.

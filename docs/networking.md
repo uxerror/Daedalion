@@ -155,7 +155,7 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 24, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 25, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
@@ -462,6 +462,7 @@ func net_collider_profiles(body: PhysicsBody3D) -> Array:
 	var rule := Profile.new(&"conveyor", Profile.Simulation.SCRIPTED, "Conveyor", body.get_transform)
 	rule.blocking.append(body.get_node("BeltShape"))
 	rule.hittable.assign(rule.blocking)
+	rule.hit_layer = body.collision_layer
 	rule.query_layer = body.collision_layer
 	rule.query_mask = body.collision_mask
 	rule.support_eligible = true
@@ -481,7 +482,7 @@ The server stamps body batches and avatar frames at the same room physics tick. 
 the body's counter could fall behind the room while an empty room continued moving a support.
 Protocol 21 also scopes each body batch to the receiving subscription. A return to the same
 resident room gets a new subscription even when the server epoch survives. The two integer
-fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 adds the private Contact motion record.
+fields for scope and tick occupy the same space as in protocol 20. Protocol 22 introduced the private v6 checkpoint below. Protocol 23 added Scripted revisions and retained baseline history. Protocol 24 added the private Contact motion record. Protocol 25 adds timed impulses, scripted actor displacement and observed actor hull state.
 
 A client anchors its clock to the newest accepted room stamp and its local receipt time.
 On each render pass it samples the configured physics rate with 100 ms of delay. The tick
@@ -575,8 +576,8 @@ the private frame and RPC/transport framing are outside these counts.
 Each record header contains an entity handle (u32), entity lifetime (i64), capability
 index (u8), codec version (u8) and payload length (u16). Handles are positive signed
 31-bit values. Handle 1 identifies this recipient's avatar within the binding. The
-schema maps indices 1–4 to the declaration names `motion`, `grip`, `wield` and
-`seat`. Handle 1 / motion uses the movement codec below. Other entities can use
+schema maps indices 1–7 to `motion`, `grip`, `wield`, `seat`, `contact`, `impulse` and
+`displacement`. Handle 1 / motion uses the movement codec below. Other entities can use
 motion for a contact body. Records are sorted by handle then capability. Omission
 removes a previous member. A new lifetime replaces its history. The reader rejects
 duplicates, unknown schemas, truncated or trailing bytes, and payloads above 4096 B.
@@ -596,14 +597,14 @@ at byte 112 of an avatar-only checkpoint.
 | 19 | Captured ledge collider key | u32 | 4 | Room-relative path hash, zero for CSG |
 | 23 | Captured ledge target | vec3f | 12 | Room-local coordinates |
 | 35 | Support key | u32 | 4 | Hash of the registered room entity ID, zero when detached |
-| 39 | Force requested, teleported, stamina locked, slope exhaustion enabled, authority input blocked | u8 | 1 | Bits 0–4 |
+| 39 | Reserved zero, teleported, stamina locked, slope exhaustion enabled, authority input blocked | u8 | 1 | Bits 0–4 |
 | 40 | Level-local origin, transform basis columns, body basis columns | 7 × vec3f | 84 | Engine vector precision |
 | 124 | Support-local rider origin or ledge target, world-space support velocity at that point | 2 × vec3f | 24 | Binary32 per component |
 | 148 | Requested, resolved, main and last velocity, direction, gravity direction and accumulator, floor and wall normals, step head offset, head and eye positions | 12 × vec3f | 144 | Binary32 per component |
 | 292 | Input direction, slide vector | 2 × vec2f | 16 | Binary32 per component |
 | 308 | Body yaw, neck yaw, head pitch, speed, lerp speed, gravity, jump target speed, bunny-hop speed, speed multiplier, stamina, previous world Y | 11 × f64 | 88 | Native scalar precision |
 | 396 | Remaining slide, jump cooldown and regen delay | 3 × f64 | 24 | Physics ticks, including fractional phase |
-| 420 | Pending force | vec3f | 12 | Binary32 per component |
+| 420 | Reserved | 3 × u32 | 12 | Zero |
 | 432 | Movement modifier generation | u32 | 4 | Exact |
 | 436 | Stamina max, regen rate, run/uphill/downhill exhaustion rates, step slope multiplier, regen delay duration in seconds, kernel jump cost | 8 × f64 | 64 | Native scalar precision |
 
@@ -683,7 +684,7 @@ generation, a discontinuity or a new support segment requires reconciliation.
 | Movement stamina | ≤ 0.000001 attribute unit for arithmetic noise. Empty/low, sprint-entry, jump-affordability and full-value decisions must match even within that epsilon. The checkpoint uses f64. |
 | Slide, jump and regeneration time remaining | ≤ one physics tick in seconds. The codec stores fractional ticks as f64. Stopped/active flags, roll ticks and ladder ticks are exact. |
 | All flags, mode, posture, ladder contact, ledge stage/key, support key | Exact. |
-| Adapter permissions, pending force and stamina tuning | Compare successive authoritative checkpoints exactly at their wire precision. A pending-force vector is f32 and the eight tuning values are f64. These values come from the server on both sides of this comparison. |
+| Adapter permissions and stamina tuning | Compare successive authoritative checkpoints exactly at their wire precision. The eight tuning values are f64. These values come from the server on both sides of this comparison. |
 
 On a match the owner retires the acknowledged commands. On a mismatch it restores the
 checkpoint and advances the contiguous pending commands through the shared movement tick,
@@ -700,11 +701,10 @@ Set `COGITO_PREDICTION_DEBUG=1` on the client to print transitions and their seq
 
 | Reason | Condition |
 |---|---|
-| `fallback` | Authority supplied a legacy checkpoint, including free fall and seats. |
-| `unsupported_mode`, `unsupported_contact` | Pending force, invalidated pose, unsupported mode, dynamic obstruction, or a failed contact solve. |
+| `fallback` | Authority supplied a legacy checkpoint, including seats. |
+| `unsupported_mode`, `unsupported_contact` | Invalidated pose, unsupported mode, dynamic obstruction, or a failed contact solve. |
 | `awaiting_boundary_ack` | A scoped checkpoint predates the boundary command. After a failed resume the next eligible checkpoint can retry the available suffix. |
 | `dynamic_support` | The floor is undeclared dynamic geometry or the checkpoint attachment cannot be resolved in this room. Resume from an eligible checkpoint covering the crossing command. |
-| `moving_ledge` | A capture on an unsupported collider or a continued climb observes nonzero linear or angular physics velocity in the bound room, or a restored collider is unavailable. Authority advances the moving target in Advanced. Resume from an eligible checkpoint covering the crossing command. |
 | `missing_history`, `replay_budget` | A command or required post-state has expired, the tail has a hole or replay needs more than 24 ticks. |
 | `impossible_ack`, `physics_rate` | The ack exceeds the live sequence, regresses within the scope or the physics rates differ. |
 | `mode_transition` (PR4) | The generation changed while prediction was active. An intervening legacy pose may have been lost. Reset the audio phase and reconcile the rendered pose on resume. |
@@ -725,8 +725,7 @@ changes clear both histories, old effects and the visual offset. In-place respaw
 avatar releases the query bodies and its scoped history.
 
 Authority sweeps the standing or crouching prefab hull in the live room. Owner simulation sweeps the corresponding hull in the private query space.
-Their query bodies stay on layer zero. Sweeps use the movement mask captured before
-spawn clears the replica collider (33 in Advanced). The clearance query retains the
+Their query bodies stay on layer zero. Sweeps use the registry movement mask for the active actor profile (33 for the default Advanced player). The clearance query retains the
 prefab cast mask (3). Both exclude the actor and its held body. Replaying updates
 value states. The replica receives only the final live transform, and the physical
 carried object continues following the server anchor. Owner-side carry presentation for
@@ -788,7 +787,49 @@ slope. In solo play the slider still responds to force.
 
 An undeclared animatable or arbitrary procedural callback has no replay trajectory.
 Declare collision tracks or publish segments if a player should predict contact with it.
-Unresolved geometry uses the movement handoff. NS4b covers moving ledges and actor hulls.
+Unresolved dynamic geometry uses the movement handoff.
+
+#### Falling, blasts and actor contacts (NS4b, protocol 25)
+
+Input integrates the configured gravity magnitude and vector on the air step. Air steering
+preserves acceleration along gravity. The shared step stays active through `FREE_FALL` and
+classifies impact using the pre-landing fall speed. Commit applies the authored lethal
+threshold on the server's landing. The owner's health and death arrive on the ordinary
+authority streams. Solo Advanced keeps its original threshold and chart timing.
+
+For a scripted displacement, register the NS3 motion provider in the room. On authority call
+`actor.authority_movement.follow_motion(actor, provider, first_tick, last_tick)`.
+Private record (1, 7) carries the provider key (u32), inclusive first/last room ticks
+(i64 each) and provider-local attachment point (vec3f). Input sweeps each tick's
+point displacement together with locomotion. Existing footing on that provider already
+supplies the same movement. Use this API for a scripted ride on foot.
+
+A custom hazard binds damaging overlaps on authority. Remember affected target IDs for
+the lifetime of the explosion, apply damage through the target's normal receiver and call
+`player.apply_external_force(velocity_delta, self)` for an Advanced player or
+`NetOwnerState.Impulses.apply_body(body, impulse, self)` for a Contact rigid body. The
+player parameter adds to the movement request for one tick. The rigid-body parameter
+is an impulse in N·s. The avatar uses the next movement tick. For a rigid body the server seals the preceding Contact pose first, then gives Jolt the impulse for the recorded integration step. Client instances may play the visual and sound with monitoring
+disabled. A replica never runs the damaging overlap.
+
+Private record (target handle, 6) holds 28 bytes per event, comprising an i64 effective
+room tick, opaque u64 authority source ID and vec3f. Its header scopes the target life.
+The avatar and the current Contact set can receive records. The owner applies them on
+their effective ticks during live simulation and replay. A post-impact checkpoint already
+contains the resulting motion. Applying an impulse advances the avatar modifier generation or the Contact set generation, so a missed journal still forces restoration even below the usual position tolerance. Delivery, retransmission and replay cannot debit health
+again. The authority retains events for eight ticks after their effective tick. At most
+146 events per target fit in a 4096-byte payload. The newest entries fit on the wire and
+the authoritative state includes the full result.
+
+The room registry declares `query_layer`, `query_mask` and `blocking` for locomotion,
+and `hit_layer` and `hittable` for targeting. Default player layer/mask is 16/33,
+NPC 32/49. Two players pass through and keep their standing/crouching hit shapes.
+A blocking NPC stops both the offline player and the predicted owner. The owner's
+private static hull follows the NPC's observed tick for that command, including on replay.
+It samples historical transforms and enabled shapes without applying impulses to the NPC.
+Set server `solid_players=true` (CLI `--solid-players true`) to include the player layer
+in locomotion. The reliable spawn communicates that profile. Replica meshes still follow
+the observation timeline. Historical combat hit validation belongs to NS8.
 
 #### Contact replay and authoring (NS4a, protocol 24)
 
@@ -841,8 +882,7 @@ Static ledge capture and a hard landing into a roll synchronize the chart on the
 Each eligible mode retains the same movement generation. Advanced owns the actor's actual transform,
 requested and resolved velocities, main and last momentum, posture, hull, timers and
 contact summary throughout the crossing. Its first body solve replaces the static contacts.
-Returning to the kernel captures those fields at the new origin. An external force consumes
-one authority tick. Seats and driver changes invalidate the pose revision and keep local
+Returning to the kernel captures those fields at the new origin. Seats and driver changes invalidate the pose revision and keep local
 limited look and driver axes. The unseated supported checkpoint permits resumption.
 
 Before each movement request both adapters query the standing or crouching hull and the
@@ -864,9 +904,7 @@ exceptions and the held body. The cast checks ladder priority, overhead reach, a
 top and clearance for the crouching hull. A static capture moves upward on that tick.
 The checkpoint retains the target through rise, middle (request the crouching hull) and
 final (move onto the top). Releasing jump aborts during rise. AUTO_STAND_AFTER_CLIMB
-requests standing on completion, subject to clearance. If a moving ledge stops during a climb,
-the next authority tick imports its current target and stage from Advanced. The next eligible
-checkpoint covering the handoff lets the owner continue the same climb.
+requests standing on completion, subject to clearance. The checkpoint stores a shape/provider key and the lip position in its local frame. Each command resolves that point against the current Scripted segment, swept Contact state or observed actor hull. The full transform includes rotation. A missing ledge releases the grip.
 
 An eligible hard landing enters Rolling on the landing tick. The profile derives the
 duration once from the first-person roll clip, rounded up to a whole number of physics
@@ -944,10 +982,9 @@ regeneration use physics time on these ticks. The listen player’s own movement
 stimuli and attribute updates run once on authority. Interaction checks use
 `movement_grounded()` and slope exhaustion uses `movement_floor_normal()`.
 
-Moving ledges, free fall, dynamic contacts,
-seats and external forces use Advanced. A dynamic hit discards the trial before any effect
-or displacement. The chart resumes with the live momentum, pose, posture, timer phases and
-last contacts. A force or gravity change queues one legacy body move at the next boundary.
+Seats and undeclared blocking geometry use Advanced. An unsupported collision discards
+the trial before effects or displacement. The chart resumes with live momentum, pose,
+posture, timer phases and the last contacts.
 The synchronous seat exit pose supersedes the offline sitting transition delay. Death
 freezes the avatar, and respawn invalidates its contacts. Forced positions inside collision
 geometry use Advanced penetration recovery. The next supported tick captures the actor
@@ -1416,7 +1453,7 @@ The optional death screen is a `Control` instantiated under the local HUD. Imple
 
 ## NPCs, perception and combat
 
-The level server runs each authored `CogitoNPC` even when nobody can see it. Its navigation agent, behaviour chart, detectors, attack timers, hitbox, panic movement and death logic have one authority. A client binds the same actor as a collision-free presentation node. Its chart stays frozen, its proximity areas and avoidance are disabled, and its animation tree consumes replicated posture and velocity. Offline levels use the authored chart, detectors, damage, ragdoll and save format.
+The level server runs each authored `CogitoNPC` even when nobody can see it. Its navigation agent, behaviour chart, detectors, attack timers, hitbox, panic movement and death logic have one authority. A client binds the same actor as a presentation node and registers its movement hull in the owner's historical query space. Its chart stays frozen, its proximity areas and avoidance are disabled, and its animation tree consumes replicated posture and velocity. Offline levels use the authored chart, detectors, damage, ragdoll and save format.
 
 ### Perception and target policy
 
@@ -1436,7 +1473,7 @@ Derive the resource from `CogitoNpcTargetPolicy`. Override `eligible(npc, actor)
 
 | Data | Delivery |
 | --- | --- |
-| Position, orientation and locomotion velocity | Shared MP4 motion batches within 96 m. Moving NPCs send at up to 20 Hz when a player is within 24 m, otherwise 5 Hz. Replicas use the 100 ms interpolation buffer and up to 50 ms extrapolation. Entry and final rest poses are reliable. An idle pose drops out of subsequent batches. |
+| Position, orientation and locomotion velocity | Shared MP4 motion batches within 96 m. Moving NPCs send at up to 20 Hz when a player is within 24 m, otherwise 5 Hz. Replicas use the 100 ms interpolation buffer and up to 50 ms extrapolation. Entry and final rest poses are reliable. Protocol 25 NPC rows also carry the active locomotion-shape bits. Changing the hull of an idle NPC publishes a fresh pose. An unchanged idle pose drops out of subsequent batches. |
 | Behaviour, target ID, walk/run, upper-body posture, equipped mesh visibility, melee phase, health fraction and death | The MP2 join baseline includes nearby actors and deaths. Reliable, change-driven interest updates carry the current MP2 revision at up to 20 Hz. An in-progress melee swing includes its age. Joining and returning to interest install state silently. |
 | Sight/hearing indicators and combat music | Reliable per-listener updates carry quantized suspicion and a music request. Each client and the listen host resolve requests from their own NPC sources. Leaving interest clears that source. The dedicated server has no listener. |
 | Barks, shot, hit and death effects | MP3 combat events go to current observers in range. A hitscan fire event supplies muzzle and impact points for the flash, sound and tracer. Ballistic weapons use the server projectile sweep. An authored bark identifies the processor’s sound property in the shared scene. These one-shot events are absent from baselines. |

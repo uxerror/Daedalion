@@ -13,6 +13,7 @@ var jump := false
 var landed := false
 var landing: CogitoMovementStep.Landing = CogitoMovementStep.Landing.NONE
 var damage := 0
+var lethal_landing := false
 var ground_effects := false
 var entered_ledge := false
 var exited_ledge := false
@@ -34,6 +35,7 @@ func request(
 	landed = false
 	landing = Step.Landing.NONE
 	damage = 0
+	lethal_landing = false
 	ground_effects = false
 	entered_ledge = false
 	exited_ledge = false
@@ -54,7 +56,7 @@ func request(
 			return
 		if s.mode == MODE.LEDGE_CLIMBING:
 			s.submerged = volume.submerged
-			if cmd.is_held(ACTION.JUMP) or s.ledge_stage != STAGE.RISE:
+			if not volume.lost_ledge and (cmd.is_held(ACTION.JUMP) or s.ledge_stage != STAGE.RISE):
 				_ledge(s, p, volume.world_from_room)
 				return
 			_leave_ledge(s, p, true)
@@ -72,10 +74,10 @@ func request(
 		Step.request_motion(s, cmd.has_control, dt, s)
 		return
 	_posture(s, p, cmd)
-	var air := s.mode in [MODE.JUMPING, MODE.AIR_CONTROL]
+	var air := s.mode in [MODE.JUMPING, MODE.AIR_CONTROL, MODE.FREE_FALL]
 	if not air and s.on_floor and not _enter_swim:
 		_takeoff(s, p, cmd, dt)
-		if jump and volume and volume.ledge and not volume.moving_ledge:
+		if jump and volume and volume.ledge:
 			_start_ledge(s, p, volume)
 			return
 	var axes := s.slide_vector if s.mode == MODE.SLIDING else cmd.move
@@ -85,7 +87,20 @@ func request(
 		else Step.heading(s.body_basis, axes)
 	)
 	s.current_speed = clampf(s.current_speed, p.min_speed, p.max_speed)
-	Step.request_motion(s, cmd.has_control, dt, s)
+	if air and s.gravity_vector != Vector3.DOWN and not s.gravity_vector.is_zero_approx():
+		# Apply steering in the plane perpendicular to gravity. Keep fall momentum.
+		var axis := s.gravity_vector.normalized()
+		var along := s.main_velocity.project(axis)
+		var target := (
+			s.direction * s.current_speed * s.speed_multiplier if cmd.has_control else Vector3.ZERO
+		)
+		s.main_velocity = (
+			along + s.main_velocity.slide(axis).lerp(target.slide(axis), dt * s.current_lerp_speed)
+		)
+		s.last_velocity = s.main_velocity
+		s.requested_velocity = s.main_velocity + s.gravity_vec
+	else:
+		Step.request_motion(s, cmd.has_control, dt, s)
 
 
 func _start_ledge(s: CogitoMovementState, p: CogitoMovementProfile, v: Collision.Volumes) -> void:
@@ -366,7 +381,7 @@ func finish(
 			s.mode = MODE.IDLE
 			s.current_lerp_speed = p.lerp_speed
 			left_volume_on_floor = true
-	elif s.mode in [MODE.AIR_CONTROL, MODE.JUMPING]:
+	elif s.mode in [MODE.AIR_CONTROL, MODE.JUMPING, MODE.FREE_FALL]:
 		_air(s, p, cmd, dt)
 	elif s.mode == MODE.ROLLING and s.on_floor:
 		s.roll_ticks = maxi(0, s.roll_ticks - 1)
@@ -408,6 +423,8 @@ func _air(
 ) -> void:
 	Step.finish_air(s, s.on_ceiling, cmd.is_held(ACTION.SPRINT), p.sprinting_speed, dt, s)
 	if s.on_floor:
+		var impact_speed := s.last_velocity.dot(-s.gravity_vector.normalized())
+		lethal_landing = s.mode == MODE.FREE_FALL and impact_speed <= p.free_fall_die_velocity
 		landed = true
 		s.mode = MODE.IDLE
 		s.current_lerp_speed = p.lerp_speed
@@ -424,7 +441,8 @@ func _air(
 			and Step.Jump.hits_wall(s.direction, s.wall_normal, p.bunny_hop_wall_slide_angle)
 		):
 			s.bunny_hop_speed = p.sprinting_speed
-	if not s.on_floor and s.main_velocity.y <= p.free_fall_min_velocity:
+	var falling_speed := s.main_velocity.dot(-s.gravity_vector.normalized())
+	if not s.on_floor and falling_speed <= p.free_fall_min_velocity:
 		s.mode = MODE.FREE_FALL
 
 

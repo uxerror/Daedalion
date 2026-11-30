@@ -15,7 +15,8 @@ func push(stamp: int, row: Array) -> bool:
 	if stamp <= tick:
 		return false
 	var snap: bool = row[4] or _entry_tick != row[5]
-	if not snap and row.size() > 7 and not _frames.is_empty():
+	var has_joints := row.size() > 7 and row[7] is PackedByteArray
+	if not snap and has_joints and not _frames.is_empty():
 		var last: Transform3D = _frames.back()[1]
 		snap = last.origin.distance_to(row[1].origin) > SNAPSHOT.TELEPORT_DISTANCE
 	_entry_tick = row[5]
@@ -24,7 +25,7 @@ func push(stamp: int, row: Array) -> bool:
 		displayed_tick = stamp
 		_frames.clear()
 	tick = stamp
-	var joints: Array = NetNpcCorpse.Codec.decode(row[7]) if row.size() > 7 else []
+	var joints: Array = NetNpcCorpse.Codec.decode(row[7]) if has_joints else []
 	_frames.append([stamp, row[1], row[2], row[3], joints])
 	if _frames.size() > 16:
 		_frames.pop_front()

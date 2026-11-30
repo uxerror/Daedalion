@@ -14,6 +14,7 @@ const SUPPORTED := [
 	MODE.SLIDING,
 	MODE.JUMPING,
 	MODE.AIR_CONTROL,
+	MODE.FREE_FALL,
 	MODE.LADDER_CLIMBING,
 	MODE.SWIMMING,
 	MODE.ROLLING,
@@ -54,7 +55,9 @@ func prepare() -> void:
 	room.set_exclusions(exclusions)
 
 
-func advance(s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerState) -> bool:
+func advance(
+	s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerState, observed_tick := -1.0
+) -> bool:
 	room.boundary_collider_id = 0
 	var cmd := raw
 	if block.input_blocked:
@@ -63,7 +66,10 @@ func advance(s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerSt
 		cmd.pitch = s.head_pitch
 		cmd.neck_yaw = s.neck_yaw
 		cmd.has_control = false
-	if not room.prepare_support(s, block.tick + raw.sequence - block.ack):
+	var at := block.tick + raw.sequence - block.ack
+	if room.query:
+		room.query.actors.prepare(observed_tick if observed_tick >= 0 else float(at), room._mask)
+	if not room.prepare_support(s, at, block):
 		suspend_reason = "dynamic_support"
 		return false
 	var dt := 1.0 / block.rate
@@ -84,11 +90,14 @@ func advance(s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerSt
 	var volume := room.volumes(origin, s, cmd, _volume)
 	suspend_reason = "unsupported_contact"
 	step.request(s, profile, cmd, dt, volume)
-	if volume.moving_ledge and s.mode == MODE.LEDGE_CLIMBING:
-		suspend_reason = "moving_ledge"
-		if is_instance_valid(volume.observation.collider):
-			room.boundary_collider_id = volume.observation.collider.get_instance_id()
-		return false
+	if block.records.has(NetOwnerState.Profile.DISPLACEMENT):
+		var data: PackedByteArray = block.records[NetOwnerState.Profile.DISPLACEMENT].payload
+		var world: Node = _actor.player_interaction_component.network_interactions.world
+		s.requested_velocity += (
+			NetOwnerState.Displacement.displacement(data, world, at, s.support_key) / dt
+		)
+	if not block.records.is_empty():
+		s.requested_velocity += NetOwnerState.Impulses.replay(block.records, 1, at)
 	var hit := room.solve(origin, s, profile, dt, _contact)
 	if hit.legacy:
 		suspend_reason = "dynamic_support" if hit.dynamic_floor else "unsupported_contact"

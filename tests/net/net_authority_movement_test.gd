@@ -130,7 +130,7 @@ func test_ladder_and_external_impulse_crossings() -> void:
 	_driver.axes = Vector2.ZERO
 	await _ticks(50)
 	_actor.apply_external_force(Vector3.RIGHT * 6)
-	var impulse := await _one_move(false)
+	var impulse := await _one_move(true)
 	assert_float(impulse.x).is_equal_approx(0.1, 0.001)
 	var resumed := await _one_move(true)
 	assert_float(absf(resumed.x)).is_less(0.001)

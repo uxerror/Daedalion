@@ -76,7 +76,8 @@ func spawn(
 	server: bool,
 	dedicated := false,
 	server_kernel := false,
-	registry: Registry = null
+	registry: Registry = null,
+	solid_players := false
 ) -> void:
 	actor = prefab.instantiate()
 	actor.name = "Player_" + id.sha256_text()
@@ -131,12 +132,18 @@ func spawn(
 	if registry:
 		registry.bind_tree(actor)
 	var authored_mask := actor.collision_mask
+	if actor.has_meta(&"cogito_actor_profile"):
+		var rule: Registry.Profile = actor.get_meta(&"cogito_actor_profile")
+		if solid_players:
+			rule.query_mask |= CogitoPhysics.CollisionMask.PLAYER
+		authored_mask = rule.query_mask
+		actor.collision_mask = rule.query_mask
+		actor.collision_layer = rule.query_layer
 	if not server:
 		timeline = SNAPSHOT.new()
 		actor.get_node("StateChart").process_mode = Node.PROCESS_MODE_DISABLED
 		actor.collision_layer = 0
 		actor.collision_mask = 0
-	if not server:
 		actor.get_node("AutoPickUpZone").free()
 	var ray := actor.get_node("Body/Neck/Head/Eyes/Camera/InteractionRaycast") as RayCast3D
 	if not local:

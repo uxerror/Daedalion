@@ -138,13 +138,14 @@ func test_static_ledge_starts_moving_during_rise(
 			bank.constant_angular_velocity = Vector3.UP * 0.1
 		else:
 			bank.constant_linear_velocity = Vector3.RIGHT * 0.1
+	var initial_reasons := _owner.prediction.reasons.duplicate()
 	var start := actor.position
 	var count := actor.authority_solve_count
 	var commits := actor.authority_movement.solves
 	await _ticks(1)
 	assert_int(actor.authority_solve_count - count).is_equal(1)
-	assert_int(actor.authority_movement.solves).is_equal(commits)
-	assert_str(_owner.prediction.reason).is_equal("moving_ledge")
+	assert_int(actor.authority_movement.solves - commits).is_equal(1)
+	assert_bool(_owner.prediction.active).is_true()
 	var delta := actor.position - start
 	assert_float(delta.y).is_equal_approx(actor.CLIMBING_SPEED / 60, actor.safe_margin)
 	print("PR7 CROSS static->moving ledge ", delta)
@@ -170,7 +171,7 @@ func test_static_ledge_starts_moving_during_rise(
 	await _ticks(14)
 	assert_int(_owner.prediction.baseline.state.mode).is_equal(MODE.LEDGE_CLIMBING)
 	assert_bool(_owner.prediction.active).is_true()
-	assert_int(_owner.prediction.reasons.get("moving_ledge", 0)).is_equal(1)
+	assert_dict(_owner.prediction.reasons).is_equal(initial_reasons)
 
 
 func test_matched_ledge_and_roll_routes_under_loss(_timeout := 55000) -> void:

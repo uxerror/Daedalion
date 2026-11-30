@@ -7,6 +7,8 @@ enum Disposition { FRESH, HELD, NEUTRAL, GAP }
 const Profile := preload("net_sim_profile.gd")
 const VERSION := 6
 const HEADER_BYTES := 96
+const Displacement := preload("net_scripted_displacement.gd")
+const Impulses := preload("net_external_impulses.gd")
 const RECORD_BYTES := 16
 const MOVEMENT_BYTES := 500
 const ELIGIBLE_BYTES := HEADER_BYTES + RECORD_BYTES + MOVEMENT_BYTES
@@ -110,8 +112,6 @@ var disposition := Disposition.NEUTRAL
 var rate := 60
 ## Null denotes a legacy tick. Geometry and constant tuning come from the matched prefab.
 var state: CogitoMovementState
-var pending_force := Vector3.ZERO
-var force_requested := false
 var teleported := false
 var input_blocked := false
 var dynamic_support := false
@@ -221,8 +221,7 @@ static func _write_state(stream: StreamPeerBuffer, checkpoint: NetOwnerState) ->
 	stream.put_u32(state_value.support_key)
 	stream.put_u8(
 		(
-			int(checkpoint.force_requested)
-			| (int(checkpoint.teleported) << 1)
+			(int(checkpoint.teleported) << 1)
 			| (int(checkpoint.stamina_locked) << 2)
 			| (int(checkpoint.use_floor_slope_for_run_exhaustion) << 3)
 			| (int(checkpoint.input_blocked) << 4)
@@ -241,7 +240,7 @@ static func _write_state(stream: StreamPeerBuffer, checkpoint: NetOwnerState) ->
 		stream.put_double(state_value.get(field))
 	for field: String in TIMERS:
 		stream.put_double(float(state_value.get(field)) * checkpoint.rate)
-	_put_vector(stream, checkpoint.pending_force)
+	_put_vector(stream, Vector3.ZERO)  # Reserved movement v6 slot.
 	stream.put_u32(checkpoint.modifier_generation)
 	for field: String in STAMINA_TUNING:
 		stream.put_double(checkpoint.get(field))
@@ -299,6 +298,27 @@ static func _read_records(
 			return false
 		if not _valid_record(key, lifetime, length):
 			return false
+		if key.y == Profile.DISPLACEMENT.y:
+			if (
+				key != Profile.DISPLACEMENT
+				or lifetime != value.life
+				or not Displacement.valid(data.slice(offset, offset + length))
+			):
+				return false
+		if key.y == Profile.IMPULSE:
+			if (
+				key.x != 1
+				and (
+					value.records.get(Vector2i(key.x, Profile.CONTACT), {}).get("life", -1)
+					!= lifetime
+				)
+			):
+				return false
+			if (
+				(key.x == 1 and lifetime != value.life)
+				or not Impulses.valid(data.slice(offset, offset + length))
+			):
+				return false
 		if key.y == Profile.CONTACT:
 			contact_count += 1
 			if contact_count > Profile.CONTACT_LIMIT or length != Profile.CONTACT_BYTES:
@@ -361,13 +381,12 @@ static func _read_state(stream: StreamPeerBuffer, value: NetOwnerState) -> bool:
 		or posture_value >= CogitoMovementState.Posture.size()
 	):
 		return false
-	if bits >> FLAGS.size() or adapter > 31:
+	if bits >> FLAGS.size() or adapter > 31 or adapter & 1:
 		return false
 	s.mode = mode_value as CogitoMovementState.Mode
 	s.posture = posture_value as CogitoMovementState.Posture
 	for i in FLAGS.size():
 		s.set(FLAGS[i], (bits & (1 << i)) != 0)
-	value.force_requested = (adapter & 1) != 0
 	value.teleported = (adapter & 2) != 0
 	value.input_blocked = (adapter & 16) != 0
 	value.stamina_locked = (adapter & 4) != 0
@@ -390,19 +409,14 @@ static func _read_state(stream: StreamPeerBuffer, value: NetOwnerState) -> bool:
 		var ticks := stream.get_double()
 		valid = valid and is_finite(ticks) and ticks >= 0
 		s.set(field, ticks / value.rate)
-	value.pending_force = _get_vector(stream)
+	valid = (_get_vector(stream) == Vector3.ZERO) and valid
 	value.modifier_generation = stream.get_u32()
 	for field: String in STAMINA_TUNING:
 		var tuning := stream.get_double()
 		valid = valid and is_finite(tuning)
 		value.set(field, tuning)
 	value.state = s
-	return (
-		valid
-		and value.pending_force.is_finite()
-		and s.input_direction.is_finite()
-		and s.slide_vector.is_finite()
-	)
+	return valid and s.input_direction.is_finite() and s.slide_vector.is_finite()
 
 
 static func _put_vector(stream: StreamPeerBuffer, vector: Vector3) -> void:

@@ -21,6 +21,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 ## Fixed
 
 - Replacing the flashlight battery now plays its latch sound.
+- The `Explosion_01` prefab now hits players, NPCs and interactables. Its collision mask only covered the environment layer before, so its player damage and push never ran. Each body is affected once per explosion, and rigid bodies get a central impulse. Every instance has its own growing collision shape. Before, all instances shared one shape resource.
 - Sliding platforms carry the single-player camera smoothly at different frame rates, including when the Lobby lift starts and stops.
 - A prediction-enabled client follows server poses when the host disables the movement kernel. Reconnects and forced pose changes clear stale movement history. See [Networking](networking.md#owner-checkpoint-protocol-20).
 

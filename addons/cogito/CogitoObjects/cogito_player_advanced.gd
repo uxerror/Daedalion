@@ -557,6 +557,7 @@ func capture_movement_profile() -> CogitoMovementProfile:
 	profile.landing_min_velocity = LANDING_MIN_VELOCITY
 	profile.landing_min_roll_velocity = LANDING_MIN_ROLL_VELOCITY
 	profile.free_fall_min_velocity = FREE_FALL_MIN_VELOCITY
+	profile.free_fall_die_velocity = FREE_FALL_MIN_DIE_VELOCITY
 	profile.fall_damage_threshold = fall_damage_threshold
 	profile.fall_damage = fall_damage
 	profile.disable_roll_anim = disable_roll_anim
@@ -995,11 +996,12 @@ func _process(_delta: float) -> void:
 		eyes.position += _slide_eye_offset
 
 
-func apply_external_force(force_vector: Vector3):
+func apply_external_force(force_vector: Vector3, source: Node = null):
+	if CogitoProperties.is_client_copy(self):
+		return
 	if authority_movement:
-		authority_movement.pending_force += force_vector
-		if force_vector != Vector3.ZERO:
-			authority_movement.force_requested = true
+		var world: Node = player_interaction_component.network_interactions.world
+		authority_movement.impulses.add(world.support_tick + 1, force_vector, source)
 	else:
 		super.apply_external_force(force_vector)
 
@@ -1012,8 +1014,7 @@ func override_gravity(_external_gravity_force : float, _external_gravity_vector:
 #	Forcing a move and slide with new gravity
 	gravity_vec = gravity_vector * gravity
 	if authority_movement:
-		authority_movement.pending_force += gravity_vec
-		authority_movement.force_requested = true
+		gravity_vec = Movement.gravity_delta(gravity_vector, gravity, get_physics_process_delta_time())
 		return
 	velocity += gravity_vec
 	_move_body()
@@ -1284,6 +1285,8 @@ func probe_ledge(probe: ShapeCast3D, rest_position: Vector3, forward: Vector3,
 		return false
 	
 	var collider := probe.get_collider(0)
+	if observation:
+		observation.shape_index = probe.get_collider_shape(0)
 	if commit:
 		ledge_collider = null
 		if collider is not CSGPrimitive3D: # Warning: Don't use CSGs as moving platforms. It seems there is a bug in getting CSGs as collider
@@ -1317,8 +1320,6 @@ func probe_ledge(probe: ShapeCast3D, rest_position: Vector3, forward: Vector3,
 	target += forward * radius / 2
 	if commit:
 		ledge_position = target
-		if authority_movement:
-			authority_movement.chart_ledge(self)
 	if observation:
 		observation.target = target
 		observation.collider = collider as PhysicsBody3D

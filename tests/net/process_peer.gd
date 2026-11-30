@@ -31,6 +31,7 @@ func _ready() -> void:
 			"autosave_seconds": int(_args.get("--autosave-seconds", "60")),
 			"save_dir": _args["--save-dir"],
 			"friendly_fire": _args.get("--friendly-fire", "true") == "true",
+			"solid_players": _args.get("--solid-players", "false") == "true",
 			"respawn_delay": 1.5,
 		}
 		if _args.has("--latency"):

@@ -37,13 +37,15 @@ var _ledge_bodies := {}
 var _exclusions: Array[RID] = []
 var _carry_exclusions: Array[RID] = []
 var _climb_body: PhysicsBody3D
+var _climb_motion: Support
+var _lip_delta := Vector3.ZERO
 
 
 class Volumes:
 	var observation := LEDGE.Observation.new()
 	var ledge: LEDGE.Observation
 	var ledge_key: int
-	var moving_ledge := false
+	var lost_ledge := false
 	var world_from_room: Transform3D
 	var ladder_key: int
 	var outward: Vector3
@@ -189,7 +191,7 @@ func set_exclusions(bodies: Array[RID]) -> void:
 	_head.exclude = bodies
 
 
-func prepare_support(s: CogitoMovementState, tick := -1) -> bool:
+func prepare_support(s: CogitoMovementState, tick := -1, block: NetOwnerState = null) -> bool:
 	var api := _actor.player_interaction_component.network_interactions
 	if not api:
 		return s.support_key == 0
@@ -199,13 +201,16 @@ func prepare_support(s: CogitoMovementState, tick := -1) -> bool:
 			query_tick = tick
 			query.prepare(tick)
 			if contact_set:
-				contact_set.integrate(tick, Engine.physics_ticks_per_second)
+				contact_set.integrate(tick, Engine.physics_ticks_per_second, block)
 		else:
 			world.drive_supports(tick)
 	if s.support_key == 0:
 		return true
 	var motion: Support = Support.resolve(world, s.support_key)
 	if not motion or not motion.available:
+		if s.mode == MODE.LEDGE_CLIMBING:
+			s.support_key = 0
+			return true
 		return false
 	if s.mode == MODE.LEDGE_CLIMBING:
 		var target := (
@@ -253,7 +258,7 @@ func volumes(
 		result = Volumes.new()
 	result.ledge = null
 	result.ledge_key = 0
-	result.moving_ledge = false
+	result.lost_ledge = false
 	result.ladder_key = 0
 	result.outward = Vector3.ZERO
 	result.ladder_bounds = AABB()
@@ -303,10 +308,20 @@ func _observe_ledge(
 	v: Volumes, pose: Transform3D, s: CogitoMovementState, cmd: CogitoPlayerCommand
 ) -> void:
 	_climb_body = null
+	_climb_motion = null
+	_lip_delta = Vector3.ZERO
 	if s.mode == MODE.LEDGE_CLIMBING:
 		if s.ledge_key != 0:
 			_climb_body = _resolve_ledge(s.ledge_key)
-			v.moving_ledge = not is_instance_valid(_climb_body) or _moving_ledge(_climb_body)
+			v.lost_ledge = not is_instance_valid(_climb_body)
+			if not v.lost_ledge:
+				if s.support_key:
+					var world: Node = _actor.player_interaction_component.network_interactions.world
+					_climb_motion = Support.resolve(world, s.support_key)
+				else:
+					var target := _ledge_frame() * s.support_local
+					_lip_delta = target - v.world_from_room * s.ledge_target
+					s.ledge_target = v.world_from_room.affine_inverse() * target
 		return
 	if not cmd or not cmd.is_held(CogitoPlayerCommand.Action.JUMP) or s.posture_locked:
 		return
@@ -327,15 +342,13 @@ func _observe_ledge(
 		if _climb_body:
 			v.ledge_key = String(_actor.get_parent().get_path_to(_climb_body)).hash()
 			_ledge_bodies[v.ledge_key] = _climb_body
-			v.moving_ledge = _moving_ledge(_climb_body)
+			_climb_motion = _floor_provider(_climb_body, observation.shape_index)
 
 
-func _moving_ledge(body: PhysicsBody3D) -> bool:
-	return (
-		_moving_rigid(body)
-		if body is RigidBody3D
-		else not Support.for_contact(body) and LEDGE.moving(body)
-	)
+func _ledge_frame() -> Transform3D:
+	if query and query.proxies.has(_climb_body):
+		return query.proxies[_climb_body].pose
+	return query.actors.frame(_climb_body) if query else _climb_body.global_transform
 
 
 ## A newly bound owner can first see a climb halfway up the wall.
@@ -447,9 +460,9 @@ func _floor_provider(node: Object, index: int) -> Support:
 func _dynamic_contact(floor_hit := false) -> bool:
 	var object := _hit.get_collider()
 	var dynamic := false
-	if Support.for_contact(object):
+	if Support.for_contact(object) or (object and object.has_meta(&"cogito_actor_profile")):
 		return false
-	if is_instance_valid(_climb_body) and object == _climb_body and not _moving_ledge(_climb_body):
+	if is_instance_valid(_climb_body) and object == _climb_body:
 		return false
 	if object is RigidBody3D:
 		dynamic = floor_hit and not object.has_meta(&"cogito_contact") and not object.freeze
@@ -505,19 +518,28 @@ func _stairs(
 
 
 func _carry(body: RID, s: CogitoMovementState, result: Contact) -> void:
-	if not s.support_key:
-		return
-	var world: Node = _actor.player_interaction_component.network_interactions.world
-	var support_motion: Support = Support.resolve(world, s.support_key)
-	if not support_motion:
-		return
-	var delta := support_motion.displacement(
-		query_tick if query else world.support_tick, s.support_local
-	)
+	var delta := Vector3.ZERO
+	var collider: PhysicsBody3D
+	if s.support_key:
+		var world: Node = _actor.player_interaction_component.network_interactions.world
+		var motion: Support = Support.resolve(world, s.support_key)
+		if motion:
+			delta = motion.displacement(
+				query_tick if query else world.support_tick, s.support_local
+			)
+			collider = motion.body
+	elif s.mode == MODE.LEDGE_CLIMBING and is_instance_valid(_climb_body):
+		delta = _lip_delta
+		collider = _climb_body
 	if delta != Vector3.ZERO:
 		_carry_exclusions.assign(_exclusions)
-		var rid := support_motion.body.get_rid()
-		_carry_exclusions.append(query.proxy_rid(rid) if query else rid)
+		var rid := collider.get_rid()
+		if query:
+			rid = query.proxy_rid(rid)
+			if not rid.is_valid():
+				rid = query.actors.rid_for(collider)
+		if rid.is_valid():
+			_carry_exclusions.append(rid)
 		_params.exclude_bodies = _carry_exclusions
 		_params.margin = _margin
 		if _sweep(body, result.pose, delta):
@@ -534,12 +556,14 @@ func _attachment(s: CogitoMovementState, result: Contact, dt: float) -> void:
 		result.floor_support = null
 	var point := result.pose.origin
 	if s.mode == MODE.LEDGE_CLIMBING:
-		motion = Support.for_contact(_climb_body)
+		motion = _climb_motion
 		var parent := _actor.get_parent_node_3d()
 		point = (
 			parent.to_global(s.ledge_target) if parent and not _actor.top_level else s.ledge_target
 		)
 	result.attach(motion, point, dt)
+	if s.mode == MODE.LEDGE_CLIMBING and not motion and is_instance_valid(_climb_body):
+		result.support_local = _ledge_frame().affine_inverse() * point
 
 
 ## state.on_floor describes the previous solve. No CharacterBody contact cache is read.

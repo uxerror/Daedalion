@@ -4,6 +4,8 @@ extends RefCounted
 const Support := preload("net_support_motion.gd")
 const HISTORY := 128
 
+var pending_impulses := {}
+var actors := preload("net_actor_hulls.gd").new()
 var world := World3D.new()
 var proxies: Dictionary[Node3D, Proxy] = {}
 var by_rid: Dictionary[RID, Proxy] = {}
@@ -24,6 +26,7 @@ class Proxy:
 	var provider: Support
 	var shapes: Array[Shape3D] = []
 	var handle := 0
+	var impulses: NetOwnerState.Impulses
 	var footing: Footing
 	var shape_tracks := {}
 	var samples: Array[Dictionary] = []
@@ -188,6 +191,18 @@ func register_body(room: Node, body: RigidBody3D, handle: int) -> void:
 	handles[handle] = proxy
 
 
+## Seal T first. The impulse enters Jolt's step whose completed pose is sampled at T+1.
+func flush_impulses(tick: int) -> void:
+	for proxy: Proxy in pending_impulses.keys():
+		var impulse := proxy.impulses.at(tick + 1)
+		if impulse != Vector3.ZERO:
+			(proxy.source as RigidBody3D).apply_central_impulse(impulse)
+		proxy.impulses.prune(tick)
+		if proxy.impulses.events.is_empty():
+			proxy.impulses = null
+			pending_impulses.erase(proxy)
+
+
 func sample_authority(tick: int) -> void:
 	for proxy in handles.values():
 		var prop := proxy.source as RigidBody3D
@@ -280,6 +295,7 @@ func place(proxy: Proxy, pose: Transform3D) -> void:
 
 func _remove(node: Node3D) -> void:
 	var proxy := proxies[node]
+	pending_impulses.erase(proxy)
 	if proxy.footing:
 		node.remove_meta(&"cogito_contact")
 		proxy.footing.proxy = null
@@ -300,6 +316,7 @@ func proxy_rid(live: RID) -> RID:
 
 
 func close() -> void:
+	actors.close()
 	for node: Node3D in proxies.keys():
 		_remove(node)
 	world = null

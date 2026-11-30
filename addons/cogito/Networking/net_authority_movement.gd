@@ -9,6 +9,7 @@ const Snapshot := preload("net_snapshot.gd")
 const MODE := CogitoMovementState.Mode
 const STAGE := CogitoMovementState.LedgeStage
 const POSTURE := CogitoMovementState.Posture
+const Solver := preload("net_prediction_step.gd")
 const EVENTS := {
 	MODE.IDLE: &"idle",
 	MODE.LADDER_CLIMBING: &"climb_ladder",
@@ -27,8 +28,8 @@ const EVENTS := {
 var room: Collision
 var profile: CogitoMovementProfile
 var contacts: Collision.Contact
-var pending_force := Vector3.ZERO
-var force_requested := false
+var scripted_displacement := PackedByteArray()
+var impulses := NetOwnerState.Impulses.new()
 var dynamic_support := false
 var handoff_support := false
 var handoff_velocity := Vector3.ZERO
@@ -47,7 +48,6 @@ var _next_contact := Collision.Contact.new()
 var _excluded: Array[RID] = []
 var _fixed := false
 var _teleported := false
-var _legacy_ledge := false
 
 
 func _init(actor: CogitoPlayerAdvanced, tuning: CogitoMovementProfile) -> void:
@@ -82,8 +82,8 @@ func invalidate() -> void:
 	handoff_velocity = Vector3.ZERO
 	_teleported = true
 	contacts = null
-	pending_force = Vector3.ZERO
-	force_requested = false
+	impulses.events.clear()
+	scripted_displacement.clear()
 
 
 ## A new life can reuse the same CharacterBody, timers and stamina component.
@@ -122,7 +122,6 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 	actor.ledge_position = Vector3.ZERO
 	actor.is_in_ledge_climbing_final_stage = false
 	actor.is_in_ledge_climbing_middle_stage = false
-	_legacy_ledge = false
 	actor.is_roll_animation_finished = false
 	actor.reset_roll_presentation()
 	actor.was_sprinting = false
@@ -147,24 +146,15 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 		stamina.last_y = actor.global_position.y
 
 
-## Preserve the authored capture if a chart tick enters climb during a dynamic solve.
-func chart_ledge(actor: CogitoPlayerAdvanced) -> void:
-	var body := actor.ledge_collider as PhysicsBody3D
-	_legacy_ledge = room._moving_ledge(body)
-	var motion := Collision.Support.for_contact(body)
-	var local := actor.transform * actor.global_transform.affine_inverse()
-	actor._motion.ledge_target = local * actor.ledge_position
-	var capture := Collision.Contact.new()
-	capture.attach(motion, actor.ledge_position, 1.0 / Engine.physics_ticks_per_second)
-	actor._motion.support_key = capture.support_key
-	actor._motion.support_local = capture.support_local
-	actor._motion.support_velocity = capture.support_velocity
-	actor._motion.ledge_key = String(actor.get_parent().get_path_to(body)).hash() if body else 0
-	actor._motion.ledge_stage = STAGE.RISE
-	if actor.is_in_ledge_climbing_final_stage:
-		actor._motion.ledge_stage = STAGE.FINAL
-	elif actor.is_in_ledge_climbing_middle_stage:
-		actor._motion.ledge_stage = STAGE.MIDDLE
+## Server-side displacement from a registered provider over an inclusive room-tick interval.
+func follow_motion(
+	actor: CogitoPlayerAdvanced, motion: Collision.Support, first: int, last: int
+) -> void:
+	var world: Node = actor.player_interaction_component.network_interactions.world
+	if motion and world.supports.get(motion.key) == motion:
+		scripted_displacement = NetOwnerState.Displacement.capture(
+			motion, actor.global_position, first, last
+		)
 
 
 func mode_eye(actor: CogitoPlayerAdvanced, active: bool) -> void:
@@ -186,28 +176,7 @@ func unbind(actor: CogitoPlayerAdvanced) -> void:
 
 
 func supports_volumes(actor: CogitoPlayerAdvanced) -> bool:
-	return (
-		not actor.is_sitting
-		and not actor.currently_tweening
-		and actor.gravity_vector == Vector3.DOWN
-		and not (_legacy_ledge and actor.current_moving_state == MODE.LEDGE_CLIMBING)
-		and (
-			actor.current_moving_state
-			in [
-				MODE.IDLE,
-				MODE.WALKING,
-				MODE.SPRINTING,
-				MODE.SNEAKING,
-				MODE.SLIDING,
-				MODE.JUMPING,
-				MODE.AIR_CONTROL,
-				MODE.LADDER_CLIMBING,
-				MODE.ROLLING,
-				MODE.LEDGE_CLIMBING,
-				MODE.SWIMMING
-			]
-		)
-	)
+	return not actor.is_sitting and actor.current_moving_state in Solver.SUPPORTED
 
 
 ## True only for a committed static solve still in a supported mode at publication.
@@ -237,8 +206,11 @@ func capture_checkpoint(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> vo
 	block.modifier_generation = modifier_generation
 	# The authored ShapeCast can still describe the previous physics frame.
 	block.state.cast_blocked = _committed_clearance
-	block.pending_force = pending_force
-	block.force_requested = force_requested
+	impulses.record(block.records, 1, block.life)
+	if not scripted_displacement.is_empty():
+		block.records[NetOwnerState.Profile.DISPLACEMENT] = {
+			"life": block.life, "payload": scripted_displacement
+		}
 	block.teleported = _teleported
 	block.input_blocked = actor.network_input_blocked
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
@@ -265,28 +237,14 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 		room.boundary_collider_id = 0
 	dynamic_support = false
 	handoff_support = false
-	if force_requested:
-		_clock(actor, false)
-		_chart_root.process_mode = Node.PROCESS_MODE_DISABLED
-		actor.velocity += pending_force
-		actor._move_body()
-		pending_force = Vector3.ZERO
-		force_requested = false
-		return
 	if actor.current_moving_state == MODE.SITTING and not actor.is_sitting:
 		# NetSeats has already committed the exit transform synchronously.
 		var exit_seat := _chart_root.get_node("Moving/Grounded/Sitting/On Grounded") as Transition
 		exit_seat.take()
-	if actor.current_moving_state != MODE.LEDGE_CLIMBING:
-		_legacy_ledge = false
-	elif _legacy_ledge and is_instance_valid(actor.ledge_collider):
-		if not room._moving_ledge(actor.ledge_collider as PhysicsBody3D):
-			chart_ledge(actor)
 	if _teleported and actor.current_moving_state in [MODE.LEDGE_CLIMBING, MODE.ROLLING]:
 		actor.state_chart.send_event(
 			"idle" if actor.current_moving_state == MODE.LEDGE_CLIMBING else "grounded"
 		)
-		_legacy_ledge = false
 	if not supports_volumes(actor):
 		_clock(actor, false)
 		return
@@ -326,18 +284,24 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 		# posture update. Subsequent commands start from the committed head.
 		volume.submerged = actor.is_head_in_water()
 	tick.request(s, profile, actor.current_command, dt, volume)
-	if volume.moving_ledge and s.mode == MODE.LEDGE_CLIMBING:
-		if is_instance_valid(volume.observation.collider):
-			room.boundary_collider_id = volume.observation.collider.get_instance_id()
-		_legacy_ledge = true
-		_clock(actor, false)
-		contacts = null
-		if tick.entered_ledge:
-			actor.bunny_hop_speed = s.bunny_hop_speed
-			actor.ledge_position = volume.ledge.target
-			actor.ledge_collider = volume.ledge.collider
-			actor.state_chart.send_event("ledge_climb")
-		return
+	if not scripted_displacement.is_empty():
+		var world: Node = actor.player_interaction_component.network_interactions.world
+		if world.support_tick > scripted_displacement.decode_s64(12):
+			scripted_displacement.clear()
+		else:
+			s.requested_velocity += (
+				NetOwnerState.Displacement.displacement(
+					scripted_displacement, world, world.support_tick, s.support_key
+				)
+				/ dt
+			)
+	if not impulses.events.is_empty():
+		var at: int = actor.player_interaction_component.network_interactions.world.support_tick
+		impulses.prune(at)
+		var impulse := impulses.at(at)
+		s.requested_velocity += impulse
+		# A missed short-lived record still invalidates the pre-impulse checkpoint.
+		modifier_generation += int(impulse != Vector3.ZERO)
 	var hit := room.solve(origin, s, profile, dt, _next_contact)
 	if hit.legacy:
 		dynamic_support = hit.dynamic_floor
@@ -345,8 +309,6 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 			handoff_support = true
 			handoff_velocity = s.support_velocity
 			actor.global_position += hit.carried
-		if actor.current_moving_state == MODE.LEDGE_CLIMBING:
-			_legacy_ledge = true
 		_clock(actor, false)
 		return
 	_clock(actor, true)
@@ -486,7 +448,9 @@ func _effects(actor: CogitoPlayerAdvanced, tick: Tick, dt: float) -> void:
 		actor.animationPlayer.play("jump")
 		if actor.is_local_presentation:
 			CogitoAudio.play_sound(actor.jump_sound)
-	if tick.damage > 0:
+	if tick.lethal_landing:
+		actor.decrease_attribute("health", actor.player_attributes.health.value_max)
+	elif tick.damage > 0:
 		actor.decrease_attribute("health", tick.damage)
 	if tick.landing == CogitoMovementStep.Landing.LAND:
 		actor.animationPlayer.play("landing")

@@ -30,6 +30,7 @@ var slide_jump_mod: float
 var landing_min_velocity: float
 var landing_min_roll_velocity: float
 var free_fall_min_velocity: float
+var free_fall_die_velocity: float
 var fall_damage_threshold: float
 var fall_damage: int
 var disable_roll_anim: bool

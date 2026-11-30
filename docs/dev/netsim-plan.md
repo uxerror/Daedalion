@@ -36,7 +36,7 @@ Numbers labelled **measured here**, **archived** and **target** have different m
 
 ## 1. RC inventory and migration ledger
 
-**RC inventory: 19 distinct special treatments. NS3 absorbed 04, 05 and 10. NS4a absorbed 06–09.** A numbered row is a network-specific clock, prediction branch,
+**RC inventory: 19 distinct special treatments. NS3 absorbed 04, 05 and 10. NS4a absorbed 06–09. NS4b absorbed 01, 03, 16 and 18.** A numbered row is a network-specific clock, prediction branch,
 surrogate, handoff or presentation path that the implementation must replace or absorb.
 Count a shared mechanism once across all prefabs. A three-crate stack does not add three cases.
 Ordinary server transactions, authoritative AI and the missing PvP rewind feature are listed separately.
@@ -48,20 +48,17 @@ This is an inventory of behaviors, not a count of `if` statements.
 |---|---|
 | Idle, walk, stop, sprint, sneak, standing and hold/toggle crouch | Owner-predicted. Keep direction and acceleration history, active hull, head height, clearance and crouch latch in the Input class. |
 | Static stairs, step down, slide, slide expiry and slide-jump | Owner-predicted. Keep sweep order, step offset, slide direction, timer phase and jump history. Replay consumes historical collision observations. |
-| Jump, airborne steering, ordinary landing | Owner-predicted in `JUMPING` and `AIR_CONTROL`. Landing damage commits on the server. The distinct `FREE_FALL` state is case 01. |
+| Jump, airborne steering, ordinary landing | Owner-predicted in `JUMPING`, `AIR_CONTROL` and `FREE_FALL`. The server commits landing damage. |
 | Ladder entry, climb, descent and jump-off | Owner-predicted. Retain the room-local ladder key, facing, cooldown and jump-off scale. |
 | Swim, surface, dive, rise, sink and exit posture | Owner-predicted. Retain head submersion and posture history. Oxygen and suffocation use the authority attribute path. |
-| Ledge rise, middle, crouching finish and release | Owner-predicted on eligible geometry. Retain target, attachment and stage. Moving unsupported lips are case 03. |
+| Ledge rise, middle, crouching finish and release | Owner-predicted on eligible geometry. Retain target, attachment and stage. The captured point follows its declared collider frame. |
 | Hard-landing roll | Owner-predicted on eligible landings. The simulation duration and animation completion currently use different clocks, case 02. |
 | Riding or jumping from a platform | Owner replay retains the local support point, displacement and leave velocity on Scripted geometry. Case 08 covers dynamic rigid footing. |
 | Look, free look and presentation | Mouse look is immediate. Aim, targeting and drop queries use the simulation eye. Camera and viewmodel may carry a reconciliation offset. Preserve this distinction for all attachments. |
 
-The exact solve list contains 11 leaf modes. `UNDEFINED`, `GROUNDED` and `AIRBORNE` are enum/chart
-states outside that list. `SITTING` and `FREE_FALL` also lie outside it. Advertising “all on-foot”
-does not make a sustained FreeFall tick replayable in this RC.
-`CogitoObjects/cogito_movement_state.gd:5–24`, `Networking/net_prediction_step.gd:9–21,57–99`,
-`CogitoObjects/cogito_movement_tick.gd:26–91,144–247,320–428`,
-`docs/player-controller.md:13–43,59–80`, `docs/networking.md:684–729`.
+The shared solver supports twelve on-foot leaf modes including free fall. The enum also
+contains the chart parents, undefined state and sitting. Both adapters use the same
+supported list in `Networking/net_prediction_step.gd`.
 
 ### Open entries from the RC ledger
 
@@ -70,17 +67,13 @@ The offline paths mentioned in this table remain covered by the RC goldens.
 
 | # | Current network treatment and evidence | Migration |
 |---|---|---|
-| 01 | **Free fall and locomotion eligibility.** The shared step can enter `FREE_FALL`, then eligibility fails. Advanced handles the lethal threshold. Non-down gravity and tweening also exclude a solve. `CogitoObjects/cogito_movement_tick.gd:406–428`, `CogitoObjects/cogito_player_advanced.gd:2190–2201`, `Networking/net_authority_movement.gd:188–220`. | Input owns falling and the configured gravity vector. Commit owns death. A scripted displacement declares a motion provider. Remove the shipped movement-mode handback. |
 | 02 | **Roll clock.** Online roll duration comes from the authored clip converted to ticks. Offline exits on `animation_finished`. `CogitoObjects/cogito_movement_profile.gd:30–36`, `docs/player-controller.md:35–43`. | Keep the Input module's tick duration. Present the animation from phase. Preserve the offline callback. |
-| 03 | **Moving ledge.** An unresolved or moving unsupported lip returns `moving_ledge` and the authority can import the target back from Advanced when it settles. `Networking/net_prediction_step.gd:83–95`, `Networking/net_authority_movement.gd:280–284,329–351`, `CogitoObjects/cogito_movement_collision.gd:267–313`. | Input stores a point in the contacted entity's frame. Resolve it through Scripted, Contact or an Observed proxy on every tick. Remove the moving-ledge transition between controllers. |
 | 11 | **Held/carried object.** Exclusive server grant, private token, server-eye ray clamp and velocity toward the marker. The owner sees delayed body playback while its view turns immediately. About one RTT of visible trail is the maintainer's GUI observation. `Networking/net_carry.gd:15–53,67–80,208–214`, `Components/PlayerInteraction/CarryHandler.gd:25–55`, `Components/Interactions/CarryableComponent.gd:80–90`, `docs/dev/prediction-plan.md:33`. | Keep the validated grant. Replace the server-only carry calculation with a shared Contact grip target and swept constraint. Display the locally solved grip. The server still computes and validates its own anchor. |
 | 12 | **Thrown/dropped body.** Rotation, throw and drop use a token-bound reliable path. Carry consumes the primary trigger before weapon prediction. Server computes mass, impulse, stamina and release. The body then interpolates. `Networking/net_carry.gd:130–169,179–204`, `Components/PlayerInteraction/CarryHandler.gd:59–85`, `Components/Interactions/CarryableComponent.gd:178–189`. | Record command-scoped rotate/release intent and input consumption once. Contact predicts release and short flight. Commit grants or rejects the action and spends stamina once. |
 | 13 | **Fire and sights.** Owner ADS, muzzle, sound and beam can start locally. Fire uses a private cooldown and pending sequence. A later acceptance watermark can cancel feedback. Ammo, authoritative melee and hitscan already execute on the server. `Networking/net_wield.gd:149–190,193–248,332–358,368–397`, `Networking/net_wield_view.gd:60–91`. | Input owns predicted wield phase. Commit resolves fire and ammo. Replace `_pending_sequence` and weapon-specific cancellation with the tentative-effect ledger. |
 | 14 | **Reload and ammo switch.** The current predictor reads confirmed `reloading`. A reliable accepted reload starts the clip and sound, including top-up and ammo-wheel origins. Reserve transfer and unloading are server operations. `Networking/net_wield.gd:262–327,343–364`, `Networking/net_combat_events.gd:40–63`, `tests/net/net_wield_test.gd:361–463`. | Predict eligible owner reload start, selected type, timer and private displayed counters. Confirm or cancel by action ID. A server-originated reload enters the same presenter with a confirmed ID. |
 | 15 | **Seats and vehicles.** Seat grant teleports the actor to a marker, disables movement collision, clamps local look and invalidates pose revision. Driver axes move the server vehicle, whose motion is streamed. `Networking/net_seats.gd:14–56,79–123,135–145`, `CogitoObjects/cogito_vehicle.gd:23–37,66–83`, `Networking/net_bodies.gd:147–151`. | Commit owns occupancy and exit validation. Input predicts the shipped chair's drive after attachment. A passenger follows a seat-local transform. Replace the seat-specific prediction shutdown. |
-| 16 | **Explosions and external impulses.** The explosion area applies player force and health damage. Advanced queues force for the online adapter, which takes a separate authoritative move tick. `Assets/VFX/Explosion_01/explosion.gd:35–52,68–89`, `CogitoObjects/cogito_player_advanced.gd:996–1017`, `Networking/net_authority_movement.gd:263–275`. | Commit records a server-timed impulse or modifier. Input/Contact incorporate it at its effective tick or restore the post-impulse checkpoint. Remove the special one-tick solver takeover. Bind damaging overlaps on authority only. |
 | 17 | **Corpse and bone grip.** The server simulates the full 40-body ragdoll. Replicas interpolate packed joint poses, reposition grip colliders and snap at baseline/rest. One grant covers hip and neck. `Networking/net_npc_corpse.gd:38–84,107–124`, `Networking/net_body_timeline.gd:29–51`, `docs/networking.md:1266–1305`. | Keep full authority bones and Observed joint playback. Contact predicts a reduced hull and selected grip. Compose the skin relative to the corrected grip. Remove the owner's forced wait for joint playback. |
-| 18 | **Other actors as obstacles.** Replica avatar roots and NPC roots lose layer/mask. Advanced is layer 16, mask 33, so shipped avatars pass through one another in locomotion. The authority NPC is layer 32, mask 49, so player/NPC contact is materially different. `Networking/net_avatar.gd:113–132`, `Networking/net_npc_state.gd:37–55`, `PackedScenes/cogito_player_advanced.tscn:17753–17754`, `CogitoNPC/cogito_npc.tscn:17626–17627`, `project.godot:279–284`. | Declare movement masks and hit shapes independently. Preserve player/player pass-through by default. Use historical one-way hulls for blocking NPCs or a profile with solid players. Remove blanket replica masking as the source of prediction policy. |
 | 19 | **Ballistic projectiles.** Authority mints a flight ID, integrates gravity, sweeps and ends on first hit. Replicas integrate a mesh from launch until the reliable end and can overshoot. Recovery spawns a separate pickup. `Networking/net_projectiles.gd:76–99,184–217,220–269`, `docs/networking.md:1082–1097,1455–1458`. | Scripted evaluates the published free-flight trajectory. A tentative owner launch binds to the authoritative flight ID. Commit owns impact, lifetime and recovery. Retire arrival-relative mesh integration. |
 
 The networking guide's general statement about immediate reload feedback at `docs/networking.md:1099–1105`
@@ -104,8 +97,19 @@ Input line numbers refer to the NS3 working copy at 06a96c9a plus the stage spli
 |---|---|---|
 | 06, rigid observation | The latest-packet collider at `Networking/net_bodies.gd:255` supplied owner collision. The observed mesh still uses authoritative entries and rest snaps. Historical movement also drove live providers at `CogitoObjects/cogito_movement_collision.gd:167`. | Contact uses private proxy RIDs and tick-indexed samples. Observed retains first/rest snaps and mesh interpolation. |
 | 07, push and brush | `CogitoObjects/cogito_player_advanced.gd:2586`, `Networking/net_authority_movement.gd:354`, and the 1 mm contact threshold at `Networking/net_prediction.gd:366`. | The room collects per-pair horizontal intents and flushes one net impulse per body. Private replay changes value state. The chart still discards stale slide contacts after a kernel commit. |
-| 08, footing | Moving-rigid classification at `CogitoObjects/cogito_movement_collision.gd:396`, speed gates at lines 411–417, the stair gate at line 379 and the Scripted-only displacement at line 455. | Load-bearing support and one hop of neighbours participate in the bounded set. The unresolved-geometry fallback and moving-ledge eligibility remain applicable outside the Contact declaration. |
+| 08, footing | Moving-rigid classification at `CogitoObjects/cogito_movement_collision.gd:396`, speed gates at lines 411–417, the stair gate at line 379 and the Scripted-only displacement at line 455. | Load-bearing support and one hop of neighbours participate in the bounded set. NS4a retained the unresolved-geometry fallback. NS4b subsequently absorbed moving ledges. |
 | 09, correction and handoff | Rigid bit at `CogitoObjects/cogito_movement_collision.gd:64,597` and accessor at `Networking/net_prediction_step.gd:102`. Handoff flag and history at `Networking/net_prediction.gd:85,121,159,243,259,601`, replay flags at lines 453, 465, 480 and 503, extra ack horizon at line 469, visual branches at lines 533, 549 and 572 and `Networking/net_avatar.gd:253`. | Visual error magnitude governs continuity and decay. An eligible checkpoint can retry a failed resume. The handoff tests cover both rules. |
+
+### NS4b retirements
+
+Line numbers refer to the NS4a input at fb0f8387, before these edits.
+
+| RC entry | Removed or replaced | Current owner |
+|---|---|---|
+| 01, falling and eligibility | Air/free-fall crossing at `CogitoObjects/cogito_movement_tick.gd:406–428`, the online path into Advanced's fall callbacks at `CogitoObjects/cogito_player_advanced.gd:2190–2208`, the mode list at `Networking/net_prediction_step.gd:9–21` and gravity/tween exclusions at `Networking/net_authority_movement.gd:188–220`. | Input integrates gravity through free fall. Commit applies lethal damage on authoritative landing. Scripted publishes a tick interval and local attachment for an authored displacement. Solo retains the original chart callbacks. |
+| 03, moving lip | Moving test at `CogitoObjects/cogito_movement_step.gd:100`, moving flag and filter at `CogitoObjects/cogito_movement_collision.gd:46,256,309–337,452`, takeoff gate at `CogitoObjects/cogito_movement_tick.gd:78`, owner handoff at `Networking/net_prediction_step.gd:83–95`, chart import and crossing at `Networking/net_authority_movement.gd:50,125,147–154,280–289,329–351`. | Input retains the contact-local lip point. Scripted, Contact or Observed supplies its tick transform, with release on removal. |
+| 16, external impulse | Unscoped overlaps at `Assets/VFX/Explosion_01/explosion.gd:35–52,68–89`, pending force and gravity queue at `CogitoObjects/cogito_player_advanced.gd:998–1017`, extra move at `Networking/net_authority_movement.gd:268–275`, pending fields at `Networking/net_owner_state.gd:113–114,224,244,370,393,402` and owner permission check at `Networking/net_prediction.gd:39,294`. | Commit records effective tick, source and vector. Input and Contact consume the private record during ordinary stepping. An explosion damages each target once on authority. |
+| 18, actor masks | Blanket avatar mask at `Networking/net_avatar.gd:113–138` and NPC mask at `Networking/net_npc_state.gd:37–55` previously supplied the owner's collision policy. | The registry describes movement and hit geometry. The owner's query space samples a read-only hull at each command's observed tick. NPCs block, and players pass through by default. The solid-player option enables blocking on both sides. |
 
 ### Already-authoritative gameplay
 
@@ -540,7 +544,7 @@ profile and delete the old online path in the stage that proves its replacement.
 | **NS2 — coherent checkpoint and feedback · 1.4 · implemented** | L | `Networking/{net_config,net_session,net_owner_state,net_command_channel,net_players,net_prediction,net_interactions}.gd`. Introduce v6 framing, action results, scoped history and generic tentative effects. | Round-trip a mixed set and independently advance the next commands. Drop/reorder whole and partial batches, repeat an ack, wrap sequences, replace a lifetime. No private records to observer, no duplicate effect. Old protocol rejected before spawn. | Reconnect with held input, open a UI during a prediction, travel while an action is pending. |
 | **NS3 — tick-addressable colliders · 1.4 · implemented** | L | Generalize `Networking/{net_support_motion,net_support_rotation,net_door_motion,net_world_state}.gd`, `CogitoObjects/{cogito_door,cogito_pressure_plate,cogito_movement_collision}.gd`. Add constant, segment and baked-track adapters. | Sofa brush gives zero suspension. Compare door/lift/track poses at T−1/T/T+1, including reversal, parent motion and late join. Plate walk, jump and multiple occupancy pass, cap and tread agree. Remove the frozen tread and fixed-switch test. | Reverse a lift under two riders, squeeze past an animated door, step onto/off the plate with a crate left on it. |
 | **NS4a — contact replay core · 1.4 · implemented** | Part of XL | Private room query RIDs, swept value-state Contact, coherent bounded set, push and footing. Retires 06–09. | Box, moving stack, overflow, at-rest and forced-correction fixtures. Report the 200-correction cost separately from organic routes. | Ride and push a crate, cross the sofa and plate, graze and sprint past the Laboratory barrel at 16/150 ms. |
-| **NS4b — movement eligibility and external contacts · 1.4** | Remainder of XL | Moving ledges (03), free fall (01), effective-tick external impulses (16), one-way NPC and remote actor hulls (18). | Moving lip, lethal threshold, explosion replay and blocking-mask tests. | Cross a moving ledge, land, take an explosion and brush a moving NPC. |
+| **NS4b — movement eligibility and external contacts · 1.4 · implemented** | Remainder of XL | Moving ledges (03), free fall (01), effective-tick external impulses (16), one-way NPC and remote actor hulls (18). | Moving lip, lethal threshold, explosion replay and blocking-mask tests. | Cross a moving ledge, land, take an explosion and brush a moving NPC. |
 | **NS5 — grips, throws and handover · 1.4** | L | `Networking/{net_carry,net_bodies,net_npc_corpse,net_prediction}.gd`, `Components/{Interactions/CarryableComponent,PlayerInteraction/CarryHandler}.gd`. Use shared grip/throw state and attachment presentation. | Meet grip-distance, wall, race, observer and rest gates below. Competing grabs yield one grant. Duplicate release spends once. Losing a grant while pressing primary never fires the weapon. Hip/neck remain addressable. | Flick, crouch, rotate, carry through a doorway, throw, grab from the other side and drag both corpse grips. |
 | **NS6 — wield and world commits · 1.4** | L | `Networking/{net_wield,net_wield_profile,net_wield_view,net_combat_events,net_projectiles,net_spawner,net_vendor,net_elements}.gd`. Migrate fire/reload, ammo wheel, launch binding and remaining transaction presentations. | Same-tick eligible fire/reload feedback with network delivery held. Reject or interrupt without permanent ammo, ghost, beam or duplicate sound. Race pickup, dispenser and vendor stock. One impact, one recovered pickup. Verify damage, elements, death and quests through ordinary receivers. | Reload while moving, switch ammo with a full inventory, buy the last item from two windows and fire a recoverable dart. |
 | **NS7 — seats, drivers and actor contacts · 1.4** | L | `Networking/{net_seats,net_avatar,net_players,net_npc_state}.gd`, `CogitoObjects/cogito_vehicle.gd`. Move seat-relative motion, drive and passenger presentation to declared adapters. | Driver responds in the sampled tick after grant. Contested swap has one occupant. Blocked exit resolves safely. Driver disconnect, passenger motion, remote-player masks and solid-profile NPC/player hull tests pass. | Two players contest the office chair, drive/turn with a passenger, exit by a wall and cross paths on foot. |
@@ -551,7 +555,7 @@ profile and delete the old online path in the stage that proves its replacement.
 **Protocol.** NS1 bumped `NetConfig.PROTOCOL_VERSION` **20 → 21**. Body batches carry the receiver's room subscription and the same authority tick as avatars and support segments. The v5 owner
 checkpoint remains 68 B (core) or 568 B (full). See the [NS1 audit and measurements](../testing.md#ns1-declarations-and-room-observation).
 NS2 advances protocol 21 → 22. Admission checks a schema digest. The v6 private header is 96 B and the avatar-only checkpoint is 612 B. Additional records share the same tick, ack and replay suffix. See [owner checkpoints](../networking.md#owner-checkpoint-v6-protocol-22).
-NS3 advances protocol 22 → 23 for Scripted rows and retained baselines. NS4a advances protocol 23 → 24 for Contact records. Keep content version and save layout
+NS3 advances protocol 22 → 23 for Scripted rows and retained baselines. NS4a advances protocol 23 → 24 for Contact records. NS4b advances protocol 24 → 25 for timed impulses, actor displacement and observed hulls. Keep content version and save layout
 independent. Continue testing explicit server/client prediction opt-outs and a listen host with no prediction ring.
 `Networking/net_config.gd:5–7,39–52`, `Networking/net_session.gd:100–107`,
 `tests/net/net_owner_codec_test.gd:21–114`, `tools/check_multiplayer.py:1267–1308`.
@@ -566,7 +570,24 @@ On the headless working-copy machine the moving stack rider reached 1.63 cm p95 
 150 ms. The single crate under sustained bounded pressure reached 0.82 cm p95 at both RTTs.
 The second delivered rest pose agreed in position, rotation and velocity. The 200-correction
 four-body fixture exceeded 2 ms p95. Profiling and minimum-client qualification remain open
-before release. The external-impulse path belongs to NS4b.
+before release. NS4b covers the external-impulse path.
+
+### NS4b qualification
+
+At 16 and 150 ms RTT the memory fixture climbed the moving door with zero matched-ack
+p95 error. On the pushed crate, climb error was 0.72 and 0.36 cm respectively. The
+1.4 N·s blast on a crate supporting the player produced 2.06 cm p95 at both RTTs,
+against the NS4a diagnostic of 3.84 cm at 16 ms. The authority debited health once.
+The loss fixture recovered a 4 mm impact from a post-impact checkpoint after withholding
+snapshots for 20 and 140 ticks. Falling through the threshold, changing gravity, and
+following a declared displacement used the shared movement solve. The ordinary
+offline fall chart remains covered by the original golden digest and two threshold cases.
+
+Organic replay CPU at 150 ms remains a qualification item. In the full defaults run the
+p95 was 7.799 ms on sofa (+21.9% against the NS4a reference of 6.4 ms) and 7.867 ms
+on barrel_push (+2.2% against 7.7 ms). Two isolated NS4b repeats gave 6.084/6.869 ms
+on sofa and 8.231/8.581 ms on barrel_push. The higher barrel run exceeded its reference
+by 11.4%. The four-body, 12-command fixture measured 2.883 ms p95 for 200 corrections.
 
 ### NS0 baseline numbers
 

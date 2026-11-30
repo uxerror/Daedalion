@@ -36,7 +36,6 @@ const CHECKPOINT_FIELDS := (
 		"stamina_locked",
 		"input_blocked",
 		"use_floor_slope_for_run_exhaustion",
-		"pending_force",
 	]
 	+ NetOwnerState.STAMINA_TUNING
 )
@@ -114,6 +113,7 @@ var compared_post := false
 var reasons := {}
 var render_offset := Vector3.ZERO
 var reason := ""
+var _observed_ticks := PackedFloat64Array()
 var _commands: Array[CogitoPlayerCommand] = []
 var _posts: Array[CogitoMovementState] = []
 var _post_valid := PackedByteArray()
@@ -151,6 +151,7 @@ func _init(actor: CogitoPlayerAdvanced, p: CogitoMovementProfile, mask: int, aud
 	_camera_clearance.collision_mask = mask
 	var pic := actor.player_interaction_component
 	_queries.assign([pic.interaction_raycast, pic.carryable_position, actor.item_drop_shapecast])
+	_observed_ticks.resize(CAPACITY)
 	_commands.resize(CAPACITY)
 	_posts.resize(CAPACITY)
 	_post_valid.resize(CAPACITY)
@@ -291,7 +292,7 @@ func _problem(block: NetOwnerState, first: int) -> String:
 		problem = "physics_rate"
 	elif block.ack > newest or block.ack < _last_valid_ack:
 		problem = "impossible_ack"
-	elif block.force_requested or block.teleported or block.state.mode not in Solver.SUPPORTED:
+	elif block.teleported or block.state.mode not in Solver.SUPPORTED:
 		problem = "unsupported_mode"
 	elif block.ack < _boundary_sequence:
 		problem = "awaiting_boundary_ack"
@@ -455,7 +456,7 @@ func begin_tick() -> void:
 	for seq in range(first, newest + 1):
 		var slot := posmod(seq, CAPACITY)
 		var step_start := Time.get_ticks_usec() if measure_replay else 0
-		if not solver.advance(state, _commands[slot], block):
+		if not solver.advance(state, _commands[slot], block, _observed_ticks[slot]):
 			# Retry as soon as an eligible checkpoint can supply the dependency.
 			_boundary_sequence = seq if was_active else _floor_sequence
 			if measure_replay:
@@ -598,6 +599,8 @@ func live(raw: CogitoPlayerCommand) -> void:
 	var contiguous := raw.sequence == newest + 1
 	newest = raw.sequence
 	var slot := posmod(newest, CAPACITY)
+	var api := _actor.player_interaction_component.network_interactions
+	_observed_ticks[slot] = api.world.clock.displayed if api else -1.0
 	var command := Channel.freeze(raw, _commands[slot], _wire)
 	if not command:
 		_commands[slot].sequence = -1
@@ -608,7 +611,7 @@ func live(raw: CogitoPlayerCommand) -> void:
 		_suspend("missing_history")
 		return
 	var was_rolling := state.mode == Solver.MODE.ROLLING
-	if not solver.advance(state, command, baseline):
+	if not solver.advance(state, command, baseline, _observed_ticks[slot]):
 		_boundary_sequence = newest
 		_suspend(solver.suspend_reason, solver.room.boundary_collider_id)
 		return

@@ -48,6 +48,10 @@ func bind_node(node: Node) -> void:
 	if rows.is_empty() and shapes.is_empty():
 		return
 	_profiles[node] = rows
+	if node is CogitoPlayer or node is CogitoNPC:
+		for rule: Profile in rows:
+			if rule.capability == &"motion":
+				node.set_meta(&"cogito_actor_profile", rule)
 	for shape in shapes:
 		var claims := 0
 		for profile: Profile in rows:
@@ -117,9 +121,10 @@ static func _geometry(node: Node3D, kind: Profile.Simulation, source: String) ->
 	var profile := Profile.new(&"motion", kind, source, node.get_transform)
 	profile.query_layer = node.get("collision_layer")
 	profile.query_mask = node.get("collision_mask")
+	profile.hit_layer = node.get("collision_layer")
 	profile.blocking = collider_shapes(node)
-	if profile.query_layer:
-		profile.hittable.assign(profile.blocking)
+	if profile.hit_layer:
+		profile.hittable = collider_shapes(node)
 	profile.support_eligible = (
 		kind in [SIM.CONTACT, SIM.SCRIPTED] and not node is CogitoProjectile
 	)

@@ -210,8 +210,10 @@ def check_rc_route(run):
         raise CheckFailed(f"NS3 plate walk: {run['driver']}")
     if route == "barrel_graze" and (run["driver"]["travel_z"] < 2 or "barrel2" not in contacts["pushed"]):
         raise CheckFailed(f"NS4 barrel graze: {run['driver']}")
-    if any(owner["suspensions"].get(reason, 0) for reason in ("dynamic_support", "unsupported_contact")) and route in (*NS0_ROUTES, *PROP_ROUTES):
-        raise CheckFailed(f"contact interrupted {route}: {owner['suspensions']}")
+    if route in (*NS0_ROUTES, *PROP_ROUTES):
+        for client in run["clients"]:
+            if any(client["suspensions"].values()):
+                raise CheckFailed(f"{route}: {client['client']} suspended {client['suspensions']}")
     if route in ("barrel_graze", "barrel_sprint"):
         if max(run["driver"]["prop_rise"], run["driver"]["rise"]) > 0.02 or run["throws"]:
             raise CheckFailed(f"brush launched actor or barrel: {run['driver']}")
@@ -1802,6 +1804,79 @@ class Scenario:
                 raise CheckFailed(f"contact suspension: {pose}")
         print("PASS NS4a box, moving stack and bounded overflow", flush=True)
 
+    def ns4b(self):
+        extra = ("--travel", "ns4b")
+        for rtt in (16, 150):
+            self.deadline = time.monotonic() + self.timeout_seconds
+            self.port = 17777 if self.file_transport else available_port()
+            if self.file_transport:
+                self.bus = self.directory / f"bus-{rtt}"
+                self.bus.mkdir()
+            solid = rtt == 150
+            server_args = (*extra, "--solid-players", str(solid).lower())
+            self.server = self.fixture("Server", "authority", extra=server_args, world=f"world-{rtt}")
+            self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+            owner = self.fixture("Ada", "client", extra=extra)
+            self.sample(owner, lambda s: "hp" in s)
+            for peer in (owner, self.server):
+                self.order(peer, op="impair", rtt=rtt)
+            for route in ("moving_ledge", "npc_brush", "explosion", "player_approach", "fall_lethal"):
+                if route == "player_approach":
+                    blocker = self.fixture("Bo", "client", extra=extra)
+                    self.sample(blocker, lambda s: "Bo" in s["actors"])
+                    self.order(self.server, op="external", action="player_block", who="Bo")
+                    self.sample(owner, lambda s: abs(s["actors"].get("Bo", ["", 0])[1] + 12) < 0.1)
+                self.order(self.server, op="external", action=route)
+                self.order(owner, op="external_measure")
+                if route == "moving_ledge":
+                    self.sample(owner, lambda s: abs(s["actors"]["Ada"][3] + 1.4) < 0.1)
+                    self.order(owner, op="volume_input", phase="bank")
+                    self.sample(self.server, lambda s: s["modes"]["Ada"] == "LEDGE_CLIMBING")
+                    self.order(self.server, op="external", action="move_lip")
+                    self.sample(self.server, lambda s: s["lip_x"] > 0.15 and
+                                s["actors"]["Ada"][2] > 2 and s["modes"]["Ada"] != "LEDGE_CLIMBING")
+                    self.order(owner, op="volume_input", phase="idle")
+                elif route == "npc_brush":
+                    self.sample(owner, lambda s: s["actors"]["Ada"][1] < -22)
+                    self.order(owner, op="volume_input", phase="walk_panel")
+                    hit = self.sample(self.server, lambda s: s["actors"]["Ada"][3] < -3.0
+                                      and s["npc_x"] > -22.93)
+                    self.order(owner, op="volume_input", phase="idle")
+                    if hit["actors"]["Ada"][3] < hit["npc_z"]:
+                        raise CheckFailed(f"passed through NPC: {hit}")
+                elif route == "explosion":
+                    start = self.sample(self.server, lambda s: s["grounded"]["Ada"]
+                                        and abs(s["actors"]["Ada"][1] - s["crate_x"]) < 0.1)
+                    self.order(self.server, op="external", action="blast")
+                    self.sample(self.server, lambda s: s["hp"] == start["hp"] - 6
+                                and s["crate_x"] > start["crate_x"] + 0.02)
+                elif route == "player_approach":
+                    self.order(owner, op="volume_input", phase="walk_panel")
+                    self.sample(owner, lambda s: s["external"]["ticks"] >= 75)
+                    hit = self.order(owner, op="volume_input", phase="idle")
+                    for peer_pose in (hit, self.server.samples[-1]):
+                        gap = peer_pose["actors"]["Ada"][3] - peer_pose["actors"]["Bo"][3]
+                        if not (0.2 <= gap <= 0.95 if solid else gap < -0.5):
+                            raise CheckFailed(f"solid players {solid}: gap {gap}")
+                    self.stop(blocker)
+                else:
+                    self.sample(self.server, lambda s: s["dead"])
+                    self.sample(owner, lambda s: s["dead"])
+                pose = self.sample(owner, lambda s: s["external"]["ticks"] >= 72)
+                sample = pose["external"]
+                stats = {k: percentiles(sample[k]) for k in ("errors_cm", "costs_us", "depths")}
+                print(f"NS4b {route} RTT {rtt} {stats} suspensions={sample['suspensions']}", flush=True)
+                if self.prediction_enabled() and route in ("explosion", "moving_ledge"):
+                    error = stats["errors_cm"]["p95"]
+                    limit = 2 if route == "moving_ledge" else (3.84 if rtt == 16 else math.inf)
+                    if error is None or error > limit:
+                        raise CheckFailed(f"{route}: p95 {error} cm, limit {limit}")
+                if any(sample["suspensions"].values()):
+                    raise CheckFailed(f"{route}: owner suspended {sample['suspensions']}")
+            self.stop(owner)
+            self.stop(self.server)
+        print("PASS NS4b external contacts", flush=True)
+
     def ns0(self):
         for rtt in (16, 150):
             for route in (*NS0_ROUTES, *PROP_ROUTES):
@@ -2156,7 +2231,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

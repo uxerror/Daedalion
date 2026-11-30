@@ -101,6 +101,8 @@ func select(support: int, direct: Dictionary, tick: int, authoritative: bool) ->
 			confirmed[key] = authoritative
 			generation += 1
 		if authoritative:
+			if proxy.impulses and proxy.impulses.at(tick) != Vector3.ZERO:
+				generation += 1
 			_encoded.erase(key)
 			members[key].capture(proxy.source)
 			_ground_contact(members[key], proxy, tick)
@@ -158,7 +160,7 @@ func _ground_contact(state: Body, proxy: Space.Proxy, tick: int) -> void:
 				)
 
 
-func integrate(tick: int, rate: int) -> void:
+func integrate(tick: int, rate: int, block: NetOwnerState = null) -> void:
 	if members.is_empty():
 		return
 	var order := members.keys()
@@ -183,9 +185,15 @@ func integrate(tick: int, rate: int) -> void:
 		if support:
 			carry = support.displacement(tick, state.attachment)
 		var previous := state.pose
-		if not state.frozen and (not state.sleeping or not carry.is_zero_approx()):
+		var impulse := Vector3.ZERO
+		if block and not block.records.is_empty():
+			impulse = NetOwnerState.Impulses.replay(block.records, key, tick)
+		if (
+			not state.frozen
+			and (not state.sleeping or carry != Vector3.ZERO or impulse != Vector3.ZERO)
+		):
 			_encoded.erase(key)
-			state.advance(space, proxy, 1.0 / rate, Vector3.ZERO, carry)
+			state.advance(space, proxy, 1.0 / rate, impulse, carry)
 		proxy.footing.previous = previous
 		proxy.footing.predicted = state.pose
 		proxy.footing.predicted_tick = tick
@@ -212,7 +220,7 @@ func push(walls: Dictionary, request: Vector3, actor: CogitoPlayerAdvanced) -> v
 				state.linear += impulse / prop.mass
 
 
-func records(tick: int) -> Dictionary:
+func records(tick: int, with_impulses := false) -> Dictionary:
 	var rows := {}
 	for key in members:
 		var age := clampi(tick - int(last_touch[key]), 0, RETAIN)
@@ -225,6 +233,8 @@ func records(tick: int) -> Dictionary:
 			payload = payload.duplicate()
 			payload[101] = age
 			_encoded[key] = payload
+		if with_impulses and space.handles[key].impulses:
+			space.handles[key].impulses.record(rows, key, 1)
 		rows[Vector2i(key, WIRE)] = {"life": 1, "payload": payload}
 	return rows
 

@@ -1,6 +1,7 @@
 extends Node
 ## Drives real demo doors using test-only files. All travel and gameplay use normal endpoints.
 
+const External := preload("process_external.gd")
 const Contact := preload("process_contact.gd")
 const Scripted := preload("process_scripted.gd")
 const DemoPickups := preload("process_demo_pickups.gd")
@@ -21,6 +22,7 @@ var _last_snapshot := 0
 var _snapshot_gap := 0
 var _snapshot_count := 0
 var _route: PredictionRoute
+var _external: External
 var _volume_driver: VolumeDriver
 var _probe_lift: CogitoDoor
 var _probe_last := 0.0
@@ -55,6 +57,10 @@ class VolumeDriver:
 				cmd.add_edge(CogitoPlayerCommand.Action.JUMP)
 			if lift_jump_ticks >= 6:
 				phase = "lift_exit"
+		elif phase == "bank":
+			cmd.yaw = 0
+			cmd.move = Vector2.UP
+			cmd.held = 1 << CogitoPlayerCommand.Action.JUMP
 		elif phase == "walk_panel":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
@@ -121,6 +127,8 @@ func _ready() -> void:
 		var lane := Scripted.LANE if "ns3" in OS.get_cmdline_user_args() else LOBBY
 		if "ns4a" in OS.get_cmdline_user_args():
 			lane = Contact.LANE
+		if "ns4b" in OS.get_cmdline_user_args():
+			lane = External.LANE
 		var err: Error = CogitoNet.player_world.travel.start(CogitoNet.starting_level(lane))
 		if err != OK:
 			push_error("Cannot start travel fixture")
@@ -148,6 +156,8 @@ func _physics_process(_delta: float) -> void:
 		_order += 1
 		var cmd: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
 		_apply(cmd, travel)
+	if _external:
+		_external.observe()
 	var now := Time.get_ticks_msec()
 	if _baseline_time and now >= _baseline_time:
 		_measurements.append(1000.0 * Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS))
@@ -161,7 +171,21 @@ func _physics_process(_delta: float) -> void:
 
 
 func _apply(cmd: Dictionary, travel: Node) -> void:
-	if cmd.op == "contact":
+	if cmd.op == "external_measure":
+		if not _external:
+			_external = External.new()
+		_external.start(CogitoNet.local_player())
+	elif cmd.op == "external":
+		External.stage(
+			travel.levels[External.LANE], cmd.action, External.target_id(cmd.get("who", "Ada"))
+		)
+	elif cmd.op == "impair":
+		var peer := multiplayer.multiplayer_peer
+		if peer.has_method("configure"):
+			var sender: int = CogitoNet.players()[0].peer_id if CogitoNet.is_server() else 1
+			for channel in [0, 1, 2, 3]:
+				peer.configure(sender, channel, preload("packet_schedule.gd").profile(int(cmd.rtt)))
+	elif cmd.op == "contact":
 		Contact.stage(travel.levels[Contact.LANE], cmd.action, CogitoNet.players()[0].player_id)
 	elif cmd.op == "scripted":
 		Scripted.stage(travel.levels[Scripted.LANE], cmd.action, cmd.get("who", ""))
@@ -395,6 +419,10 @@ func _sample(travel: Node) -> void:
 			data.marker_y = marker_pose.origin.y
 			data.binding = lobby.world.binding()
 			data.observation = lobby.world.clock.displayed
+	if travel.levels.has(External.LANE) and not actors.is_empty():
+		External.sample(travel.levels[External.LANE], data)
+		if _external:
+			data.external = _external.metrics()
 	if travel.levels.has(Contact.LANE):
 		Contact.sample(travel.levels[Contact.LANE], data)
 	if travel.levels.has(Scripted.LANE):

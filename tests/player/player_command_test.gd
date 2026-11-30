@@ -386,3 +386,21 @@ func test_networked_avatar_menu_opens_pause_menu() -> void:
 	assert_bool(menu.load_button.visible).is_false()
 	menu.close_pause_menu()
 	assert_bool(InputRouter.is_input_active(actor)).is_true()
+
+
+func test_offline_free_fall_threshold(lethal: bool, _test_parameters := [[false], [true]]) -> void:
+	var actor := _spawn(Vector3.UP, ScriptedSource.new())
+	await _ticks(30)
+	var speed := absf(actor.FREE_FALL_MIN_DIE_VELOCITY)
+	var margin := speed / 60.0 * 2.0
+	actor.position.y += (
+		speed * speed / (2.0 * float(actor.gravity)) + (margin if lethal else -margin)
+	)
+	var health: CogitoAttribute = actor.player_attributes.health
+	var start_health := health.value_current
+	for i in 400:
+		await _ticks(1)
+		if health.value_current < start_health:
+			break
+	assert_float(health.value_current).is_less(start_health)
+	assert_bool(health.value_current <= 0).is_equal(lethal)

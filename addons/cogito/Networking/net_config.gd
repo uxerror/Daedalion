@@ -2,7 +2,7 @@ extends RefCounted
 ## Session configuration shared by programmatic startup and the dedicated CLI.
 
 const WorldFiles := preload("../SceneManagement/cogito_world_files.gd")
-const PROTOCOL_VERSION := 24
+const PROTOCOL_VERSION := 25
 ## Keep equal to `version` in addons/cogito/plugin.cfg (net_core_test checks it).
 const CONTENT_VERSION := "1.3.1"
 const DEMO_LEVEL := "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
@@ -26,6 +26,7 @@ const CLI_FLAGS := [
 	"--import-player",
 	"--level",
 	"--friendly-fire",
+	"--solid-players",
 	"--respawn-delay",
 ]
 
@@ -83,6 +84,7 @@ static func server_config(input: Dictionary, listen: bool) -> Dictionary:
 		"profile_command": "",
 		"import_player": "",
 		"friendly_fire": true,
+		"solid_players": false,
 		"respawn_delay": 10.0,
 	}
 	for key: Variant in input:
@@ -175,7 +177,7 @@ static func parse_cli(args: PackedStringArray, listen := false) -> Dictionary:
 
 static func _cli_value(key: String, value: String) -> Variant:
 	match key:
-		"friendly_fire":
+		"friendly_fire", "solid_players":
 			if value in ["true", "false"]:
 				return value == "true"
 		"respawn_delay":

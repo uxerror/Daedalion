@@ -12,7 +12,12 @@ var _posts: Dictionary[Vector2i, Dictionary] = {}
 
 func supports(block: NetOwnerState) -> bool:
 	for key in block.records:
-		if key.y == ContactSet.WIRE:
+		if (
+			key.y
+			in [
+				ContactSet.WIRE, NetOwnerState.Profile.IMPULSE, NetOwnerState.Profile.DISPLACEMENT.y
+			]
+		):
 			continue
 		if not steps.has(key.y) or not steps[key.y].is_valid():
 			return false
@@ -45,7 +50,9 @@ func matches(block: NetOwnerState) -> bool:
 func advance(command: CogitoPlayerCommand, tick: int) -> void:
 	for key in current:
 		var payload: PackedByteArray = current[key].payload.duplicate()
-		var post: PackedByteArray = steps[key.y].call(payload, command, tick)
+		var post := payload
+		if key.y not in [NetOwnerState.Profile.IMPULSE, NetOwnerState.Profile.DISPLACEMENT.y]:
+			post = steps[key.y].call(payload, command, tick)
 		current[key].payload = post
 		var history := _posts[key]
 		history[command.sequence] = post

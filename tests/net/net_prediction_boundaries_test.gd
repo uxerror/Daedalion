@@ -77,7 +77,7 @@ func test_static_stairs_replay_both_directions() -> void:
 	_assert_rest()
 
 
-func test_lost_impulse_fallback_smooths_generation_and_replays_pending_walk() -> void:
+func test_lost_impulse_restores_post_impact_and_replays_pending_walk() -> void:
 	await _ticks(45)
 	_driver.walking = true
 	await _ticks(12)
@@ -91,7 +91,8 @@ func test_lost_impulse_fallback_smooths_generation_and_replays_pending_walk() ->
 	for i in 8:
 		await _ticks(1)
 		var block := prediction.queued
-		if block and block.generation > generation:
+		if block and block.state and block.state.transform.origin.x > 0.05:
+			assert_int(block.generation).is_equal(generation)
 			assert_object(block.state).is_not_null()
 			var z := _owner.actor.camera.global_position.z
 			var resets := prediction.hard_resets
@@ -99,13 +100,12 @@ func test_lost_impulse_fallback_smooths_generation_and_replays_pending_walk() ->
 			assert_bool(prediction.active).is_true()
 			assert_float(prediction.render_offset.length()).is_between(0.001, prediction.OFFSET_CAP)
 			assert_int(prediction.hard_resets).is_equal(resets)
-			assert_bool(_owner.movement_audio._previous.is_empty()).is_true()
 			var pending := range(block.ack + 1, prediction.newest + 1)
 			assert_array(prediction.last_replay).contains_exactly(pending)
 			await _ticks(1)
 			assert_float(_owner.actor.camera.global_position.z).is_less(z)
 			return
-	fail("No supported generation after dropped fallback")
+	fail("Missing post-impulse checkpoint after packet loss")
 
 
 func test_local_dynamic_support_waits_for_crossing_ack_and_continues_sending() -> void:
@@ -248,7 +248,7 @@ func test_death_during_slide_jump_and_reused_node_respawn() -> void:
 	assert_int(prediction.baseline.ack).is_greater(sequence)
 
 
-func test_moving_ledge_suspends_at_local_contact_before_revoking_pose() -> void:
+func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
 	for branch in [_server, _client]:
 		var level: Node = branch.player_world.active_level()
 		var ledge := StaticBody3D.new()
@@ -267,13 +267,15 @@ func test_moving_ledge_suspends_at_local_contact_before_revoking_pose() -> void:
 	_driver.walking = true
 	await _ticks(17)
 	_driver.held = 1 << ACTION.JUMP
-	for i in 48:
+	for i in 22:
 		await _ticks(1)
-		if not _owner.prediction.active:
+		if (
+			_owner.prediction.state
+			and _owner.prediction.state.mode == CogitoMovementState.Mode.LEDGE_CLIMBING
+		):
 			break
-	assert_str(_owner.prediction.reason).is_equal("moving_ledge")
-	assert_object(_owner.prediction.baseline.state).is_not_null()
-	assert_int(_owner.prediction._boundary_sequence).is_greater(_owner.prediction.baseline.ack)
+	assert_bool(_owner.prediction.active).is_true()
+	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.LEDGE_CLIMBING)
 	_driver.held = 0
 	_driver.reverse = true
 	_network[2].configure(1, 1, {"loss": 0.0})
