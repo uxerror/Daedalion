@@ -11,6 +11,13 @@ GODOT_BIN=/usr/bin/godot tools/check.sh tests smoke
 
 [tools/check.sh](../tools/check.sh) imports the project if the import cache is missing and runs Godot at lower CPU priority by default.
 
+`--jobs N` (or `JOBS=N`) parallelises the slow steps. gdUnit suites are balanced by case count over N shards, and each shard has its own user data and report directory. The smoke scenes run together. Multiplayer scenarios run N at a time (`tools/check_multiplayer.py --jobs N`), and each one starts 2–4 Godot processes. On a 16-core machine `--jobs 6` cuts tests and smoke to about 2.5 minutes. `--jobs 3` runs the full multiplayer set in about 5 minutes. A failing scenario prints its full log after the run.
+
+```sh
+GODOT_BIN=/usr/bin/godot tools/check.sh --jobs 6 tests smoke
+JOBS=3 python3 tools/check_multiplayer.py --file-transport
+```
+
 | Step | What it checks |
 | --- | --- |
 | lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting against [lint_baseline.json](../tools/lint_baseline.json). New findings in a file fail the check. |

@@ -2088,6 +2088,70 @@ class Scenario:
         print("PASS independent real demo travel", "dedicated + restart" if dedicated else "listen")
 
 
+# Scenarios started first so a parallel pool drains evenly (slowest first).
+SLOW_SCENARIOS = ("ns0", "travel_dedicated", "dedicated", "travel_listen", "ns4a", "listen")
+
+
+def run_parallel(names, args):
+    """Run each scenario in its own child process, at most args.jobs at a time."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    common = []
+    if args.file_transport:
+        common.append("--file-transport")
+    if args.survival_only:
+        common.append("--survival-only")
+    common += ["--players", str(args.players), "--rtt", str(args.rtt),
+               "--measure-route", args.measure_route, "--topology", args.topology]
+    lock = threading.Lock()
+    stopping = threading.Event()
+    children = []
+
+    def run(name):
+        cmd = [sys.executable, str(Path(__file__).resolve()), "--scenario", name, "--jobs", "1", *common]
+        # A full sequential run measures for 4 s; a single --scenario would default to 60 s.
+        if name == "measure":
+            cmd += ["--seconds", str(args.seconds or 4)]
+        elif args.seconds is not None:
+            cmd += ["--seconds", str(args.seconds)]
+        started = time.monotonic()
+        with lock:
+            if stopping.is_set():
+                return name, 1
+            child = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                     text=True, errors="replace")
+            children.append(child)
+        output, _ = child.communicate()
+        with lock:
+            status = "PASS" if child.returncode == 0 else "FAIL"
+            print(f"===== {status} {name} ({time.monotonic() - started:.0f} s, rc {child.returncode})")
+            print(output, end="" if output.endswith("\n") else "\n", flush=True)
+        return name, child.returncode
+
+    ordered = sorted(names, key=lambda n: SLOW_SCENARIOS.index(n) if n in SLOW_SCENARIOS else len(SLOW_SCENARIOS))
+    started = time.monotonic()
+    pool = ThreadPoolExecutor(args.jobs)
+    try:
+        results = list(pool.map(run, ordered))
+    except BaseException:
+        # Each child kills its Godot roles on SIGTERM; do not leave them orphaned.
+        stopping.set()
+        with lock:
+            for child in children:
+                if child.poll() is None:
+                    child.terminate()
+        raise
+    finally:
+        pool.shutdown(wait=True)
+    failed = [name for name, code in results if code]
+    print(f"{len(results) - len(failed)}/{len(results)} scenarios passed in "
+          f"{time.monotonic() - started:.0f} s with {args.jobs} jobs", flush=True)
+    if failed:
+        print("FAILED scenarios:", *failed, file=sys.stderr)
+        return 1
+    return 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
@@ -2102,6 +2166,8 @@ def main():
                         help="steady drive, PR9 contacts, or a named regression fixture")
     parser.add_argument("--topology", choices=("dedicated", "listen-client", "listen-host"), default="dedicated")
     parser.add_argument("--seconds", type=int, help="measurement seconds per demo room (default 60, gate 4)")
+    parser.add_argument("--jobs", type=int, default=int(os.getenv("JOBS", "1")),
+                        help="run up to N scenarios in parallel child processes (default 1, env JOBS)")
     args = parser.parse_args()
     if args.seconds is not None and args.seconds < 3:
         parser.error("--seconds must be at least 3 for the lift and walking route")
@@ -2113,7 +2179,10 @@ def main():
         parser.error("a targeted route requires one remote player")
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES:
         parser.error("--topology applies to targeted prop routes")
-    for name in ([args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios):
+    names = [args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios
+    if args.jobs > 1 and len(names) > 1:
+        return run_parallel(names, args)
+    for name in names:
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix=f"cogito-{name}-") as directory:
             scenario = Scenario(Path(directory), args.file_transport)
