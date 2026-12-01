@@ -68,6 +68,10 @@ func _put_packet_script(buffer: PackedByteArray) -> Error:
 	return OK
 
 
+func shot_delay(peer_id: int) -> Vector2:
+	return schedule.shot_delay(peer_id) if schedule else Vector2.ZERO
+
+
 func configure(source: int, channel: int, options: Dictionary) -> void:
 	if not schedule:
 		schedule = Schedule.new(id, 1000.0 / Engine.physics_ticks_per_second)

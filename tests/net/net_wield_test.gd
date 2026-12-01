@@ -214,7 +214,8 @@ func test_rifle_activates_mp2_button_with_shooter_on_authority(_timeout := 15000
 	await _ticks(3)
 	var aim := _actor.get_aim_transform()
 	button.global_position = aim.origin - aim.basis.z * 1.5
-	await _ticks(2)
+	# Let this test placement enter the entire accepted view window.
+	await _ticks(14)
 	_tick(ACTION.PRIMARY)
 	assert_bool(button.has_been_used).is_true()
 	var observed := _other.player_world.active_level().get_node("Button") as CogitoButton

@@ -4,6 +4,7 @@
 import argparse
 from bisect import bisect_right
 import contextlib
+import hashlib
 import heapq
 import json
 import math
@@ -255,11 +256,13 @@ def check_rc_route(run):
         skew = run["clients"][1]["bracketed_grip_skew_ticks"]
         if skew["n"] < 100 or skew["max"] > 0.001:
             raise CheckFailed(f"holder/crate render tick disagreement: {skew}")
+        expected_hits = ([s["reference"] for s in run["rewound_shots"]] if run["rewind_enabled"]
+                         else ["holder", "miss", "crate", "holder"])
         if ([s["sequence"] for s in views] != [s["sequence"] for s in run["shots"]]
                 or [s["blocker"] for s in views] != ["holder", "holder", "crate", "crate"]
-                or hits != ["holder", "miss", "crate", "holder"] or not owner["grip_cm"]["n"]):
+                or hits != expected_hits or not owner["grip_cm"]["n"]):
             raise CheckFailed(
-                f"NS8 present-time shield: {hits}, views {views}, grip {owner['grip_cm']}"
+                f"NS8 shield: {hits}, expected {expected_hits}, views {views}, shots {run['rewound_shots']}"
             )
         if reloads != {"confirmed": 1, "rejected": 1}:
             raise CheckFailed(f"NS6 reload baseline: {reloads}")
@@ -288,6 +291,21 @@ def check_rc_route(run):
     if route == "sofa" and owner["predicted_ticks"]:
         if owner["suspensions"] or (owner["correction_cm"]["p95"] or 0) > 2:
             raise CheckFailed(f"NS3 sofa: {owner['suspensions']}, {owner['correction_cm']}")
+
+
+def rewind_summary(shots):
+    ages = {str(edge): 0 for edge in (50, 100, 150, 200)}
+    reasons = {}
+    for shot in shots:
+        age = shot["age_ms"]
+        if not 0 <= age <= 200.000001:
+            raise CheckFailed(f"rewind age outside 200 ms window: {shot}")
+        bucket = next(edge for edge in ages if age <= int(edge) + 1e-6)
+        ages[bucket] += 1
+        reason = shot["reason"]
+        reasons[reason] = reasons.get(reason, 0) + 1
+    return {"age_ms_upper_bound": ages, "clamp_reasons": reasons,
+            "cpu_us": percentiles([shot["cpu_us"] for shot in shots])}
 
 
 def report_measurements(reports):
@@ -349,6 +367,8 @@ def report_measurements(reports):
             values = [stats(group[phase], ("p50", "p95", "max")) if phase in group else "—"
                       for group in groups]
             rows.append("| " + " | ".join([phase, *values]) + " |")
+    for run in reports:
+        rows.append(f"Rewind {run['scene']} at {run['rtt_ms']} ms: {json.dumps(run['rewind'])}")
     root.with_suffix(".md").write_text("\n".join(rows) + "\n")
     print(*rows, sep="\n")
     print("PASS measurement:", root.with_suffix(".json").relative_to(ROOT))
@@ -1216,6 +1236,39 @@ class Scenario:
         if later["driver_meta"] or later["drive_speed"] or later["vehicle"] != stopped["vehicle"]:
             raise CheckFailed(f"driver departure moved vehicle {stopped['vehicle']} -> {later['vehicle']}")
         print("NS7 PASS race, occupied swap, passenger drive and driver disconnect", flush=True)
+
+    def ns8(self):
+        for listen in (False, True):
+            self.deadline = time.monotonic() + self.timeout_seconds
+            self.start(dedicated=not listen, world=f"rewind-{int(listen)}")
+            first = "Host" if listen else "Ada"
+            a = self.server if listen else self.fixture(first, "client")
+            self.state(a, [first])
+            b = self.fixture("Ben", "client")
+            _, roster = self.state(b, [first, "Ben"])
+            for role in (a, b, self.server):
+                self.pose(role, roster)
+            self.order(self.server, op="rewind_stage", first=first, place="start")
+            for role, name, target in ((a, first, "Ben"), (b, "Ben", first)):
+                self.sample(role, lambda s: s["wield"][name][0] == "Cogito_LaserRifle.tres")
+                self.order(role, op="rewind_aim", target=roster[target])
+            outcomes = []
+            for phase in ("open", "box", "door", "clear"):
+                mark = self.order(self.server, op="rewind_stage", first=first, place=phase)
+                self.pose(self.server, roster, mark["tick"] + 30)
+                for role, target in ((a, "Ben"), (b, first)):
+                    self.order(role, op="rewind_trigger")
+                    line = self.wait_line(self.server, lambda s: s.startswith("NET REWIND "))
+                    shot = json.loads(line.removeprefix("NET REWIND "))
+                    blocker = shot["first_blocker"]
+                    expected = {"box": "CarryBox", "door": "Door"}.get(phase, "Player_" + hashlib.sha256(roster[target].encode()).hexdigest())
+                    if blocker != expected or not 0 <= shot["age_ms"] <= 200.000001:
+                        raise CheckFailed(f"NS8 {phase}: expected {expected}, got {shot}")
+                    outcomes.append(phase if phase in ("box", "door") else "player")
+            print("NS8", "listen" if listen else "dedicated", outcomes, flush=True)
+            for role in reversed(self.roles):
+                if not role.exited:
+                    self.stop(role)
 
     def owner_baseline(self, owner, observer, roster):
         expected = "eligible" if os.getenv("COGITO_AUTHORITY_MOVEMENT") != "0" else "fallback"
@@ -2160,6 +2213,8 @@ class Scenario:
                 egress = (sum(r.payload[1] for r in relays) / seconds if relays else server["sent_Bps"])
                 reports.append({
                     "scene": scene, "route": route, "topology": topology, "driver": metrics if targeted else None, "players": players, "rtt_ms": rtt, "seconds": server["seconds"],
+                    "rewind_enabled": os.getenv("COGITO_LAG_COMPENSATION") != "0",
+                    "rewind": rewind_summary(server["rewinds"]), "rewound_shots": server["rewinds"],
                     "offline_grip": reference, "shots": server["shots"], "wall_ticks": server["wall_ticks"], "throws": server["throws"],
                     "host_contacts": contact_membership(server, "Host") if topology != "dedicated" else None,
                     "transport": "file" if self.file_transport else "enet", "cpu": server["cpu"],
@@ -2409,7 +2464,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7")
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8")
     parser.add_argument("--scenario", choices=scenarios)
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")

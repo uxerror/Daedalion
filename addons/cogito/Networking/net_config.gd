@@ -27,6 +27,7 @@ const CLI_FLAGS := [
 	"--level",
 	"--friendly-fire",
 	"--solid-players",
+	"--lag-compensation",
 	"--respawn-delay",
 ]
 
@@ -85,6 +86,7 @@ static func server_config(input: Dictionary, listen: bool) -> Dictionary:
 		"import_player": "",
 		"friendly_fire": true,
 		"solid_players": false,
+		"lag_compensation": movement_enabled("COGITO_LAG_COMPENSATION"),
 		"respawn_delay": 10.0,
 	}
 	for key: Variant in input:
@@ -177,7 +179,7 @@ static func parse_cli(args: PackedStringArray, listen := false) -> Dictionary:
 
 static func _cli_value(key: String, value: String) -> Variant:
 	match key:
-		"friendly_fire", "solid_players":
+		"friendly_fire", "solid_players", "lag_compensation":
 			if value in ["true", "false"]:
 				return value == "true"
 		"respawn_delay":

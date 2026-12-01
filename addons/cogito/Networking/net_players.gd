@@ -341,6 +341,7 @@ func accept_ready(peer: int, key: String, nonce: int) -> void:
 		_avatars[owner_id].feedback.clear("Binding replaced")
 		_release_subscription(peer)
 	_bindings[peer] = nonce
+	_avatars[owner_id].view_since = _tick
 	_avatars[owner_id].mode_generation = travel.next_serial()
 	_ready_levels[peer] = key
 	quests.baseline(peer)
@@ -433,6 +434,7 @@ func _create(
 	var avatar := AVATAR.new()
 	avatar.lifetime = life
 	avatar.mode_generation = life
+	avatar.view_since = _tick
 	_avatars[id] = avatar
 	_peer_by_id[id] = _session.for_id(id).peer_id
 	var local := id == _session.local_id
@@ -575,6 +577,7 @@ func _send_spawn(peer: int, id: String) -> void:
 	if peer == _peer_by_id[id]:
 		_observe_mode(avatar, Engine.get_physics_frames() if tick > _tick else _physics_frame)
 		frame = _private_frame(avatar, frame, peer)
+		avatar.view_sent = tick
 		frame.authority_movement = avatar.actor.authority_movement != null
 	var wield := avatar.wield
 	frame.solid_players = _session.config.get("solid_players", false)
@@ -685,6 +688,7 @@ func mark_teleport(id: String, confirmed_key := "") -> void:
 			avatar.movement_audio.reset()
 		avatar.feedback.replace_pose(confirmed_key)
 		avatar.revision += 1
+		avatar.view_since = _tick
 		avatar.mode_generation = travel.next_serial()
 		avatar.checkpoint_eligible = false
 		avatar.set_generation += 1
@@ -748,6 +752,7 @@ func _physics_process(delta: float) -> void:
 	if _avatars.is_empty():
 		if _level and multiplayer.is_server() and _level.can_process():
 			_tick += 1
+			combat.seal_tick(_tick, _avatars)
 		return
 	if local_actor:
 		_avatars[_session.local_id].feedback.expire(Time.get_ticks_msec())
@@ -803,6 +808,7 @@ func _physics_process(delta: float) -> void:
 			_observe_mode(avatar, _physics_frame)
 		positions[_peer_by_id[id]] = avatar.actor.global_position
 	var peers := observers()
+	combat.seal_tick(_tick, _avatars)
 	bodies.advance(delta, positions, peers)
 	elements.advance(delta, positions, peers)
 	_elapsed += delta
@@ -829,6 +835,7 @@ func _physics_process(delta: float) -> void:
 				var pose: Array = poses[id]
 				if _peer_by_id[id] == peer:
 					var avatar := _avatars[id]
+					avatar.view_sent = _tick
 					pose = [id, avatar.lifetime, _private_frame(avatar, pose[2], peer)]
 				batch.append(pose)
 		if not batch.is_empty():

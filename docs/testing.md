@@ -441,7 +441,7 @@ python3 tools/check_multiplayer.py --file-transport --scenario measure --measure
 | Route | RC fixture and owning stage |
 |---|---|
 | `carry` | One owner grabs the authored crate on the test floor, walks through 90° turns, crouches, stops, carries it against a wall and throws once. The NS5 fixture compares each displayed attachment point to the independent offline trace for that command. It also verifies visible travel, wall contact, withheld packets and the server's throw signal. |
-| `shield` | P1 raises the crate between two players. P2 fires the equipped rifle along recorded sightlines. The four RC outcomes are holder, miss on the moving holder, crate and holder. In the last shot P2 still sees the shield as P1 lowers it. The test pairs accepted command sequences with the shooter's avatar and box view ticks. NS8 changes the present-time hit assertions. The subsequent two reload presses produce one confirmed start and one rejection while busy. NS6 adds tentative owner feedback to this baseline. |
+| `shield` | P1 raises the crate between two players. P2 fires the equipped rifle along recorded sightlines. The four RC outcomes are holder, miss on the moving holder, crate and holder. In the last shot P2 still sees the shield as P1 lowers it. The test pairs accepted command sequences with the shooter's avatar and box view ticks. With rewind enabled the trigger samples its sightline and the harness compares every result with an independent ray through the authority hulls at the accepted tick. The subsequent two reload presses produce one confirmed start and one rejection while busy. NS6 adds tentative owner feedback to this baseline. |
 | `sofa` | A walk and two jumps cross the Lobby's actual `ENTRANCE_AREA/loungeDesignSofa2`. The server records footing on the sofa. The owner must have zero suspensions and p95 correction at most 2 cm. The route also brushes the loose plant beyond the sofa. |
 | `plate_walk`, `plate_jump`, `barrel_graze` | The Laboratory routes reuse `prop_route.gd`. The owner stands on the loaded plate and walks at least 1.6 m. The jump touches the plate assembly and rises at least 0.5 m. The graze pushes `barrel2` and travels at least 2 m. NS3 owns the plate implementation and NS4 the barrel. These travel floors continue to apply. |
 
@@ -784,3 +784,34 @@ runs player contention on open ground and through a doorway with both movement m
    while turning and check that the vehicle stops with the passenger still attached.
 4. Walk two players head-on across open floor and through a doorway, then walk into an
    NPC. Repeat with `--solid-players true`. Repeat the drive and contention at 16 and 150 ms.
+
+
+## NS8 historical hit registration
+
+Run `net_hit_history_test.gd` for timestamp validation and the configuration switch.
+`net_historical_combat_test.gd` uses the memory transport at 16/150 ms RTT with
+±10 ms jitter. It records controlled target, stance, door, shield and moving seat
+poses, then compares the first intersection with the analytic box face at the
+accepted fractional tick. The fixture prints position error in metres. Additional
+cases cover initial overlap, the wider melee sweep, retirement, room and life
+changes, duplicate damage, friendly fire and the live transforms after repeated
+queries. The memory delta is the engine allocator's change while constructing and
+filling a second 32-frame arena history synchronously.
+
+`python3 tools/check_multiplayer.py --file-transport --scenario ns8` exercises both
+firing directions on dedicated and listen servers with strafing players, a box and a
+closing door. For shot ages and CPU, run `--scenario measure --measure-route shield
+--players 2 --seconds 7 --rtt 150` and repeat with 16. The JSON report pairs outcomes
+and accepted view ticks with independently recorded shield and target intersections.
+`COGITO_LAG_COMPENSATION=0` exercises the server-time control. Use ENet for release
+qualification.
+
+1. Open a dedicated server and two clients. Equip both players with rifles and strafe
+   across a doorway. Fire left-to-right, then swap shooters. Repeat on a listen host.
+2. Run the same route at 16 and 150 ms RTT with WAN jitter. Watch the reticle, impact,
+   victim health and ammunition in both windows. Fire at standing and crouched head height.
+3. Have the other player raise a carried box into the sightline and lower it while the
+   shooter taps fire. Repeat with the muzzle against the box and against a solid wall.
+4. Close and reopen a door while firing across it. Check the first blocker, accepted
+   age and one health change per permitted hit. Repeat with friendly fire disabled.
+   Compare a final pass with `--lag-compensation false`.

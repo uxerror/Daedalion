@@ -1,6 +1,7 @@
 extends Node3D
 ## The process harness observes actual Advanced bodies. Each drive file requests another lap.
 
+const Rewind := preload("process_rewind.gd")
 const DemoPickups := preload("process_demo_pickups.gd")
 const Avatar := preload("res://addons/cogito/Networking/net_avatar.gd")
 const GRID := preload("res://addons/cogito/Networking/net_grid.gd")
@@ -150,6 +151,7 @@ class Driver:
 	var wield_edge := -1
 	var crouch_tap := false
 	var probe: PredictionProbe
+	var pvp: RefCounted
 
 	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 		var command := super.sample(actor, sequence)
@@ -169,14 +171,11 @@ class Driver:
 			command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
 			command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
 			return command
-		if combat_lane and doorway_ticks == 0:
-			command.yaw = 0
-			command.neck_yaw = 0
-			command.pitch = aim_pitch
-			if trigger_ticks:
-				command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
-				command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
-				trigger_ticks -= 1
+		if pvp or (combat_lane and doorway_ticks == 0):
+			if pvp:
+				pvp.aim(actor, command)
+			else:
+				_aim_combat(command)
 			return command
 		if doorway_ticks > 0:
 			doorway_ticks -= 1
@@ -193,6 +192,15 @@ class Driver:
 			jumped = true
 		progress += 1
 		return command
+
+	func _aim_combat(command: CogitoPlayerCommand) -> void:
+		command.yaw = 0
+		command.neck_yaw = 0
+		command.pitch = aim_pitch
+		if trigger_ticks:
+			command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+			command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+			trigger_ticks -= 1
 
 
 func _ready() -> void:
@@ -812,6 +820,15 @@ func _execute(order: Dictionary) -> void:
 			_pickup_request = api.make_request($CarryBox/CarryableComponent, &"interact2")
 		"throw":
 			_driver.throwing = true
+		"rewind_stage":
+			Rewind.stage(self, order)
+		"rewind_aim":
+			_driver.pvp = Rewind.new()
+			_driver.pvp.opponent = CogitoNet.player_world.avatar_for(order.target).actor
+			if _loss:
+				_loss.muted = false
+		"rewind_trigger":
+			_driver.pvp.pvp_fire = true
 		"combat_stage":
 			_combat_stage(order.first)
 		"fire":

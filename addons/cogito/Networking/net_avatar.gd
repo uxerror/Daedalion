@@ -20,6 +20,8 @@ var contact_set: ContactSet
 var set_generation := 1
 var feedback := preload("net_feedback.gd").new()
 ## Unique server number for this spawn.
+var view_since := 0
+var view_sent := 0
 var lifetime: int
 ## Public meter for nameplates and observer UI.
 var health_fraction := 0.0

@@ -771,7 +771,7 @@ The authority sends a reliable world revision on a transition. A row describes i
 start tick, local endpoints and timing. Baked rows identify the clip and its SHA-256
 sample profile, start phase in seconds, direction and speed. Reversing evaluates the
 preceding segment at the boundary. The room retains the predecessor and revisions for
-128 ticks, covering the owner command history and the planned 200 ms hit rewind.
+128 ticks, covering the owner command history and the 200 ms hit rewind.
 Door and plate rows travel with their durable state. Other changed collider rows
 use room-local Scripted addresses. A new subscription receives the retained rows and
 sample tick silently. Room saves rebase effective ticks at restore. The v6 owner
@@ -828,7 +828,7 @@ private static hull follows the NPC's observed tick for that command, including 
 It samples historical transforms and enabled shapes without applying impulses to the NPC.
 Set server `solid_players=true` (CLI `--solid-players true`) to include the player layer
 in locomotion. The reliable spawn communicates that profile. Replica meshes still follow
-the observation timeline. Historical combat hit validation belongs to NS8.
+the observation timeline. The server samples hit shapes independently for combat.
 
 #### Contact replay and authoring (NS4a, protocol 24)
 
@@ -1287,7 +1287,7 @@ the equip generation, aim, ordered edges and fire intent. Bit 29 adds an eight-b
 displayed room tick to the redundant command frame. A trigger edge uses ordinal 0 and
 an automatic occurrence uses ordinal 32. Commit validates control, equipment, magazine
 and tick-based cooldown once for that sequence. Damage uses the current authority eye.
-The display timestamp is available for the historical query planned in NS8.
+The server validates the display timestamp for hitscan and bounded melee.
 
 The v6 owner set carries Input record (1, 3) while wielding. Its 56-byte payload holds
 equip generation, remaining cooldown and reload ticks, authored durations, weapon and ammo
@@ -1312,8 +1312,8 @@ the collector’s private inventory. Retries return the original outcome. Two at
 one revision can produce exactly one grant. Observers apply the resulting world revision.
 The losing requester clears its pending interaction on the private result.
 
-**Hits and consumables.** The laser and pickaxe raycast from the authoritative Advanced
-eye along its forward axis, excluding the shooter and using the item's range and damage.
+**Hits and consumables.** The laser ray and pickaxe sweep start at the authoritative Advanced
+eye and follow the accepted aim, excluding the shooter and using the item's range and damage.
 The pickaxe also checks the wielder's stamina. A hit emits the target's existing
 `damage_received(amount, shooter, direction, point)` signal. A player target uses its
 existing attribute damage entry point. Hitbox listeners receive the shooter as instigator.
@@ -1363,6 +1363,58 @@ pickup scene with a `PickupComponent` for recovery. These settings provide the o
 `net_wield_profile.gd` and the authority action in `net_wield.gd`. Add a recipient-side
 effect only if the existing visual events are insufficient. Game-specific destructibles
 can publish their result with the MP2 state adapter contract above.
+
+### Historical hit registration (NS8, protocol 28)
+
+For each occupied online room the server seals hit geometry at the end of the player
+tick, after seat attachment and grab arbitration, alongside the owner checkpoint and
+before the next Jolt impulse. A ring holds 32 completed ticks. Each shot can go back
+at most 200 ms. The trigger command already contains the fractional displayed tick.
+A plausible age is the full measured RTT (downstream before the frame was displayed,
+upstream before the command is consumed) plus the server queue age and 100 ms of
+observation delay, within 1.5 ticks plus measured jitter. At a round trip above about
+100 ms the real view is older than the 200 ms cap, so such shots clamp to the cap. The server also bounds the
+hint by snapshots sent and the extrapolation horizon. A future, stale, unavailable
+or implausible hint uses the server estimate. Each fresh automatic occurrence gets a
+new estimate. The shooter’s current life, room binding and available frame brackets
+further limit the interval. Until a first usable frame exists the server checks the
+current world.
+
+The rifle traces from the simulation eye through the forward muzzle segment. The pickaxe
+sweeps an 8 cm radius sphere over its authored range. Both check initial overlap.
+For each query the server places static proxy RIDs in a private World3D. A fractional
+sample interpolates matching shape poses. The lower tick selects stance and enabled
+shapes. A seated actor's local pose composes with the interpolated vehicle pose. The
+holder link and box hull come from the same authority frame as players, NPCs, vehicles
+and scripted cover. Door and plate motion is sampled after the authority drive. The
+weapon keeps its existing carry, ammo and cadence guards.
+
+The first solid intersection ends the attack. A removed blocker can absorb an older shot.
+A missing collider record uses the live obstruction query or rejects the shot when its
+obstruction can no longer be checked. Current life and friendly-fire policy govern
+damage. A late shot can reach an opponent just after they reach cover. When the displayed
+state falls outside the cap, the accepted geometry can differ from the display. NPC
+attacks, projectile travel, explosions and thrown-body impacts use server-time physics.
+
+A custom movable hittable registers its physics body at scene bind or runtime spawn.
+Declare each participating shape owner in the simulation profile's `hittable` list
+and give it a nonzero `hit_layer`. Declare locomotion through `blocking` and
+`query_layer` separately. Use the authority shape enable flag for posture changes.
+Change the shape resource when replacing a hull. For a discontinuous custom body
+move increment its integer `net_hit_revision` metadata at the teleport. Use the normal
+avatar forced-pose and life APIs for players. Register each new lifetime with the room.
+For damage, implement the existing receiver described above. Immutable shape copies
+are shared by retained frames. Static CSG and grid shells participate through the
+live room obstruction query.
+
+Set `lag_compensation=false` in the server configuration or pass
+`--lag-compensation false` after the engine argument separator to use NS6 server-time
+hits. The default is enabled. `COGITO_LAG_COMPENSATION=0` supplies the opt-out default
+for the test matrix. The switch is local to the authority. The server signal
+`player_world.combat.shot_resolved(record)` reports the commit tick, accepted view
+tick, age in milliseconds, timing reason, first blocker, result and query time in
+microseconds. The measure scenario publishes age buckets with upper bounds 50, 100,
+150 and 200 ms, timing reasons and query CPU percentiles.
 
 ## Rigid bodies, carry and seats
 
@@ -1744,8 +1796,8 @@ Baselines only install state. Award gameplay rewards from the server-only
 - Direct address and port entry are required. LAN discovery, relay and NAT traversal are outside the 1.4 feature set.
 
 - Resident levels consume memory until shutdown. Auto-discovery sees targets present on mounted zones at startup. List procedural or script-only routes explicitly. Game code using an autoload, a raw SceneTreeTimer or a wall-clock deadline must bind that work to room time.
-- Scenes and controllers attach on the Godot main thread. Cold room activation and synchronous capture can exceed a 60 Hz frame budget. Client movement prediction, lag compensation and transport tuning are separate from independent travel.
-- There is no lag compensation. The server tests targets where they are when the command is consumed. A moving target may have left the crosshair by then. Ballistic replicas can briefly overshoot until the authoritative impact arrives.
+- Scenes and controllers attach on the Godot main thread. Cold room activation and synchronous capture can exceed a 60 Hz frame budget. Room activation costs are part of release qualification.
+- Historical player attacks have a 200 ms cap. Ballistic replicas can briefly overshoot until the authoritative impact arrives.
 - Recovered projectiles become independent rigid pickups. Attachment to moving hit targets and procedural debris need their own lifecycle.
 - Living NPCs are bound from each level scene. A game that creates new living NPCs at runtime needs an archetype and spawn adapter. Authored mannequin corpses and loot already have runtime records.
 - Custom debris and fragment spawns still need a network archetype. Authored elemental burnout has a level-scoped removal record.

@@ -241,7 +241,7 @@ func _actions(command: CogitoPlayerCommand, fresh: bool, guard: String) -> void:
 		var reason := guard
 		if reason.is_empty():
 			var automatic := profile.kind == &"rifle" and command.is_held(ACTION.PRIMARY)
-			reason = _primary(key) if automatic else "Trigger released"
+			reason = _primary(key, true) if automatic else "Trigger released"
 		_publish(key, command.sequence, reason)
 	elif stack and profile.kind == &"drink" and guard.is_empty():
 		_primary()
@@ -258,7 +258,7 @@ func _publish(key: String, sequence: int, reason: String) -> void:
 	)
 
 
-func _primary(key := "") -> String:
+func _primary(key := "", automatic := false) -> String:
 	if not stack or cooldown_ticks > 0 or reload_left > 0:
 		return "Weapon unavailable"
 	var item := stack.inventory_item as WieldableItemPD
@@ -282,22 +282,27 @@ func _primary(key := "") -> String:
 	cooldown_ticks = Phase.ticks(profile.interval)
 	var combat: COMBAT = players.combat
 	var collision := {}
+	var shot := {}
 	var end := Vector3.ZERO
 	if profile.kind in [&"rifle", &"melee"]:
 		end = point + dir * item.wieldable_range
-		collision = COMBAT.trace(actor, point, end)
+		collision = combat.player_trace(
+			actor, point, end, profile.kind == &"melee", automatic, shot
+		)
 		if not collision.is_empty():
 			end = collision.position
 	combat.broadcast(player_id, life, public_item, &"fire", point, Vector3.ZERO, end)
 	match profile.kind:
 		&"rifle", &"melee":
 			if not collision.is_empty():
-				combat.hit(
-					collision.collider, item.wieldable_damage, actor, dir, collision.position
-				)
+				if is_instance_valid(collision.collider):
+					shot.outcome = combat.hit(
+						collision.collider, item.wieldable_damage, actor, dir, collision.position
+					)
 				combat.broadcast(
 					player_id, life, public_item, &"impact", collision.position, collision.normal
 				)
+			combat.report_shot(shot, actor)
 			if profile.stamina:
 				actor.stamina_attribute.subtract(profile.stamina)
 		&"light":

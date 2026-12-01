@@ -1,5 +1,5 @@
 extends CogitoPlayerInputSource
-## Fixed-command routes for the NS5 grip and NS8 present-time shield baselines.
+## Fixed-command routes for the grip and historical shield fixtures.
 
 const ACTION := CogitoPlayerCommand.Action
 var route: String
@@ -116,7 +116,12 @@ func _shoot(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
 	)
 	var raised := ticks >= 244 and shots.size() == 2 and absf(displayed.origin.x - sight.x) < 0.10
 	var leaving := ticks >= 300 and shots.size() == 3 and displayed.origin.x - sight.x > 0.20
-	if ticks in [31, 102] or raised or leaving:
+	# NS0 deliberately froze aim before the trigger to expose the server-time miss.
+	# In the rewind fixture the sightline and reported observation belong to the fire command.
+	var sample_ticks := (
+		[31, 102] if OS.get_environment("COGITO_LAG_COMPENSATION") == "0" else [33, 110]
+	)
+	if ticks in sample_ticks or raised or leaving:
 		viewed_point = target.global_position
 		viewed_point.y = eye.y - 0.15
 		view_stamp = room.avatar_for(target.get_meta(&"net_player_id")).timeline.displayed_tick

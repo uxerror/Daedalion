@@ -1,6 +1,8 @@
 extends RefCounted
 ## One registry per live room binding. The lookup tables never participate in the physics step.
 
+signal collider_bound(node: Node, profiles: Array)
+
 const Profile := preload("net_sim_profile.gd")
 const SIM := Profile.Simulation
 const FURNITURE := [
@@ -62,6 +64,15 @@ func bind_node(node: Node) -> void:
 			_blocking.erase(shape)
 			_unknown(node, shape, claims)
 	node.tree_exiting.connect(_forget.bind(node, shapes), CONNECT_ONE_SHOT)
+	if not shapes.is_empty():
+		collider_bound.emit(node, rows)
+
+
+func bind_hit_history(history: RefCounted) -> void:
+	for node: Node in _profiles:
+		if not collider_shapes(node).is_empty():
+			history.bind(node, _profiles[node])
+	collider_bound.connect(history.bind)
 
 
 func scripted_nodes() -> Array[Node]:

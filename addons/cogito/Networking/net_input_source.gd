@@ -9,6 +9,7 @@ const HALF_RANGE := 1 << 31
 
 const DISPOSITION := NetOwnerState.Disposition
 
+var queue_age := 0
 var disposition := DISPOSITION.NEUTRAL
 var last_fresh_sequence := -1
 var last_fresh_tick := -1
@@ -60,6 +61,7 @@ func receive(data: PackedByteArray, driving := false) -> void:
 		if _pending.is_empty() and _tick - _last_arrival >= STALE_TICKS:
 			_play_at = _tick + JITTER_TICKS
 		command.sequence = seq
+		command.set_meta(&"received_tick", _tick)
 		_pending[seq] = command
 		_latest_received = maxi(_latest_received, seq)
 		_last_arrival = _tick
@@ -126,6 +128,7 @@ func sample(_actor: CogitoPlayer, _sequence: int) -> CogitoPlayerCommand:
 			return _reuse()
 		seq = _pending.keys().min()
 	_last = _pending[seq]
+	queue_age = _tick - int(_last.get_meta(&"received_tick"))
 	_pending.erase(seq)
 	_observe(DISPOSITION.GAP if last_fresh_sequence >= 0 and seq != _ack + 1 else DISPOSITION.FRESH)
 	last_fresh_sequence = seq

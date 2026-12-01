@@ -28,9 +28,10 @@ func after_test() -> void:
 	_level_root.free()
 
 
-func _open(listen := false) -> void:
+func _open(listen := false, overrides := {}) -> void:
 	_server = _branch(1, _level_root)
 	var config := {"save_dir": create_temp_dir("wield-%d" % Time.get_ticks_usec())}
+	config.merge(overrides, true)
 	assert_int(_server.host(config) if listen else _server.start_server(config)).is_equal(OK)
 	var start := Transform3D(Basis.IDENTITY, Vector3(5.3, 0.1, -12.6))
 	_server.player_world.bind_level(_level_root, start, "arena")

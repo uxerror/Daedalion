@@ -35,6 +35,9 @@ class FilePeer:
 			schedule = Schedule.new(id, 0.001, options)
 		FileAccess.open(_presence(id), FileAccess.WRITE).close()
 
+	func shot_delay(peer_id: int) -> Vector2:
+		return schedule.shot_delay(peer_id) if schedule else Vector2.ZERO
+
 	## The process fixture can select a particular inbound direction/channel after admission.
 	func configure(source: int, transfer_channel_id: int, options: Dictionary) -> void:
 		if not schedule:

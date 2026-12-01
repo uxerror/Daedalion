@@ -93,6 +93,12 @@ func mean_delay_ms(source: int, channel: int, mode: int) -> float:
 	return float(stats.sum_ms) / stats.count if stats.get("count", 0) > 0 else 0.0
 
 
+func shot_delay(source: int) -> Vector2:
+	var options: Dictionary = rules.get(Vector2i(source, 1), defaults)
+	var observed := mean_delay_ms(source, 1, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED)
+	return Vector2(0.002 * observed, 0.001 * float(options.get("jitter_ms", 0)))
+
+
 func forget(source: int) -> void:
 	_pending = _pending.filter(func(item: Dictionary): return item.key.x != source)
 	for key: Vector3i in _streams.keys():

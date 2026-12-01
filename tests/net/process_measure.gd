@@ -52,6 +52,8 @@ var _prop_start := Vector3.ZERO
 var _samples := Samples.new()
 var _grip_driver := GripRoute.new()
 var _shots := []
+var _rewinds: Array[Dictionary] = []
+var _shield := preload("shield_oracle.gd").new()
 var _hit := "miss"
 var _prop_rise := 0.0
 var _throws := 0
@@ -319,6 +321,8 @@ func _begin() -> void:
 	var peer := multiplayer.multiplayer_peer
 	if peer.has_method("configure") and peer.schedule:
 		peer.schedule.reset_stats()
+	if CogitoNet.is_server():
+		_room.combat.shot_resolved.connect(_on_rewind)
 	_running = true
 	_start = Time.get_ticks_usec()
 	_bytes = _traffic()
@@ -408,7 +412,17 @@ func _record_event(kind: String, detail: String, seq: int, collider_id: int) -> 
 	)
 
 
+func _on_rewind(row: Dictionary) -> void:
+	if row.reason in ["server_time", "initial"]:
+		return
+	if _grip_driver.route == "shield":
+		row.reference = _shield.first(_room, row.view_tick)
+	_rewinds.append(row)
+
+
 func _record_authority() -> void:
+	if _grip_driver.route == "shield":
+		_shield.record(_room)
 	for record in CogitoNet.players():
 		var avatar = _room.avatar_for(record.player_id)
 		var kernel = avatar.actor.authority_movement
@@ -554,6 +568,7 @@ func _finish() -> void:
 		"membership": _samples.membership,
 		"reloads": _samples.reloads,
 		"shots": _shots,
+		"rewinds": _rewinds,
 		"view_shots": _grip_driver.shots,
 		"throws": _throws,
 		"wall_ticks": _wall_ticks,

@@ -1,5 +1,5 @@
 extends Node
-## Live presentation only. Events are scoped to an incarnation and never added to a baseline.
+## Room combat queries, authoritative damage and live, incarnation-scoped presentation.
 
 ## A cosmetic was presented for a live avatar at a world-space point.
 signal presented(actor: CogitoPlayerAdvanced, event: StringName, point: Vector3)
@@ -7,6 +7,9 @@ signal presented(actor: CogitoPlayerAdvanced, event: StringName, point: Vector3)
 ## Only live events emit this signal.
 signal npc_presented(npc: CogitoNPC, event: StringName, point: Vector3)
 
+signal shot_resolved(record: Dictionary)
+
+const History := preload("net_hit_history.gd")
 const PROFILE := preload("net_wield_profile.gd")
 const MUZZLE_AHEAD := 0.5
 
@@ -21,10 +24,85 @@ static func trace(actor: CollisionObject3D, start: Vector3, end: Vector3) -> Dic
 	return actor.get_world_3d().direct_space_state.intersect_ray(query)
 
 
+func seal_tick(tick: int, avatars: Dictionary) -> void:
+	var history: History = get_parent().world.hit_history
+	if history:
+		history.seal(tick, avatars)
+
+
+func report_shot(record: Dictionary, actor: CogitoPlayerAdvanced) -> void:
+	record.shooter = actor.get_meta(&"net_player_id")
+	record.sequence = actor.current_command.sequence
+	shot_resolved.emit(record)
+
+
+## Called once per accepted weapon occurrence, before the ordinary damage receiver.
+func player_trace(
+	actor: CogitoPlayerAdvanced,
+	start: Vector3,
+	end: Vector3,
+	melee: bool,
+	automatic: bool,
+	record: Dictionary
+) -> Dictionary:
+	var room := get_parent()
+	var history: History = room.world.hit_history
+	var avatar: Variant = room.avatar_for(actor.get_meta(&"net_player_id"))
+	var now: int = room._tick
+	var rate := Engine.physics_ticks_per_second
+	if not history or history.newest < maxf(avatar.view_since, now - rate * History.CAP_SECONDS):
+		var live := trace(actor, start, end)
+		var blocker: Node = live.get("collider")
+		record.merge(
+			{
+				"tick": now,
+				"view_tick": float(now),
+				"age_ms": 0.0,
+				"cpu_us": 0,
+				"reason": "server_time" if not history else "initial",
+				"first_blocker": str(blocker.name) if blocker else "",
+				"outcome": "intersection" if blocker else "miss"
+			}
+		)
+		return live
+	var begin := Time.get_ticks_usec()
+	var peer: int = avatar.wield.owner_peer
+	var link: Vector2 = room.get_parent().shot_delay(peer)
+	var timing := History.view_time(
+		now,
+		rate,
+		actor.current_command.fire_view_tick,
+		link.x,
+		avatar.source.queue_age if avatar.source else 0,
+		link.y,
+		automatic,
+		avatar.view_sent if peer != 1 else now
+	)
+	var stamp := clampf(timing.tick, maxi(history.oldest(), avatar.view_since), history.newest)
+	if stamp != timing.tick:
+		timing.reason = "history"
+	var result := history.trace(actor, start, end, stamp, room._avatars, melee)
+	record.merge(
+		{
+			"tick": now,
+			"view_tick": stamp,
+			"age_ms": (now - stamp) * 1000.0 / rate,
+			"reason": timing.reason,
+			"hint_tick": timing.hint,
+			"expected_tick": timing.expected,
+			"rtt_ms": link.x * 1000.0,
+			"first_blocker": result.get("first_blocker", ""),
+			"outcome": result.outcome,
+			"cpu_us": Time.get_ticks_usec() - begin
+		}
+	)
+	return result if result.has("position") else {}
+
+
 ## Enter the existing health/hitbox path with the explicit instigator.
-func hit(target: Node, amount: float, actor: Node3D, dir: Vector3, pos: Vector3) -> void:
+func hit(target: Node, amount: float, actor: Node3D, dir: Vector3, pos: Vector3) -> String:
 	if not multiplayer.is_server():
-		return
+		return "rejected"
 	if target.owner is CogitoNPC and target == target.owner.head:
 		target = target.owner
 	if target.has_signal("damage_received"):
@@ -33,8 +111,13 @@ func hit(target: Node, amount: float, actor: Node3D, dir: Vector3, pos: Vector3)
 		quests.signal_subject = actor.get_meta(&"net_player_id", "")
 		target.emit_signal("damage_received", amount, actor, dir, pos)
 		quests.signal_subject = previous
-	elif target is CogitoPlayer:
-		target.receive_elemental_damage(amount, CogitoProperties.Element.PHYSICAL, actor, dir, pos)
+		return "receiver"
+	if target is CogitoPlayer:
+		var applied: bool = target.receive_elemental_damage(
+			amount, CogitoProperties.Element.PHYSICAL, actor, dir, pos
+		)
+		return "damaged" if applied else "protected"
+	return "cover"
 
 
 ## Reloads share the reliable equip channel: a wheel selection can equip and

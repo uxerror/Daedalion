@@ -232,6 +232,23 @@ func _disable_throttle(peer_id: int) -> void:
 		)
 
 
+## RTT and one-way jitter in seconds, from the server transport.
+func shot_delay(peer_id: int) -> Vector2:
+	var peer := _api.multiplayer_peer
+	if peer_id == 1:
+		return Vector2.ZERO
+	if peer.has_method("shot_delay"):
+		return peer.call("shot_delay", peer_id)
+	if peer is ENetMultiplayerPeer:
+		var link: ENetPacketPeer = peer.get_peer(peer_id)
+		if link:
+			return Vector2(
+				link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME) * 0.001,
+				link.get_statistic(ENetPacketPeer.PEER_ROUND_TRIP_TIME_VARIANCE) * 0.0005
+			)
+	return Vector2.ZERO
+
+
 # Peers leaving at the same moment may still be listed while their transport is closing.
 func _is_connected(peer_id: int) -> bool:
 	if not peer_id in _api.get_peers():

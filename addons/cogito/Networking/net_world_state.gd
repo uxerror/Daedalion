@@ -10,6 +10,7 @@ const Support := preload("net_support_motion.gd")
 const ScriptedRoom := preload("net_scripted_room.gd")
 const Push := preload("net_contact_push.gd")
 const ContactSpace := preload("net_contact_space.gd")
+const History := preload("net_hit_history.gd")
 const Clock := preload("net_room_clock.gd")
 const CHUNK_SIZE := 32
 
@@ -23,6 +24,7 @@ var supports: Dictionary[int, Support] = {}
 var support_tick := 0
 var pushes: Push
 var contact_space: ContactSpace
+var hit_history: History
 var clock: Clock
 var scripted := ScriptedRoom.new()
 var _ambiguous := {}
@@ -253,6 +255,9 @@ func bind(root: Node, key: String) -> void:
 				if node.has_method("net_bind_replica"):
 					node.net_bind_replica()
 
+	if multiplayer.is_server() and get_parent().get_parent().config.get("lag_compensation", true):
+		hit_history = History.new(root)
+		entities.simulation.bind_hit_history(hit_history)
 	scripted.bind(self, root)
 	pushes = Push.new()
 	contact_space = ContactSpace.new()
@@ -333,6 +338,9 @@ func binding() -> int:
 
 ## Release subscriptions before another level reuses these authored ids.
 func clear() -> void:
+	if hit_history:
+		hit_history.close()
+		hit_history = null
 	pushes = null
 	if contact_space:
 		contact_space.close()
