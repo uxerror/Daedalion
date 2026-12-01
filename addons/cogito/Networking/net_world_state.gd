@@ -255,8 +255,9 @@ func bind(root: Node, key: String) -> void:
 				if node.has_method("net_bind_replica"):
 					node.net_bind_replica()
 
-	if multiplayer.is_server() and get_parent().get_parent().config.get("lag_compensation", true):
-		hit_history = History.new(root)
+	var server_config: Dictionary = get_parent().get_parent().config
+	if multiplayer.is_server() and server_config.get("lag_compensation", true):
+		hit_history = History.new(root, server_config.get("max_rewind_ms", 200) / 1000.0)
 		entities.simulation.bind_hit_history(hit_history)
 	scripted.bind(self, root)
 	pushes = Push.new()

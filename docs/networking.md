@@ -1407,6 +1407,9 @@ For damage, implement the existing receiver described above. Immutable shape cop
 are shared by retained frames. Static CSG and grid shells participate through the
 live room obstruction query.
 
+The rewind cap is the server setting `max_rewind_ms` (default 200, 0..1000) or
+`--max-rewind-ms N`; the history ring grows with it. A larger cap compensates players
+with a higher round trip fully, at the cost of more hits behind cover for the target.
 Set `lag_compensation=false` in the server configuration or pass
 `--lag-compensation false` after the engine argument separator to use NS6 server-time
 hits. The default is enabled. `COGITO_LAG_COMPENSATION=0` supplies the opt-out default

@@ -28,6 +28,7 @@ const CLI_FLAGS := [
 	"--friendly-fire",
 	"--solid-players",
 	"--lag-compensation",
+	"--max-rewind-ms",
 	"--respawn-delay",
 ]
 
@@ -87,6 +88,7 @@ static func server_config(input: Dictionary, listen: bool) -> Dictionary:
 		"friendly_fire": true,
 		"solid_players": false,
 		"lag_compensation": movement_enabled("COGITO_LAG_COMPENSATION"),
+		"max_rewind_ms": 200,
 		"respawn_delay": 10.0,
 	}
 	for key: Variant in input:
@@ -137,6 +139,8 @@ static func _validate_persistence(config: Dictionary) -> String:
 		return "Invalid travel grace or readiness timeout"
 	if config.autosave_seconds < 0:
 		return "Expected nonnegative autosave_seconds"
+	if config.max_rewind_ms < 0 or config.max_rewind_ms > 1000:
+		return "Expected max_rewind_ms from 0 to 1000"
 	return ""
 
 
@@ -185,7 +189,10 @@ static func _cli_value(key: String, value: String) -> Variant:
 		"respawn_delay":
 			if value.is_valid_float():
 				return value.to_float()
-		"port", "max_players", "autosave_seconds", "level_grace_seconds", "travel_timeout_seconds":
+		"port", "max_players", "autosave_seconds", "level_grace_seconds":
+			if value.is_valid_int():
+				return value.to_int()
+		"travel_timeout_seconds", "max_rewind_ms":
 			if value.is_valid_int():
 				return value.to_int()
 		"preload_levels":

@@ -9,7 +9,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Added
 
-- Server-side lag compensation for player rifle fire and melee uses up to 200 ms of room history, including moving doors, carried cover and seated opponents. The server can opt out with `--lag-compensation false`. [Historical hit registration](networking.md#historical-hit-registration-ns8-protocol-28).
+- Server-side lag compensation for player rifle fire and melee uses up to 200 ms of room history, including moving doors, carried cover and seated opponents. The server can opt out with `--lag-compensation false`. [Historical hit registration](networking.md#historical-hit-registration-ns8-protocol-28). The cap is the server setting `max_rewind_ms` (`--max-rewind-ms`, default 200).
 
 - Host a listen session or join by address from the Multiplayer menu. Players can travel independently between Lobby and Laboratory. The Linux dedicated server includes a config, operator commands and a systemd unit. See [Networking](networking.md) and [Dedicated server](dedicated-server.md).
 - The server owns interactions, inventories, equipment, damage, respawns, NPC perception and combat. Players can carry rigid objects and drag replicated corpses by a grip. World checkpoints retain level state and personal progression across restarts. See [Networking](networking.md).

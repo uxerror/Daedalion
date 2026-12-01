@@ -7,8 +7,12 @@ const Query := preload("net_hit_query.gd")
 const Clock := preload("net_room_clock.gd")
 const CAP_SECONDS := 0.2
 const HISTORY := 32
+const MAX_CAP_SECONDS := 1.0
 
+## Server setting max_rewind_ms; the ring keeps bracket frames beyond the cap.
+var cap_seconds := CAP_SECONDS
 var newest := -1
+var _size := HISTORY
 var _first_tick := -1
 var _root: Node
 var _world := World3D.new()
@@ -28,9 +32,10 @@ static func view_time(
 	queued: int,
 	jitter: float,
 	automatic: bool,
-	last_sent: int
+	last_sent: int,
+	cap := CAP_SECONDS
 ) -> Dictionary:
-	var window_start := maxf(0.0, now - rate * CAP_SECONDS)
+	var window_start := maxf(0.0, now - rate * cap)
 	# A displayed tick is old by downstream transit plus interpolation when sampled,
 	# then by upstream transit and queue age when consumed: a full round trip in total.
 	var expected := now - (Clock.DELAY + rtt) * rate - queued
@@ -124,9 +129,9 @@ func _remove(body: PhysicsBody3D) -> void:
 func seal(tick: int, avatars: Dictionary) -> void:
 	if tick <= newest:
 		return
-	while not _retired.is_empty() and _retired.front().removed <= tick - HISTORY:
+	while not _retired.is_empty() and _retired.front().removed <= tick - _size:
 		_retired.pop_front()
-	while not _missing_intervals.is_empty() and _missing_intervals.front().y <= tick - HISTORY:
+	while not _missing_intervals.is_empty() and _missing_intervals.front().y <= tick - _size:
 		_missing_intervals.pop_front()
 	var frame := {}
 	for body: PhysicsBody3D in _bodies:
@@ -135,21 +140,21 @@ func seal(tick: int, avatars: Dictionary) -> void:
 			var sample := hull.capture(avatar)
 			if sample:
 				frame[hull] = sample
-	_frames[tick % HISTORY] = frame
-	_ticks[tick % HISTORY] = tick
+	_frames[tick % _size] = frame
+	_ticks[tick % _size] = tick
 	newest = tick
 	if _first_tick < 0:
 		_first_tick = tick
 
 
 func oldest() -> int:
-	return maxi(_first_tick, newest - HISTORY + 1)
+	return maxi(_first_tick, newest - _size + 1)
 
 
 func _frame(tick: int) -> Dictionary:
-	if tick < 0 or _ticks[tick % HISTORY] != tick:
+	if tick < 0 or _ticks[tick % _size] != tick:
 		return {}
-	return _frames[tick % HISTORY]
+	return _frames[tick % _size]
 
 
 func close() -> void:
@@ -169,11 +174,13 @@ func close() -> void:
 	newest = -1
 
 
-func _init(root: Node) -> void:
+func _init(root: Node, cap := CAP_SECONDS) -> void:
+	cap_seconds = clampf(cap, 0.0, MAX_CAP_SECONDS)
+	_size = maxi(HISTORY, ceili(cap_seconds * Engine.physics_ticks_per_second) + 20)
 	_root = root
 	_root.get_tree().node_added.connect(_node_added)
-	_frames.resize(HISTORY)
-	_ticks.resize(HISTORY)
+	_frames.resize(_size)
+	_ticks.resize(_size)
 	_ticks.fill(-1)
 
 
@@ -194,7 +201,7 @@ func trace(
 	if (
 		frame.is_empty()
 		or upper.is_empty()
-		or newest - tick > Engine.physics_ticks_per_second * CAP_SECONDS
+		or newest - tick > Engine.physics_ticks_per_second * cap_seconds
 	):
 		return {"outcome": "missing_frame"}
 	for interval in _missing_intervals:
