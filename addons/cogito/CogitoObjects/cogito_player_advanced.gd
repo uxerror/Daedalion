@@ -935,6 +935,13 @@ func _on_sliding_timer_timeout():
 	is_free_looking = false
 
 
+func present_roll_ticks(ticks: int, duration: int) -> void:
+	if animationPlayer.current_animation != &"roll":
+		animationPlayer.play(&"roll", -1.0, 0.0)
+	var phase := Movement.Roll.phase(ticks, duration)
+	animationPlayer.seek(phase * animationPlayer.get_animation(&"roll").length, true)
+
+
 func reset_roll_presentation() -> void:
 	if animationPlayer.current_animation == &"roll":
 		animationPlayer.play(&"RESET")
@@ -1998,7 +2005,9 @@ func _on_rolling_state_entered() -> void:
 	if authority_movement:
 		authority_movement.mode_eye(self, true)
 		_motion.roll_ticks = authority_movement.profile.roll_duration_ticks
-	animationPlayer.play("roll")
+		present_roll_ticks(_motion.roll_ticks, authority_movement.profile.roll_duration_ticks)
+	else:
+		animationPlayer.play("roll")
 	try_crouch = true
 	state_chart.send_event("crouch")
 
@@ -2013,7 +2022,8 @@ func _on_rolling_state_exited() -> void:
 func _on_rolling_state_physics_processing(delta: float) -> void:
 	var finished := is_roll_animation_finished
 	if authority_movement:
-		_motion.roll_ticks = maxi(0, _motion.roll_ticks - 1)
+		_motion.roll_ticks = Movement.Roll.remaining(_motion.roll_ticks)
+		present_roll_ticks(_motion.roll_ticks, authority_movement.profile.roll_duration_ticks)
 		finished = _motion.roll_ticks == 0
 	if finished:
 		is_roll_animation_finished = false

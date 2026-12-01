@@ -424,6 +424,8 @@ func _publish(actor: CogitoPlayerAdvanced, s: CogitoMovementState, tick: Tick) -
 		actor.state_chart.send_event("grounded")
 	if s.mode != int(actor.current_moving_state):
 		actor.state_chart.send_event(EVENTS[s.mode])
+	if s.mode == MODE.ROLLING:
+		actor.present_roll_ticks(s.roll_ticks, profile.roll_duration_ticks)
 	actor.current_speed = s.current_speed
 	actor.current_lerp_speed = s.current_lerp_speed
 	actor.was_in_air = s.was_in_air

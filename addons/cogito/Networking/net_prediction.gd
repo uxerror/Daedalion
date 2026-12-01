@@ -97,6 +97,11 @@ var support_display_offset := Vector3.ZERO
 var hard_resets := 0
 ## Optional timing for the process measurement fixture, in microseconds per owner tick.
 var measure_replay := false
+## Optional qualification probe, evaluated only on an eligible, nonempty replay suffix.
+var force_measurement: Callable
+var measured_forced := false
+var measurement_frame := -1
+var live_usec := 0
 var measured_resets := 0
 var measured_resumes := 0
 var measured_reasons := {}
@@ -474,8 +479,11 @@ func begin_tick() -> void:
 	var correction_start := Time.get_ticks_usec() if measure_replay and queued else 0
 	replay_usec = 0
 	replay_steps = -1
+	measured_forced = false
 	compared_post = false
 	if measure_replay:
+		live_usec = 0
+		measurement_frame = Engine.get_physics_frames()
 		correction_usec = 0
 		replay_step_times.clear()
 	solver.prepare()
@@ -521,6 +529,9 @@ func begin_tick() -> void:
 	var matched := _matches(block, previous, post) and record_history.matches(block)
 	if matched and solver.room.contact_set:
 		matched = solver.room.contact_set.matches(block)
+	if measure_replay and force_measurement.is_valid() and compared_post and first <= newest:
+		measured_forced = force_measurement.call(block)
+		matched = matched and not measured_forced
 	support_changed = false
 	if matched:
 		if solver.room.contact_set:
@@ -697,6 +708,7 @@ func live(raw: CogitoPlayerCommand) -> void:
 	if not contiguous or not command or newest - _floor_sequence > CAPACITY:
 		_suspend("missing_history")
 		return
+	var live_start := Time.get_ticks_usec() if measure_replay else 0
 	var was_rolling := state.mode == Solver.MODE.ROLLING
 	if not _advance(command, _observed_ticks[slot]):
 		_boundary_sequence = newest
@@ -732,7 +744,13 @@ func live(raw: CogitoPlayerCommand) -> void:
 	var vehicle := _actor.current_seat as CogitoVehicle
 	if state.is_sitting and vehicle and SeatMotion.predicts_vehicle(vehicle):
 		vehicle.vehicle_moved.emit()
+	if state.mode == Solver.MODE.ROLLING:
+		_actor.present_roll_ticks(state.roll_ticks, solver.profile.roll_duration_ticks)
+	else:
+		_actor.reset_roll_presentation()
 	_audio.observe_actor(newest, baseline.revision, state.submerged, roll_impact)
+	if measure_replay:
+		live_usec = Time.get_ticks_usec() - live_start
 
 
 func _clip_offset() -> void:

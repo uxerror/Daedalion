@@ -22,7 +22,9 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 - Held objects follow the local hand with the offline spring response. Players can rotate, throw and drag a corpse by the hips or neck while the server validates the grant. [Carry and release](networking.md#carry-release-and-grip-transfer-ns5-protocol-26).
 
 - Dedicated and listen servers run fixed-tick movement for the shipped Advanced prefab by default. Clients can opt out independently. See [owner prediction](networking.md#owner-prediction-and-replay-pr3pr8).
-- The [release measurement](testing.md#release-measurement) records tick time, replay cost, corrections and payload rates in both demo scenes.
+- The resumable release gate measures both demo rooms, contact, carry, contested props, corpse motion, driving and fire. It publishes per-cell CPU and bandwidth margins and a reconnect/travel soak. [Qualification commands and sandbox results](testing.md#release-measurement).
+- Reconnecting players no longer leave profiles for freed automatic pickup areas on observing clients.
+- Owner and observer roll animations now follow the simulated roll phase through corrections. The offline clip uses its existing finish callback.
 
 ## Fixed
 

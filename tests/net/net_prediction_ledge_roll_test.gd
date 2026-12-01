@@ -238,3 +238,23 @@ func _measure(mode: int, rtt: int) -> void:
 	}
 	print("PR7 LANE ", MODE.keys()[mode], " ", rtt, " ", JSON.stringify(row))
 	assert_float(p95).is_less_equal(0.02)
+
+
+func test_owner_roll_clip_recovers_phase_on_next_live_tick() -> void:
+	await _ticks(45)
+	await _stage_volume(Vector3(0, 6, 0))
+	var prediction := _owner.prediction
+	for tick in 160:
+		await _ticks(1)
+		if prediction.state.mode == MODE.ROLLING and prediction.state.roll_ticks < 45:
+			var animator := _owner.actor.animationPlayer
+			animator.seek(0.0, true)
+			await _ticks(1)
+			var remaining := prediction.state.roll_ticks
+			var seconds := animator.get_animation(&"roll").length
+			var expected := (
+				seconds * (1.0 - float(remaining) / prediction.solver.profile.roll_duration_ticks)
+			)
+			assert_float(animator.current_animation_position).is_equal_approx(expected, 0.02)
+			return
+	fail("No owner roll during landing")

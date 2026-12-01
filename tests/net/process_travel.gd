@@ -29,6 +29,7 @@ var _probe_last := 0.0
 var _probe_tick := 0
 var _probe_direction := 0
 var _lift_probe := {}
+var _soak: RefCounted
 
 
 ## Hold action-result delivery across both paths while the rest of the session keeps polling.
@@ -57,6 +58,13 @@ class VolumeDriver:
 				cmd.add_edge(CogitoPlayerCommand.Action.JUMP)
 			if lift_jump_ticks >= 6:
 				phase = "lift_exit"
+		elif phase == "soak_carry":
+			cmd.yaw += sin(seq * 0.035) * 0.2
+		elif phase == "soak_fire":
+			cmd.held = (
+				(1 << CogitoPlayerCommand.Action.PRIMARY)
+				| (1 << CogitoPlayerCommand.Action.SECONDARY)
+			)
 		elif phase == "bank":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
@@ -122,6 +130,8 @@ class PredictionRoute:
 
 
 func _ready() -> void:
+	if "ns9-soak" in OS.get_cmdline_user_args():
+		_soak = preload("soak_probe.gd").new()
 	process_priority = 100
 	if CogitoNet.is_server():
 		var lane := Scripted.LANE if "ns3" in OS.get_cmdline_user_args() else LOBBY
@@ -171,7 +181,11 @@ func _physics_process(_delta: float) -> void:
 
 
 func _apply(cmd: Dictionary, travel: Node) -> void:
-	if cmd.op == "external_measure":
+	if cmd.op == "soak_audit":
+		print("NET SOAK PROFILES ", JSON.stringify(_soak.profile_census(travel)))
+	elif cmd.op == "soak_desync":
+		_soak.inject_desync = true
+	elif cmd.op == "external_measure":
 		if not _external:
 			_external = External.new()
 		_external.start(CogitoNet.local_player())
@@ -267,6 +281,9 @@ func _apply(cmd: Dictionary, travel: Node) -> void:
 			var endpoint: Node = travel.endpoint_for(record.player_id)
 			var root: Node3D = endpoint.active_level()
 			var actor: CogitoPlayerAdvanced = endpoint.avatar_for(record.player_id).actor
+			if cmd.op in ["soak_fire", "soak_prop", "soak_carry"]:
+				_soak.stage(endpoint, actor, cmd.op)
+				return
 			if cmd.op in ["cross", "cross_pending"]:
 				_previous_tick = Time.get_ticks_usec()
 				_max_gap = 0
@@ -368,6 +385,8 @@ func _sample(travel: Node) -> void:
 		scopes[record.display_name] = [entry.lifetime, entry.revision]
 		if record.player_id == CogitoNet.local_player_id():
 			local_name = record.display_name
+		if _soak and _soak.inject_desync and record.display_name == "Ben":
+			avatar.position.x += 1.0
 		var p := avatar.position
 		modes[record.display_name] = CogitoMovementState.Mode.keys()[avatar.current_moving_state]
 		actors[record.display_name] = [endpoint.world.entities.level_key, p.x, p.y, p.z]
@@ -441,6 +460,9 @@ func _sample(travel: Node) -> void:
 			and player.current_moving_state == CogitoPlayerAdvanced.MovingState.Idle
 			and player.velocity.length() < 0.01
 		)
+	if _soak:
+		data.soak = _soak.sample(travel, player)
+		data.route_rest = data.soak.rest
 	if player and player.owner_prediction:
 		data.suspensions = player.owner_prediction.reasons
 	print("NET POS ", JSON.stringify(data))

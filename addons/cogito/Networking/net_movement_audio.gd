@@ -64,7 +64,6 @@ func observe(
 		return
 	_previous = frame
 	if is_finite(roll_impact) and (last.is_empty() or last.moving != MODE.ROLLING):
-		_actor.animationPlayer.play(&"roll")
 		_landing(roll_impact, frame.position)
 	if last.is_empty() or Snapshot.discontinuous(last, frame):
 		_phase = 0.0

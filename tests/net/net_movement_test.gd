@@ -144,3 +144,12 @@ func test_alignment_apply_hold_skip_expire_and_wrap() -> void:
 		assert_int(wrapped.last_fresh_sequence).is_equal(base + 1)
 		assert_int(wrapped.discontinuities).is_zero()
 	assert_int(SOURCE.unwrap(0x80000000, 0)).is_equal(-0x80000000)
+
+
+func test_observer_roll_phase_follows_displayed_tick() -> void:
+	var timeline := SNAPSHOT.new()
+	timeline.push(_frame(40, 1).merged({"roll_phase": 0.1}))
+	timeline.push(_frame(46, 1).merged({"roll_phase": 0.2}))
+	assert_float(timeline.at_tick(43, 60).roll_phase).is_equal_approx(0.15, 0.00001)
+	timeline.push(_frame(47, 1))
+	assert_bool(timeline.at_tick(47, 60).has("roll_phase")).is_false()

@@ -22,7 +22,7 @@ static func roll_phase(actor: CogitoPlayerAdvanced) -> float:
 	):
 		return -1.0
 	var duration := actor.authority_movement.profile.roll_duration_ticks
-	return 1.0 - float(actor._motion.roll_ticks) / maxi(1, duration)
+	return CogitoMovementStep.Roll.phase(actor._motion.roll_ticks, duration)
 
 
 ## Captures the simulated pose after movement. Revision changes force even a small teleport.
@@ -153,6 +153,8 @@ func at_tick(tick: float, rate: int) -> Dictionary:
 				else:
 					pose.erase("support")
 					pose.erase("footing")
+			if before.has("roll_phase") and after.has("roll_phase"):
+				pose.roll_phase = lerpf(before.roll_phase, after.roll_phase, weight)
 			pose.yaw = lerp_angle(before.yaw, after.yaw, weight)
 			pose.neck = lerp_angle(before.neck, after.neck, weight)
 			pose.pitch = lerpf(before.pitch, after.pitch, weight)

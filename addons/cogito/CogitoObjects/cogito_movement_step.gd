@@ -100,6 +100,12 @@ class Ledge:
 
 
 class Roll:
+	static func remaining(ticks: int) -> int:
+		return maxi(0, ticks - 1)
+
+	static func phase(ticks: int, duration: int) -> float:
+		return clampf(1.0 - float(ticks) / maxi(1, duration), 0.0, 1.0)
+
 	static func starts(impact: Landing, disabled: bool) -> bool:
 		return impact == Landing.HARD and not disabled
 

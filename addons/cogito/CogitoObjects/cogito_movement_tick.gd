@@ -384,7 +384,7 @@ func finish(
 	elif s.mode in [MODE.AIR_CONTROL, MODE.JUMPING, MODE.FREE_FALL]:
 		_air(s, p, cmd, dt)
 	elif s.mode == MODE.ROLLING and s.on_floor:
-		s.roll_ticks = maxi(0, s.roll_ticks - 1)
+		s.roll_ticks = Step.Roll.remaining(s.roll_ticks)
 		if s.roll_ticks == 0:
 			finished_roll = true
 			s.mode = MODE.IDLE

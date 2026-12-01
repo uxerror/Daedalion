@@ -55,6 +55,11 @@ func _process(_delta: float) -> void:
 		and not CogitoSceneManager.is_currently_loading
 	):
 		_await_solo = false
+		var actor := CogitoSceneManager.get_player() as CogitoPlayerAdvanced
+		if CogitoNet.is_online() or not actor or actor.owner_prediction or actor.authority_movement:
+			push_error("New game retained network movement after disconnect")
+			get_tree().quit(2)
+			return
 		print("NET SOLO READY")
 	var path := _control.path_join("menu.request")
 	if not FileAccess.file_exists(path):

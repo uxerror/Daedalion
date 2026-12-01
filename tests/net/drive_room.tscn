@@ -1,0 +1,11 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/net/grip_room.tscn" id="room"]
+[ext_resource type="PackedScene" path="res://tests/net/two_seat_vehicle.tscn" id="vehicle"]
+
+[node name="DriveRoom" instance=ExtResource("room")]
+
+[node name="Vehicle" parent="." instance=ExtResource("vehicle")]
+position = Vector3(-3, 1, 2)
+disable_on_jump = false
+freeze = true

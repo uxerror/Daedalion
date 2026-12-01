@@ -50,6 +50,10 @@ func test_authority_push_while_turning_in_air() -> void:
 	_client.player_world._process(0.30)
 	assert_float(_owner.prediction.render_offset.length()).is_less(0.01)
 	print("PR3 DECAY ", offset, " -> ", _owner.prediction.render_offset.length())
+	_owner.prediction.render_offset = Vector3.RIGHT * 0.25
+	_owner.prediction.render(0.25)
+	print("NS9 DECAY ", _owner.prediction.render_offset.length())
+	assert_float(_owner.prediction.render_offset.length()).is_less(0.01)
 	_driver.walking = false
 	_driver.turn = 0
 	await _ticks(100)
@@ -524,3 +528,16 @@ func test_mixed_owner_record_and_avatar_replay_identical_suffix() -> void:
 		assert_bool(_owner.prediction.record_history.current.has(key)).is_false()
 		return
 	fail("No mixed checkpoint with a command suffix")
+
+
+func test_client_spawn_keeps_only_live_simulation_profiles() -> void:
+	var authority_zone := _authority.actor.get_node("AutoPickUpZone")
+	var server_profiles = _server.player_world.world.entities.simulation
+	assert_int(server_profiles.capabilities(authority_zone).size()).is_greater(0)
+	assert_bool(_owner.actor.has_node("AutoPickUpZone")).is_false()
+	var client_profiles = _client.player_world.world.entities.simulation
+	var stale := 0
+	for node in client_profiles._profiles.keys():
+		if not is_instance_valid(node):
+			stale += 1
+	assert_int(stale).is_zero()

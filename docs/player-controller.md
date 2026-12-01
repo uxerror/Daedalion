@@ -2,7 +2,7 @@ Based on the Cogito wiki page Player Controller (https://codeberg.org/Phazorknig
 
 # Player controller
 
-Instance [cogito_player_advanced.tscn](../addons/cogito/PackedScenes/cogito_player_advanced.tscn) for the first-person player. `CogitoPlayerAdvanced` is the only controller shipped in 1.3.0. Run your level over a collidable floor and tune movement in the Inspector. Mouse sensitivity and inversion also depend on the player's saved options.
+Instance [cogito_player_advanced.tscn](../addons/cogito/PackedScenes/cogito_player_advanced.tscn) for the first-person player. `CogitoPlayerAdvanced` is the only controller shipped in 1.4. Run your level over a collidable floor and tune movement in the Inspector. Mouse sensitivity and inversion also depend on the player's saved options.
 
 ## Movement and scene layout
 
@@ -39,8 +39,11 @@ solve checks distance to the top, then applies AUTO_STAND_AFTER_CLIMB and cleara
 A hard landing enters `ROLLING` unless disable_roll_anim is set. The online profile
 derives its duration in ticks from the authored first-person clip. Offline still
 exits on animation_finished at its existing chart callback. With the shipped clip and
-60 Hz physics, the golden roll spends 61 ticks in Rolling. On a local player the
-AnimationPlayer advances on idle frames, so a lower render rate can delay that exit.
+60 Hz physics, the golden roll spends 61 ticks in Rolling. In solo the AnimationPlayer
+advances on idle frames, so a lower render rate can delay that exit. Online the owner seeks
+the first-person clip from the remaining simulation ticks. The observer samples its mannequin
+clip at the roll phase interpolated on the displayed snapshot timeline. A correction can seek
+backward and a mode exit releases the clip. [NS9 controller checks](testing.md#release-measurement).
 
 For the shipped Advanced prefab the dedicated or listen server runs the fixed step by
 default. A remote owner predicts eligible ticks as soon as it has a server checkpoint.

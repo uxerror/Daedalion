@@ -2,6 +2,19 @@
 
 Daedalion 1.4 gives each admitted identity a server-owned Advanced player and private inventory. The server simulates world interactions, pickups, shared containers, vendor transactions and equipped items. It also simulates rigid bodies, grants exclusive carry and seat ownership and drives vehicles from their occupant’s movement commands. Hitscan, melee and ballistic impacts resolve in the shooter’s server world. The server owns survival meters, damage, death and individual respawns. It also owns NPC perception, combat, loot and draggable corpses. Offline death uses the existing save-slot reload screen.
 
+## Release qualification in 1.4
+
+Protocol 28 uses authority movement, owner prediction and historical hit registration by default.
+Operators can select server-pose movement with `COGITO_AUTHORITY_MOVEMENT=0`, disable local prediction
+with `COGITO_OWNER_PREDICTION=0`, or set `lag_compensation=false`. NS9 measures the defaults.
+At 150 ms the GDScript owner budget is 3 ms p95 per nonempty non-contact correction and
+10 ms for contact. At eight players the server budget is 12 ms p95 and 16.67 ms p99. Each owner
+has 12 KiB/s upstream and 64 KiB/s downstream through four players, rising to 128 KiB/s downstream
+at eight. A published cell includes its correction population, replay depth, suspension reasons,
+payload counters and margin. A full qualification requires the real-ENet matrix and soak on release
+hardware. See [running the gate and reading its report](testing.md#release-measurement).
+
+
 Listen hosts and dedicated servers publish transactional world saves on request, on a dirty autosave interval, after departures and at orderly shutdown. Reopening a named world restores its last complete generation and each returning identity's private profile.
 
 ## Multiplayer menus

@@ -1,7 +1,7 @@
 
 # Daedalion 1.4 multiplayer simulation and reconciliation
 
-**Status — NS0–NS8 implemented, 2026-12-01. The 1.4 tag is postponed.**
+**Status — NS0–NS9 tooling implemented, host qualification pending, 2026-12-01. The 1.4 tag is postponed.**
 The server decides every gameplay outcome, including movement, object motion, hits, inventory and grants.
 A client can simulate the consequences of its input immediately. The server confirms or corrects that simulation.
 A carry or driver grant permits an action. Physics and network authority stay with the server throughout.
@@ -39,10 +39,10 @@ Numbers labelled **measured here**, **archived** and **target** have different m
 
 ## 1. RC inventory and migration ledger
 
-**RC inventory: 19 distinct special treatments. NS3 absorbed 04, 05 and 10. NS4a absorbed 06–09. NS4b absorbed 01, 03, 16 and 18. NS5 absorbed 11, 12 and 17. NS6 absorbed 13, 14 and 19. NS7 absorbed 15 and completed the actor-mask checks for 18. Row 02 remains.** A numbered row is a network-specific clock, prediction branch,
+**RC inventory: 19 distinct special treatments. NS3 absorbed 04, 05 and 10. NS4a absorbed 06–09. NS4b absorbed 01, 03, 16 and 18. NS5 absorbed 11, 12 and 17. NS6 absorbed 13, 14 and 19. NS7 absorbed 15 and completed the actor-mask checks for 18. NS9 retired 02 by deriving both roll clips from the movement tick.** A numbered row is a network-specific clock, prediction branch,
 surrogate, handoff or presentation path that the implementation must replace or absorb.
 Count a shared mechanism once across all prefabs. A three-crate stack does not add three cases.
-Ordinary server transactions, authoritative AI and the missing PvP rewind feature are listed separately.
+Ordinary server transactions, authoritative AI and the PvP rewind implemented in NS8 are listed separately.
 This is an inventory of behaviors, not a count of `if` statements.
 
 ### Owner movement already working
@@ -63,14 +63,17 @@ The shared solver supports twelve on-foot leaf modes including free fall. The en
 contains the chart parents, undefined state and sitting. Both adapters use the same
 supported list in `Networking/net_prediction_step.gd`.
 
-### Open entries from the RC ledger
+### NS9 retirements
 
-The last column names the replacement class defined in section 2 and the behavior to retire.
-The offline paths mentioned in this table remain covered by the RC goldens.
+All numbered RC entries have a recorded replacement. Earlier retirements are listed below.
+These locations refer to the NS9 input at `5b039f9f`.
 
-| # | Current network treatment and evidence | Migration |
+| RC entry | Removed or replaced | Current owner |
 |---|---|---|
-| 02 | **Roll clock.** Online roll duration comes from the authored clip converted to ticks. Offline exits on `animation_finished`. `CogitoObjects/cogito_movement_profile.gd:30–36`, `docs/player-controller.md:35–43`. | Keep the Input module's tick duration. Present the animation from phase. Preserve the offline callback. |
+| 02, owner roll clip | `Networking/net_movement_audio.gd:67` started a free-running online first-person roll. | Advanced seeks the authored animation from remaining authority or owner ticks. |
+| 02, observed roll clip | `Networking/net_avatar.gd:359–375` started the mannequin at one snapshot phase and advanced its own clock. | Snapshot sampling interpolates the existing roll phase. Each displayed pose seeks the clip. |
+| 02, chart fallback | `CogitoObjects/cogito_player_advanced.gd:2014–2017` maintained its own online decrement alongside `CogitoObjects/cogito_movement_tick.gd:387`. | Both use the shared roll countdown. The offline chart still consumes the animation callback. |
+| NS1 declaration lifetime, authority-only pickup | `Networking/net_avatar.gd:143–144,158` registered the client pickup area and immediately freed it before tree entry, bypassing registry removal. | Clients strip the area ahead of registration. The authority still binds and owns pickup. Repeated visits retain the same number of live profiles. |
 
 ### NS3 retirements
 
@@ -139,7 +142,7 @@ Line numbers refer to the NS7 input at `4351ebfa`.
 ### NS8 retirements
 
 Line numbers refer to the branch input at `bc148797`. Historical hit registration
-closes the separate PvP gap. Numbered RC entry 02 remains open.
+closes the separate PvP gap. NS9 subsequently closes numbered RC entry 02.
 
 | RC entry | Removed or replaced | Current owner |
 |---|---|---|
@@ -525,6 +528,8 @@ Sources: `reports/measure-20261129T022243Z-g01x06aa.md:1–16`,
 The contact report predates the last RC contact changes. Its suspension counts establish a workload to repeat.
 A 68-byte fallback block alone is evidence of a fallback run. It cannot demonstrate a cheap predicted solve.
 
+The NS9 row in section 0 sets the binding 1.4 GDScript budgets. The following CPU and bandwidth targets guide NS10.
+
 **CPU targets.** On the agreed minimum client at 150 ms, require p95 **≤2.0 ms per nonempty owner
 correction**, including decode/install, reconstruction of query proxies, actor, wield and all Contact bodies.
 Also publish p50/p95/p99/max per correction, per replayed step and per physics tick, including zeros
@@ -583,8 +588,14 @@ profile and delete the old online path in the stage that proves its replacement.
 | **NS6 — wield and world commits · 1.4 · implemented** | L | `Networking/{net_wield,net_wield_profile,net_wield_view,net_combat_events,net_projectiles,net_spawner,net_vendor,net_elements}.gd`. Migrate fire/reload, ammo wheel, launch binding and remaining transaction presentations. | Same-tick eligible fire/reload feedback with network delivery held. Reject or interrupt without permanent ammo, ghost, beam or duplicate sound. Race pickup, dispenser and vendor stock. One impact, one recovered pickup. Verify damage, elements, death and quests through ordinary receivers. | Reload while moving, switch ammo with a full inventory, buy the last item from two windows and fire a recoverable dart. |
 | **NS7 — seats, drivers and actor contacts · 1.4 · implemented** | L | `Networking/{net_seats,net_avatar,net_players,net_npc_state}.gd`, `CogitoObjects/cogito_vehicle.gd`. Move seat-relative motion, drive and passenger presentation to declared adapters. | Driver responds in the sampled tick after grant. Contested swap has one occupant. Blocked exit resolves safely. Driver disconnect, passenger motion, remote-player masks and solid-profile NPC/player hull tests pass. | Two players contest the office chair, drive/turn with a passenger, exit by a wall and cross paths on foot. |
 | **NS8 — historical PvP queries · 1.4 · implemented** | XL | The room seals registered shapes in `Networking/{net_hit_history,net_hit_shape}.gd`. Player rifle and melee use `net_hit_query.gd` through `net_combat_events.gd` and `net_wield.gd`. Projectile and thrown-body impacts use the live authority world. | Analytic moving-target, crouch, door and carried-shield fixtures agree with recorded historical geometry. Bound old/future stamps. No cross-life hit, missing-cover passthrough, double damage or live-world transform change. Friendly fire on/off and listen/dedicated agree. | Strafe and shoot both ways at LAN and WAN RTT, raise/lower a box as cover and close a door across the shot. |
-| **NS9 — release qualification · 1.4** | M | `tools/{check.sh,check_multiplayer.py}`, `tests/net/process_measure.gd`, `docs/{networking,testing,player-controller}.md`, MP11 report table. Remove superseded online branches. | Full gates, soak, hardware matrix and offline digest pass. Publish CPU, bytes, correction populations, overflow and scene counts. Ship defaults on. No tag with a failed functional, PvP or budget gate. | Maintainer signs both topologies at 16 and 150 ms, compares captures with NS0 and checks solo/new game after disconnect. |
+| **NS9 — release qualification · 1.4 · implemented, pending host matrix** | M | `tools/{release_gate,release_soak}.py`, per-cell Markdown/JSON and resumable ENet matrix, offline digests and RC 02 retirement. [MP11 sandbox measurements](../testing.md#ns9-sandbox-proof). | Full gates, soak, hardware matrix and offline digest pass. Publish CPU, bytes, correction populations, overflow and scene counts. Ship defaults on. No tag with a failed functional, PvP or budget gate. | Maintainer signs both topologies at 16 and 150 ms, compares captures with NS0 and checks solo/new game after disconnect. |
 | **NS10 — optional native backend and sectors · 2.0** | XL | A profile-selected native physics predictor if justified, plus sector-backed registry bindings under the world-streaming plan. | Prove private stepping, full state restoration, cross-build correction bounds, export support and end-to-end cost before selecting native physics for a profile. Rerun the same 1.4 contracts. | Repeat stack, vehicle, shield and grip tests across a streamed sector boundary. |
+
+**NS9 release blocker.** On the file transport the Laboratory authority exits with SIGABRT after
+20 accepted rifle hits against Wall89 in a single binding, without travel or reconnect. The same
+32-shot diagnostic completes with lag compensation disabled. The qualification gate keeps this case
+independent of churn and the smaller fire fixture. Protocol 28 and the shipped defaults remain in
+effect. Reproduce the sustained-fire case on release hardware before sign-off.
 
 **Protocol.** NS1 bumped `NetConfig.PROTOCOL_VERSION` **20 → 21**. Body batches carry the receiver's room subscription and the same authority tick as avatars and support segments. The v5 owner
 checkpoint remains 68 B (core) or 568 B (full). See the [NS1 audit and measurements](../testing.md#ns1-declarations-and-room-observation).
@@ -754,6 +765,6 @@ travelled 2.79 m. Empty correction populations have no percentile. See the
 | Collider fidelity for unusual content | Exact static/track geometry for the shipped rooms, convex hulls for movable props, bounded angular checks and a reduced corpse grip. A game's explicitly Observed procedural object supplies a conservative collision proxy. |
 | Fairness behind cover | Start with 100 ms interpolation, 200 ms hard rewind and historical moving cover. Publish a histogram of allowed shot ages. Evaluate a shorter cap in blind PvP tests before changing it. |
 | Avatar body blocking | Preserve shipped pass-through for player locomotion and independent hittable player shapes. Opt-in solid profiles must pass head-on and doorway contention tests. |
-| Eight-player traffic and hardware | Treat 64 KiB/s as a target requiring work. The archive exceeds it. Publish measured supported load and any proposed budget change for explicit sign-off before tagging. |
+| Eight-player traffic and hardware | The 1.4 provisional ceiling at eight is 128 KiB/s downstream per owner. The 64 KiB/s native target requires work. The archive exceeds it. Publish measured supported load and any proposed budget change for explicit sign-off before tagging. |
 | Content and version upgrades | Preserve old solo and multiplayer saves. Resolve saved stable IDs and rebase motion on load. Require matching live schemas. Retire all prediction, effects and hit history at binding/lifetime changes. |
 | Scope of 2.0 | Defer native arbitrary-joint prediction, sector streaming and tooling for additional game profiles. The declaration contract, carry, contacts, moving supports, driving, unified feedback and PvP rewind ship in 1.4. |

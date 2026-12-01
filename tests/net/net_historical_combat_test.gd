@@ -128,6 +128,28 @@ func test_retired_life_missing_cover_melee_and_binding() -> void:
 	assert_int(history.newest).is_equal(-1)
 
 
+## Regression: every query used to add and free Jolt bodies in the private space; the
+## leaked broad-phase nodes aborted the dedicated server after about 20 Laboratory shots.
+func test_repeated_queries_reuse_proxies() -> void:
+	_open(false, {"lag_compensation": true})
+	var room := _server.player_world
+	var target := room.avatar_for(_other.local_player_id())
+	target.actor.global_position = MID
+	var history := room.world.hit_history
+	history.seal(60, room._avatars)
+	history.seal(61, room._avatars)
+	var first := history.trace(_actor, START, END, 60.5, room._avatars, false)
+	var proxies: Dictionary = history._proxies.duplicate(true)
+	assert_bool(proxies.is_empty()).is_false()
+	for shot in 3000:
+		var hit := history.trace(_actor, START, END, 60.5, room._avatars, shot % 2 == 1)
+		assert_str(hit.outcome).is_equal("intersection")
+	assert_object(first.collider).is_same(target.actor)
+	assert_int(history._proxies.size()).is_equal(proxies.size())
+	for hull: Variant in proxies:
+		assert_bool(history._proxies[hull].rid == proxies[hull].rid).is_true()
+
+
 func test_policy_and_duplicate_at_commit(
 	friendly: bool, _test_parameters := [[true], [false]]
 ) -> void:

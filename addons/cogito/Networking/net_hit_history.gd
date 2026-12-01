@@ -8,6 +8,7 @@ const Clock := preload("net_room_clock.gd")
 const CAP_SECONDS := 0.2
 const HISTORY := 32
 const MAX_CAP_SECONDS := 1.0
+const PARKED := Transform3D(Basis.IDENTITY, Vector3(0, -100000, 0))
 
 ## Server setting max_rewind_ms; the ring keeps bracket frames beyond the cap.
 var cap_seconds := CAP_SECONDS
@@ -22,6 +23,9 @@ var _bodies := {}
 var _live_only := {}
 var _missing_intervals: Array[Vector2i] = []
 var _retired: Array[Hull] = []
+## One persistent static proxy per hull. Adding and removing Jolt bodies per query leaks
+## broad-phase nodes in this never-stepped space until QuadTree::AllocateNode aborts.
+var _proxies := {}
 
 
 static func view_time(
@@ -130,7 +134,7 @@ func seal(tick: int, avatars: Dictionary) -> void:
 	if tick <= newest:
 		return
 	while not _retired.is_empty() and _retired.front().removed <= tick - _size:
-		_retired.pop_front()
+		_free_proxy(_retired.pop_front())
 	while not _missing_intervals.is_empty() and _missing_intervals.front().y <= tick - _size:
 		_missing_intervals.pop_front()
 	var frame := {}
@@ -168,6 +172,8 @@ func close() -> void:
 	_missing_intervals.clear()
 	_bodies.clear()
 	_root = null
+	for hull: Hull in _proxies.keys():
+		_free_proxy(hull)
 	_frames.clear()
 	_ticks.fill(-1)
 	_retired.clear()
@@ -217,16 +223,15 @@ func trace(
 	var proxies := {}
 	var exclude: Array[RID] = [shooter.get_rid()]
 	var fraction := tick - lower
+	for hull: Hull in _proxies:
+		_park(_proxies[hull].rid)
 	for hull: Hull in frame:
 		var sample: Hull.Sample = frame[hull]
 		if not sample.enabled or not hull.layer or is_same(hull.body, shooter):
 			continue
-		var rid := PhysicsServer3D.body_create()
-		PhysicsServer3D.body_set_mode(rid, PhysicsServer3D.BODY_MODE_STATIC)
-		PhysicsServer3D.body_add_shape(rid, sample.shape.get_rid())
+		var rid := _proxy(hull, sample.shape)
 		var pose := sample.at(upper.get(hull), fraction)
 		PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM, pose)
-		PhysicsServer3D.body_set_space(rid, _world.space)
 		proxies[rid] = hull
 	for body: PhysicsBody3D in _bodies:
 		var complete: bool = not _bodies[body].is_empty()
@@ -260,5 +265,31 @@ func trace(
 		result.first_blocker = hull.label
 		result.outcome = "intersection" if result.collider else "retired"
 	for rid: RID in proxies:
-		PhysicsServer3D.free_rid(rid)
+		_park(rid)
 	return result
+
+
+func _proxy(hull: Hull, shape: Shape3D) -> RID:
+	var proxy: Dictionary = _proxies.get(hull, {})
+	if proxy.is_empty():
+		proxy = {"rid": PhysicsServer3D.body_create(), "shape": null}
+		PhysicsServer3D.body_set_mode(proxy.rid, PhysicsServer3D.BODY_MODE_STATIC)
+		_park(proxy.rid)
+		PhysicsServer3D.body_set_space(proxy.rid, _world.space)
+		_proxies[hull] = proxy
+	if proxy.shape != shape:
+		PhysicsServer3D.body_clear_shapes(proxy.rid)
+		PhysicsServer3D.body_add_shape(proxy.rid, shape.get_rid())
+		proxy.shape = shape
+	return proxy.rid
+
+
+static func _park(rid: RID) -> void:
+	PhysicsServer3D.body_set_state(rid, PhysicsServer3D.BODY_STATE_TRANSFORM, PARKED)
+
+
+func _free_proxy(hull: Hull) -> void:
+	var proxy: Dictionary = _proxies.get(hull, {})
+	if not proxy.is_empty():
+		PhysicsServer3D.free_rid(proxy.rid)
+		_proxies.erase(hull)

@@ -21,7 +21,7 @@ import sys
 import tempfile
 import threading
 import time
-from collections import deque
+from collections import OrderedDict, deque
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -122,7 +122,7 @@ def offline_grip(route, seconds, directory):
     return grip_summary(data["grip"], data["phases"], data["first_sequence"])
 
 
-def trace_gate(frames, reference, distance=math.dist):
+def trace_gate(frames, reference, distance=math.dist, measured=None):
     """Compare submitted attachment positions at the same input sequence in two processes."""
     offline = {frame[4]: frame[2] for frame in reference}
     phases = {}
@@ -138,6 +138,8 @@ def trace_gate(frames, reference, distance=math.dist):
     if set(phases) != required:
         raise CheckFailed(f"incomplete carry trace: {sorted(phases)}")
     stats = {phase: percentiles(values, 6) for phase, values in phases.items()}
+    if measured is not None:
+        measured.update(stats)
     if any(max(v) > 5 or sorted(v)[math.ceil(.95 * len(v)) - 1] > 2 for v in phases.values()):
         raise CheckFailed(f"carry vs offline (cm): {stats}")
     # Inject a displaced display only. A mesh-to-itself metric would also accept this probe.
@@ -148,8 +150,8 @@ def trace_gate(frames, reference, distance=math.dist):
     return stats
 
 
-def qualify_carry(frames, reference):
-    stats = trace_gate(frames, reference)
+def qualify_carry(frames, reference, measured=None):
+    stats = trace_gate(frames, reference, measured=measured)
     frozen = [[stamp, phase, frames[0][2], hand, tick, cm]
               for stamp, phase, _, hand, tick, cm in frames]
     for label, rows, metric in (("frozen", frozen, math.dist),
@@ -231,9 +233,9 @@ def check_rc_route(run):
                               f"wall ticks {run['wall_ticks']}, throws {run['throws']}")
     if route == "carry" and run["prediction_requested"] and run["kernel_requested"]:
         frames = owner["local_grip_frames"]
-        stats = qualify_carry(frames, run["offline_grip"]["frames"])
-        owner["offline_error_cm"] = stats
+        stats = qualify_carry(frames, run["offline_grip"]["frames"], owner.setdefault("offline_error_cm", {}))
         penetration = max((max(0, -6.925 - (row[2][2] - .5)) for row in frames), default=0)
+        owner["penetration_m"] = penetration
         if penetration > .005:
             raise CheckFailed(f"wall penetration {penetration} m")
         stamps = owner["withheld_ticks"]
@@ -243,7 +245,8 @@ def check_rc_route(run):
         start = next(i for i, row in enumerate(frames) if row[4] >= 73)
         turn = frames[start:start + 3]
         next_frame = next((row for row in turn[1:] if row[4] > turn[0][4]), None)
-        if not next_frame or next_frame[2][2] >= turn[0][2][2]:
+        owner["turn_responded_next_frame"] = bool(next_frame and next_frame[2][2] < turn[0][2][2])
+        if not owner["turn_responded_next_frame"]:
             raise CheckFailed(f"first turn did not respond by the next frame: {turn}")
         print(f"NS5 carry RTT {run['rtt_ms']} offline cm {stats} penetration {penetration:.6f} m; "
               "frozen/self controls rejected", flush=True)
@@ -374,7 +377,7 @@ def report_measurements(reports):
     print("PASS measurement:", root.with_suffix(".json").relative_to(ROOT))
 
 
-def enet_payload(data):
+def enet_segments(data, reliable_history=None):
     """Count data segments in an uncompressed ENet datagram, excluding protocol headers."""
     command_sizes = (0, 8, 48, 44, 8, 4, 6, 8, 24, 8, 12, 16, 24)
     payload_offsets = {6: 4, 7: 6, 8: 6, 9: 6, 12: 6}
@@ -382,7 +385,7 @@ def enet_payload(data):
     if header & 0x4000:
         raise ValueError("cannot meter a compressed ENet packet")
     pos = 4 if header & 0x8000 else 2
-    total = 0
+    total = fragments = retransmitted = 0
     while pos < len(data):
         command = data[pos] & 15
         if not 0 < command < len(command_sizes):
@@ -391,11 +394,25 @@ def enet_payload(data):
         if command in payload_offsets:
             offset = pos + payload_offsets[command]
             length = int.from_bytes(data[offset:offset + 2], "big")
+        if reliable_history is not None and command in (6, 8):
+            # Reliable sequence numbers are per channel. ENet assigns each fragment its own number.
+            key = data[pos+1:pos+4]
+            if key in reliable_history:
+                retransmitted += length
+                reliable_history.move_to_end(key)
+            reliable_history[key] = True
+            if len(reliable_history) > 32768:
+                reliable_history.popitem(last=False)
+        fragments += command in (8, 12)
         total += length
         pos += command_sizes[command] + length
     if pos != len(data):
         raise ValueError("incomplete ENet datagram")
-    return total
+    return total, fragments, retransmitted
+
+
+def enet_payload(data):
+    return enet_segments(data)[0]
 
 
 class DelayRelay:
@@ -413,8 +430,14 @@ class DelayRelay:
         self.owner = None
         self.meter_until = 0
         self.meter_error = None
+        self.admitting = True
+        self.entry_payload = [0, 0]
+        self.retransmitted = [0, 0]
+        self.reliable_history = [OrderedDict(), OrderedDict()]
         self.withhold_downstream = None
         self.payload = [0, 0]
+        self.fragments = [0, 0]
+        self.datagram_bytes = [0, 0]
         self.profile(0)
         self.thread = threading.Thread(target=self.forward, daemon=True)
         self.thread.start()
@@ -425,6 +448,9 @@ class DelayRelay:
                      [random.Random(140), random.Random(141)], [[0.0, 0], [0.0, 0]])
 
     def meter(self, seconds):
+        self.admitting = False
+        if seconds > 0:
+            self.link = (*self.link[:3], [[0.0, 0], [0.0, 0]])
         self.meter_until = time.monotonic() + seconds
 
     def _deliver(self, now):
@@ -441,9 +467,17 @@ class DelayRelay:
         if source != self.server:
             self.owner = source
         down = int(source == self.server)
-        if time.monotonic() < self.meter_until:
+        admitting = self.admitting
+        if admitting or time.monotonic() < self.meter_until:
             try:
-                self.payload[down] += enet_payload(data)
+                payload, fragments, retransmitted = enet_segments(data, self.reliable_history[down])
+                if admitting:
+                    self.entry_payload[down] += payload
+                else:
+                    self.payload[down] += payload
+                    self.fragments[down] += fragments
+                    self.retransmitted[down] += retransmitted
+                    self.datagram_bytes[down] += len(data)
             except ValueError as error:
                 self.meter_error = str(error)
         dest = self.owner if down else self.server
@@ -500,7 +534,7 @@ class Role:
             os.getenv("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),
             "--max-fps", "60", *args,
         ]
-        if "--travel" in args and args[args.index("--role") + 1] in ("authority", "host"):
+        if "--travel" in args and "ns9-soak" not in args and args[args.index("--role") + 1] in ("authority", "host"):
             if hasattr(os, "sched_getaffinity") and shutil.which("taskset"):
                 cpu = min(os.sched_getaffinity(0))
                 cmd = ["taskset", "-c", str(cpu), *cmd]
@@ -837,7 +871,8 @@ class Scenario:
             if math.dist(held["crate"], rest["crate"]) < 1.0:
                 raise CheckFailed("thrown crate did not travel")
             for viewer in (a, b):
-                self.sample(viewer, lambda s: math.dist(s["crate"], rest["crate"]) < 0.035)
+                arrived = self.sample(viewer, lambda s: math.dist(s["crate"], rest["crate"]) < 0.035)
+                print("NS9 thrown_m", math.dist(arrived["crate"], rest["crate"]), flush=True)
 
         stage("carry")
         starts = {r: r.samples[-1] for r in (a, b)}
@@ -1110,6 +1145,10 @@ class Scenario:
             dot = abs(sum(a * b for a, b in zip(bone[3:], target[3:])))
             if math.dist(bone[:3], target[:3]) >= 0.02 or dot < math.cos(math.radians(1.5)):
                 return False
+        pairs = list(zip(bones, expected))
+        metres = max(math.dist(a[:3], b[:3]) for a, b in pairs)
+        cosine = min(abs(sum(x*y for x, y in zip(a[3:], b[3:]))) for a, b in pairs)
+        print("NS9 corpse_m_deg", metres, math.degrees(2 * math.acos(min(1, cosine))), flush=True)
         return True
 
     def npc(self, listen):
@@ -1624,6 +1663,8 @@ class Scenario:
         (world / "kick.request").write_text("Ada")
         event(self.server, "NET KICK OK")
         event(client, "NET MAIN Kicked by host")
+        click(client, "solo")
+        event(client, "NET SOLO READY")
         self.stop(client)
         print("PASS menu rejoin, live roster, host kick, host restart, solo, tree shutdown and dedicated kick")
 
@@ -2154,7 +2195,8 @@ class Scenario:
             for relay in relays:
                 relay.meter(0)
 
-    def measure(self, players, rtt, seconds, route, topology="dedicated"):
+    def measure(self, players, rtt, seconds, route, topology="dedicated", *, scene_filter=None,
+                qualification=False):
         targeted = route in (*PROP_ROUTES, "sofa")
         reports = []
         scenes = ("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")
@@ -2166,6 +2208,8 @@ class Scenario:
             scenes = ("grip_room",)
         elif route == "sofa":
             scenes = ("COGITO_3_Lobby",)
+        if scene_filter:
+            scenes = (scene_filter,)
         for scene in scenes:
             self.timeout_seconds = 90 + seconds + 6 * players
             self.deadline = time.monotonic() + self.timeout_seconds
@@ -2173,11 +2217,13 @@ class Scenario:
             if self.file_transport:
                 self.bus = self.directory / f"{scene}-{len(self.roles)}"
                 self.bus.mkdir()
-            path = ("res://tests/net/grip_room.tscn" if scene == "grip_room"
+            path = (f"res://tests/net/{scene}.tscn" if not scene.startswith("COGITO_")
                     else f"res://addons/cogito/DemoScenes/{scene}.tscn")
             extra = ("--measure-scene", path,
                      "--players", str(players), "--rtt", str(rtt), "--seconds", str(seconds),
                      "--measure-route", route, "--topology", topology)
+            if qualification:
+                extra += ("--qualify", str(qualification))
             clock = None
             if route == "carry":
                 clock = self.directory / f"clock-{len(self.roles)}"
@@ -2220,6 +2266,8 @@ class Scenario:
                 owners = []
                 for i, client in enumerate(clients):
                     data = result(client)
+                    if i == 0:
+                        first_client = data
                     if clock:
                         # The solo comparison requires one authority step for each input,
                         # including the approach and release. A repeated ack can move twice.
@@ -2238,17 +2286,30 @@ class Scenario:
                         raise CheckFailed(f"unexpected movement negotiation for P{i+1}")
                     if not data["checkpoint_bytes"] or min(data["sent_Bps"], data["received_Bps"]) <= 0:
                         raise CheckFailed(f"missing owner checkpoint or traffic for P{i+1}")
-                    if scene.endswith("Lobby") and route != "sofa" and i == 0 and data["rider_travel_m"] < 0.2:
+                    if scene.endswith("Lobby") and route not in ("sofa", "sofa_support") and i == 0 and data["rider_travel_m"] < 0.2:
                         raise CheckFailed("Lobby owner did not ride the moving lift")
                     contacts = server["contacts"].get(f"P{i+1}", [])
                     for event in data["events"]:
                         if not event["collider"]:
                             event["collider"] = next((c["collider"] for c in contacts
                                                       if c["start"] <= event["tick"] <= c["end"]), "")
+                    joined = joined_samples(server, data, f"P{i+1}")
+                    if relays:
+                        delay = relays[i].link[3]
+                        joined["link_ms"] = [round(total / n, 3) if n else None for total, n in delay]
                     owners.append({
-                        **joined_samples(server, data, f"P{i+1}"), "withheld_ticks": data["withheld_ticks"], "view_shots": data["view_shots"],
-                        "client": f"P{i+1}", "predicted_ticks": data["predicted_ticks"], "up_Bps": round(data["sent_Bps"]),
-                        "down_Bps": round(data["received_Bps"]), "checkpoint_B": data["checkpoint_bytes"],
+                        "memory_bytes": data["memory_bytes"],
+                        "forced_us": percentiles(data["forced_us"]), "live_step_us": percentiles(data["live_us"]),
+                        "forced_depth": percentiles(data["forced_depth"]),
+                        "load_ticks": data["load_ticks"], "attempts": data["attempts"],
+                        "traffic_bytes": relays[i].payload if relays else data["traffic_bytes"],
+                        "admission_payload_bytes": relays[i].entry_payload if relays else data["admission_bytes"],
+                        "retransmitted_payload_bytes": relays[i].retransmitted if relays else None,
+                        "datagram_bytes": relays[i].datagram_bytes if relays else None,
+                        "fragments": relays[i].fragments if relays else None,
+                        **joined, "withheld_ticks": data["withheld_ticks"], "view_shots": data["view_shots"],
+                        "client": f"P{i+1}", "predicted_ticks": data["predicted_ticks"], "up_Bps": data["sent_Bps"],
+                        "down_Bps": data["received_Bps"], "checkpoint_B": data["checkpoint_bytes"],
                         "replay_per_tick_us": percentiles(data["replay_us"]),
                         "replay_per_command_us": percentiles(data["step_us"]),
                         "replay_per_correction_us": percentiles(data["corrections_us"]),
@@ -2263,7 +2324,7 @@ class Scenario:
                         "camera_max_cm": data["camera_max_cm"], "owner_seconds": data["seconds"], "lift_m": round(data["rider_travel_m"], 3),
                     })
                 if targeted:
-                    result = server if topology == "listen-host" else data
+                    result = server if topology == "listen-host" else first_client
                     metrics = {k: result[k] for k in ("travel_z", "rise", "camera_max_cm", "hard_resets", "suspensions")}
                     metrics.update(pressed=server["pressed"], prop_travel=server["prop_travel"], prop_rise=server["prop_rise"],
                                    replay=percentiles(result["depth"]), corrections=percentiles(result["error_cm"]),
@@ -2284,12 +2345,15 @@ class Scenario:
                     if hasattr(os, "sched_getaffinity") else None, "godot": server["godot"],
                     "prediction_requested": os.getenv("COGITO_OWNER_PREDICTION") != "0",
                     "kernel_requested": os.getenv("COGITO_AUTHORITY_MOVEMENT") != "0",
+                    "memory_bytes": server["memory_bytes"], "load_ticks": server["load_ticks"],
                     "entities": server["entities"], "server_tick_us": percentiles(server["ticks_us"]),
                     "worst_frame_interval_us": server["worst_interval_us"], "engine_peak_us": server["engine_peak_us"],
                     "server_egress_Bps": round(egress), "clients": owners,
                 })
                 for role in reversed(roles):
                     self.stop(role)
+        if qualification:
+            return reports[0]
         for run in reports:
             check_rc_route(run)
         report_measurements(reports)
@@ -2545,8 +2609,8 @@ def main():
         parser.error("shield needs two remote players (--players 2)")
     if args.measure_route in ("carry", "shield") and args.seconds is not None and args.seconds < 7:
         parser.error("carry and shield need at least 7 seconds")
-    if args.measure_route in (*PROP_ROUTES, "sofa", "carry") and args.players != 1:
-        parser.error("a targeted route requires one remote player")
+    if args.measure_route == "carry" and args.players != 1:
+        parser.error("the command-synchronized offline carry comparison needs one owner")
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES:
         parser.error("--topology applies to targeted prop routes")
     names = [args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios

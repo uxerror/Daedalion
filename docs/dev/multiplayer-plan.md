@@ -277,12 +277,11 @@ Each row has at most two implementation batches. Sizes are relative engineering 
 | MP8 | Shared quests by default, personal opt-in, explicit party inventory policy | Resolved 2026-11-26: count disconnected holdings for uniqueness, count connected eligible members for live possession objectives, preserve already completed objectives. |
 | MP9 | One transactional generation, flat profile files, 60 s dirty autosave, checkpoint on leave, explicit solo import | MP9 has the highest data-loss impact. Require restart and fault-injection evidence for a world containing offline profiles before release. |
 | MP10 | Independent per-player travel between levels; the server keeps every occupied level live plus an emptied level for a grace period (section 0 "Levels"). A validated connector moves only the triggering player by default, with a game hook for group travel, quorum or host approval. | Slow loading, failed targets and empty servers must not deadlock travel or stall players in other levels. A listen host simulates levels it does not render; measure the cost on 1 vCPU. |
-| MP11 | Direct connections and operator-managed deployment for 1.4 | Publish the [release measurement](../testing.md#release-measurement) from `tools/check_multiplayer.py --scenario measure` with the tested player/entity counts, bandwidth, tick times, scenes and hardware. The engine transport ceiling is not a promised playable capacity. |
+| MP11 | Direct connections and operator-managed deployment for 1.4 | Publish the [release measurement](../testing.md#release-measurement) from `tools/release_gate.py` with the tested player/entity counts, bandwidth, tick times, scenes and hardware. The engine transport ceiling is not a promised playable capacity. |
 
 ### MP11 release hardware measurements
 
-**To be filled by the maintainer's hardware run.** Paste the ENet tables from
-`reports/measure-*.md` and retain their JSON companions. Run both rooms at 0, 16 and
+**To be filled by the maintainer's hardware run.** Use the MP11 measurements from `reports/ns9-enet.md` and retain `reports/ns9-enet.json`. The [sandbox proof](../testing.md#ns9-sandbox-proof) exercises the reporting workflow. Run both rooms at 0, 16 and
 150 ms RTT for 1, 2, 4 and 8 players. See [reproduction and units](../testing.md#release-measurement).
 
 | Hardware and Godot | Scene | Players / entities | RTT | Server tick p50/p95/p99/max | Server egress | Owner payload / replay / corrections |

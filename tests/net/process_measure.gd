@@ -64,6 +64,11 @@ var _carry_clock := ""
 var _carry_frame := 0
 var _carry_frame_due := false
 var _carry_stall_ms := 0
+var _load := preload("qualification_load.gd").new()
+var _live_us := PackedInt64Array()
+var _forced_us := PackedInt64Array()
+var _forced_depth := PackedInt32Array()
+var _memory_start := 0
 var _nonempty_cpu := PackedInt64Array()
 
 
@@ -120,6 +125,7 @@ func _ready() -> void:
 	if _carry_clock:
 		Engine.max_physics_steps_per_frame = 1
 	_prop_driver.route = args.get("--measure-route", "")
+	_load.route = _prop_driver.route
 	var stall_owner := OS.get_environment("COGITO_TEST_CARRY_STALL_OWNER") == "1"
 	if _prop_driver.route == "carry" and CogitoNet.is_server() != stall_owner:
 		_carry_stall_ms = OS.get_environment("COGITO_TEST_CARRY_STALL_MS").to_int()
@@ -181,6 +187,8 @@ func _prepare() -> void:
 				_room.mark_teleport(record.player_id)
 				if record.peer_id == 1:
 					_actor = player
+			_load.room = _room
+			_load.stage(record)
 			if _prop_driver.route == "fire":
 				_stage_fire(record)
 			if _grip_driver.route:
@@ -220,7 +228,10 @@ func _rider() -> bool:
 
 
 func _rider_room() -> bool:
-	return args["--measure-scene"] == Travel.LOBBY and _prop_driver.route != "sofa"
+	return (
+		args["--measure-scene"] == Travel.LOBBY
+		and _prop_driver.route not in ["sofa", "sofa_support"]
+	)
 
 
 func _stage_fire(record: Dictionary) -> void:
@@ -336,7 +347,15 @@ func _begin() -> void:
 		peer.schedule.reset_stats()
 	if CogitoNet.is_server():
 		_room.combat.shot_resolved.connect(_on_rewind)
+		if _load.route == "drive":
+			var actor: CogitoPlayerAdvanced = _room._avatars.values()[0].actor
+			var seat: CogitoVehicle = _room.active_level().get_node("Vehicle")
+			var grant: Dictionary = _room.seats.use(seat, actor.player_interaction_component)
+			if not grant.ok:
+				push_error("Drive qualification grant failed: %s" % grant)
 	_running = true
+	_load.room = _room
+	_memory_start = OS.get_static_memory_usage()
 	_start = Time.get_ticks_usec()
 	_bytes = _traffic()
 	if _target_name:
@@ -369,6 +388,8 @@ func _begin() -> void:
 				if record.display_name == "P1":
 					_grip_driver.target = _room.avatar_for(record.player_id).actor
 		_actor.input_source = _grip_driver
+	elif _load.route in ["dense", "drive", "grip", "contested", "push", "sofa_support", "platform"]:
+		_actor.input_source = _load
 	elif _target_name:
 		if args["--name"] == _target_name:
 			_actor.input_source = _prop_driver
@@ -378,6 +399,14 @@ func _begin() -> void:
 	if prediction:
 		prediction.measurement_event.connect(_record_event)
 		prediction.measure_replay = true
+		if args.get("--qualify") == "forced":
+			prediction.force_measurement = _force_sample
+
+
+func _force_sample(block: NetOwnerState) -> bool:
+	if _ticks.size() < 60 or _forced_us.size() >= 200:
+		return false
+	return _load.representative(_actor, block)
 
 
 func _collider(id: int) -> String:
@@ -511,7 +540,8 @@ func _tick() -> void:
 		_worst_interval = maxi(_worst_interval, _tick_start - _previous_start)
 	_previous_start = _tick_start
 	if CogitoNet.is_server():
-		if _prop_driver.route == "fire" and _ticks.size() % 60 == 28:
+		_load.authority_tick(_ticks.size())
+		if _prop_driver.route == "fire" and not args.has("--qualify") and _ticks.size() % 60 == 28:
 			_room._avatars.values()[0].actor.position.x += 0.30
 		_samples.authority(_room, _grip_driver.route != "")
 		_record_grip_outcome()
@@ -527,20 +557,31 @@ func _tick() -> void:
 		_walked += Vector2(point.x - _last_point.x, point.z - _last_point.z).length()
 		_last_point = point
 		var prediction := _actor.owner_prediction
-		_replay.append(prediction.replay_usec if prediction else 0)
+		var sampled: bool = (
+			prediction != null and prediction.measurement_frame == Engine.get_physics_frames()
+		)
+		_replay.append(prediction.correction_usec if sampled else 0)
+		if sampled and prediction.live_usec > 0:
+			_live_us.append(prediction.live_usec)
 		_predicted_ticks += int(prediction != null and prediction.active)
-		if prediction and prediction.compared_post:
+		if sampled and prediction.compared_post:
 			_ack_errors.append(prediction.last_position_error * 100)
-		if prediction and prediction.replay_steps >= 0:
+		if sampled and prediction.replay_steps >= 0:
 			_corrections.append(prediction.replay_usec)
 			if prediction.replay_steps > 0:
-				_nonempty_cpu.append(prediction.correction_usec)
+				if prediction.measured_forced:
+					_forced_us.append(prediction.correction_usec)
+					_forced_depth.append(prediction.replay_steps)
+				else:
+					_nonempty_cpu.append(prediction.correction_usec)
 			_steps.append_array(prediction.replay_step_times)
 			_depths.append(prediction.replay_steps)
 			_errors.append(prediction.last_position_error * 100)
 		var block: NetOwnerState = (
 			_room.avatar_for(CogitoNet.local_player_id()).latest_owner_baseline()
 		)
+		if block and prediction and _load.representative(_actor, block):
+			_load.active_ticks += 1
 		if block:
 			var size := block.wire_size
 			_checkpoint_sizes[size] = true
@@ -611,6 +652,15 @@ func _finish() -> void:
 		"wall_ticks": _wall_ticks,
 		"withheld_ticks": _withheld_ticks,
 		"nonempty_us": _nonempty_cpu,
+		"live_us": _live_us,
+		"forced_us": _forced_us,
+		"forced_depth": _forced_depth,
+		"load_ticks": _load.active_ticks,
+		"attempts": _load.attempts,
+		"traffic_bytes": [traffic.x, traffic.y],
+		"admission_bytes": [_bytes.x, _bytes.y],
+		"memory_bytes":
+		[_memory_start, OS.get_static_memory_usage(), OS.get_static_memory_peak_usage()],
 		"contacts": _authority_contacts,
 		"ticks_us": _ticks,
 		"worst_interval_us": _worst_interval,

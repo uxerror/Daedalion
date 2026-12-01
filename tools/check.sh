@@ -2,7 +2,7 @@
 # Run every check CI runs: gdlint/gdformat (baseline), Godot warnings, gdUnit4
 # tests and a smoke run of the demo scenes.
 #
-# Usage: tools/check.sh [--jobs N] [lint|warnings|tests|smoke|multiplayer ...]   (default: all)
+# Usage: tools/check.sh [--jobs N] [lint|warnings|tests|goldens|smoke|multiplayer ...]   (default: all)
 # Env:   GODOT_BIN (default: godot), NICE (default: "nice -n 19"; set NICE= in CI),
 #        JOBS (default 1). With N > 1 gdUnit suites run in N shards (each with its own
 #        user data and report directory), smoke scenes run together and multiplayer
@@ -29,7 +29,7 @@ if ! [[ "$JOBS" =~ ^[1-9][0-9]*$ ]]; then
 	exit 2
 fi
 export JOBS
-[ ${#STEPS[@]} -eq 0 ] && STEPS=(lint warnings tests smoke multiplayer)
+[ ${#STEPS[@]} -eq 0 ] && STEPS=(lint warnings tests goldens smoke multiplayer)
 SMOKE_SCENES=(
 	res://addons/cogito/DemoScenes/COGITO_0_MainMenu.tscn
 	res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn
@@ -118,13 +118,35 @@ EOF
 		echo "-- $(basename "$log" .log)"
 		grep -vE '^\s*$' "$log" | grep -E 'FAILED|ERROR|Overall Summary|Exit code|Run tests ends|SCRIPT ERROR|Parse Error'
 	done
+	python3 tools/verify_gdunit.py "$work"/shard*.reports/report_*/results.xml || rc=1
+	if [ -n "${GDUNIT_ARTIFACTS:-}" ]; then
+		mkdir -p "$GDUNIT_ARTIFACTS"
+		cp -r "$work"/shard*.reports "$work"/shard*.log "$GDUNIT_ARTIFACTS/" || rc=1
+	fi
 	rm -rf "$work"
+	return "$rc"
+}
+
+step_goldens() {
+	local scene out rc=0 data_home
+	data_home=$(mktemp -d)
+	for scene in golden_runner volume_golden_runner; do
+		out=$(XDG_DATA_HOME="$data_home" $NICE timeout 180 "$GODOT_BIN" --headless --path . \
+			--fixed-fps 60 "res://tests/player/$scene.tscn" 2>&1) || rc=1
+		if grep -E 'SCRIPT ERROR|Parse Error' <<<"$out"; then rc=1; fi
+		if [ "$scene" = golden_runner ]; then
+			grep -Fx 'GOLDEN PASS a0f2bf7a14e28601964cf21e41c199ec2345268b6cb399920cb4a7f0f0e9dc86' <<<"$out" || rc=1
+		else
+			grep '^VOLUME GOLDEN ladder ' <<<"$out" && grep '^VOLUME GOLDEN swim ' <<<"$out" || rc=1
+		fi
+	done
+	rm -rf "$data_home"
 	return "$rc"
 }
 
 smoke_scene() {
 	local out
-	out=$($NICE timeout 300 "$GODOT_BIN" --headless --path . "$1" --quit-after 400 2>&1)
+	out=$($NICE timeout 300 "$GODOT_BIN" --headless --path . "$1" --quit-after 400 2>&1) || { echo "$out"; return 1; }
 	# Leaks reported at exit are known and harmless; anything else fails.
 	if grep -E 'SCRIPT ERROR|Parse Error|^ERROR' <<<"$out" \
 		| grep -vE 'leaked at exit|still in use at exit|Pages in use exist at exit'; then

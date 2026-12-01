@@ -121,6 +121,8 @@ func spawn(
 			visibility.owner = actor
 			actor.set_meta(&"net_fallback_visibility", true)
 	if not server:
+		# This authority-only area never enters the client tree. Strip it before profile binding.
+		actor.get_node("AutoPickUpZone").free()
 		for attr: CogitoAttribute in actor.find_children("*", "CogitoAttribute", false, false):
 			if attr.has_meta(&"net_local_meter"):
 				continue
@@ -155,7 +157,6 @@ func spawn(
 		actor.get_node("StateChart").process_mode = Node.PROCESS_MODE_DISABLED
 		actor.collision_layer = 0
 		actor.collision_mask = 0
-		actor.get_node("AutoPickUpZone").free()
 	var ray := actor.get_node("Body/Neck/Head/Eyes/Camera/InteractionRaycast") as RayCast3D
 	if not local:
 		ray.enabled = false
@@ -358,6 +359,14 @@ func present_mode(seated: bool, roll_phase := -1.0) -> void:
 	var clip := &"Sitting_Idle" if seated else &""
 	if not actor.is_local_presentation and not seated and roll_phase >= 0:
 		clip = &"Roll"
+	if clip == &"Roll":
+		var mannequin := actor.get_node("AnimationPlayer") as AnimationPlayer
+		if _pose_clip != clip:
+			actor.get_node("PlayerAnimationTree").active = false
+			mannequin.play(clip, -1.0, 0.0)
+		mannequin.seek(clampf(roll_phase, 0, 1) * mannequin.get_animation(clip).length, true)
+		_pose_clip = clip
+		return
 	if _pose_clip == clip:
 		return
 	_pose_clip = clip
@@ -365,14 +374,7 @@ func present_mode(seated: bool, roll_phase := -1.0) -> void:
 	var animator := actor.get_node("AnimationPlayer") as AnimationPlayer
 	tree.active = clip == &""
 	if clip != &"":
-		if clip == &"Roll":
-			var length := animator.get_animation(clip).length
-			var seconds := actor.animationPlayer.get_animation(&"roll").length
-			var speed := length / maxf(0.001, seconds)
-			animator.play(clip, -1.0, speed)
-			animator.seek(clampf(roll_phase, 0, 1) * length, true)
-		else:
-			animator.play(clip)
+		animator.play(clip)
 	else:
 		animator.stop()
 

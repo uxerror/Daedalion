@@ -353,24 +353,72 @@ run the same scenario without `--file-transport`.
 
 ## Release measurement
 
-After importing the project, run this ENet matrix on the release machine with both movement
-variables unset. Each command measures both demo scenes for the requested number of seconds
-after all peers have loaded and received their owner baselines.
+Run the NS9 gate on an idle Linux release machine from the imported checkout. The maintainer's
+reference CPU is Ryzen 7 5800X3D class. The full command includes the 20-minute soak.
 
 ```sh
-unset COGITO_AUTHORITY_MOVEMENT COGITO_OWNER_PREDICTION
-for n in 1 2 4 8; do
-    for rtt in 0 16 150; do
-        python3 tools/check_multiplayer.py --scenario measure --players "$n" --rtt "$rtt" --seconds 60 || exit 1
-    done
-done
+export GODOT_BIN=/usr/bin/godot NICE='nice -n 19'
+unset COGITO_AUTHORITY_MOVEMENT COGITO_OWNER_PREDICTION COGITO_LAG_COMPENSATION
+nice -n 19 "$GODOT_BIN" --headless --path . --import
+python3 tools/release_gate.py --jobs 2 --cpu-cap 12 --report reports/ns9-enet.json
 ```
 
-For a socket-free smoke run use
-`python3 tools/check_multiplayer.py --scenario measure --file-transport --players 1 --rtt 16 --seconds 4`.
-Reports are timestamped Markdown and JSON pairs in `reports/`. Record the CPU model,
-core count, affinity and Godot build with the results. Keep file-bus and ENet numbers
-labelled by transport. These runs use one headless client process per player on the same host.
+Append `--resume` to the same command after interruption. The journal checks source digest, engine,
+host, affinity and run options. It retries failed acquisition and keeps completed over-budget cells.
+Use a fresh filename to repeat an experiment. To repeat only the soak, run
+`python3 tools/release_gate.py --parts soak --soak-minutes 20 --jobs 1 --cpu-cap 12 --report reports/ns9-enet-soak.json`.
+Allow about 1¼–1¾ hours for the full run at two jobs, including admission, regressions and soak.
+Each demo cell costs one authority plus 1/2/4/8 Godot processes. Behavior probes cost 2–4.
+The persistent soak has one authority and at most two clients. UDP relays are harness threads.
+The scheduler limits concurrent Godot roles and sets inherited CPU affinity. On a 16-thread machine
+it defaults to 12 process slots and two jobs. Run other benchmarks separately.
+
+```sh
+python3 tools/release_gate.py --file-transport --players 1 2 4 --seconds 10 --soak-minutes 3 --jobs 3 --cpu-cap 12 --report reports/ns9-final.json
+python3 tools/release_gate.py --evaluate reports/ns9-final.json
+bash tools/check.sh --jobs 4 goldens smoke
+```
+
+Every completed cell updates the Markdown and JSON in `reports/`. A negative margin, missing cell,
+failed assertion or incomplete evidence returns exit 1. `pass` applies to the selected experiment.
+`full_enet_matrix_passed` additionally requires real ENet, both rooms, all four player counts, three RTTs,
+60-second windows, the 20-minute soak and all gate groups. The MP11 table records each role's
+distributions. Consult JSON `cells` for entry and measured payload bytes, ENet fragment commands, retransmitted reliable payload and datagram bytes,
+engine build, CPU, proxy age by entity, memory, shot ages (≤50/100/150/200 ms) and clamp reasons.
+File transport counts serialized messages and has null ENet fragment/datagram fields.
+Each memory triple is allocator bytes at window start, end and process peak. The full correction budget
+uses `nonempty_correction_us` and `forced_us`, including receive/decode and checkpoint installation.
+`replay_per_command_us` times individual replay steps. `replay_per_tick_us` includes the zero ticks.
+`contact_set` retains overflow, missing seeds, history loss and maximum proxy age.
+
+| 1.4 gate | Measurement and threshold |
+|---|---|
+| Replay at 150 ms | Nearest-rank p95 for each nonempty organic and forced population. ≤3,000 µs on steady/fire/drive and ≤10,000 µs on contact. The active-corpse observer uses the 3,000 µs owner budget. The forced run takes at least 200 real restores per workload class. |
+| Server and traffic | At eight players server p95 ≤12,000 µs and p99 ≤16,670 µs. Per client upstream ≤12 KiB/s. Downstream ≤64 KiB/s through four players, ≤128 KiB/s at eight. |
+| Prediction | Zero suspension entries in measured windows, except `replay_budget` at eight players or in dense contact. Empty organic populations have null percentiles. Per-tick cost includes idle zeros. |
+| Carry and brush | Compare displayed attachment to independent fixed-fps solo trace per phase at 16/150 ms, p95 ≤2 cm and max ≤5 cm. Next-frame response during withheld body updates, ≤5 mm wall penetration, displaced/frozen controls. Plate travel ≥1.6 m, barrel graze ≥2 m, rise ≤2 cm, zero throws and positive sustained push. |
+| Agreement, correction and PvP | Two-pose rest ≤2 cm / 2° / 0.10 m/s. Rider support p95 ≤2 cm. Thrown box ≤3.5 cm, 40 bones ≤2 cm / 3°. Independent replay, aim and once-only effects, handoff and teleport assertions. A 0.25 m offset decays below 1 cm in 250 ms. Historical shots must match the scripted blocker and outcome in both RTT profiles. |
+| Churn | Each visit exercises admission, seat use, travel, firing, a carry grant and fresh reconnect. After departure compare server and resident-client counts with the first lap. Rest disagreement ≤2 cm. Unexpected suspensions fail. Report post-warmup allocator growth on each side. The harness tolerance defaults to 8 MiB and is recorded as `soak_growth_mib`. |
+| Offline and coverage | Two fixed-fps laps plus ladder/swim digests, solo New Game after disconnect and complete gdUnit XML, including named contact, combat, replay, loss and scope suites. |
+
+A separate Laboratory fire cell requires 32 accepted shots against the same room binding. It records the last accepted count, blocker and any premature server exit. This exercises repeated use of the historical geometry in the shipped level.
+
+The dedicated matrix measures the shipped rooms. Additional fixtures isolate a four-member contact set,
+an active 40-bone corpse, sustained grip, two competing owners, rifle fire/reload and occupied-chair
+drive. Three additional workloads keep pushing the authored Laboratory barrel, stand on the Lobby sofa or ride its moving platform. The forced mode requests the usual restore for an eligible ack with outstanding input. It keeps
+the same checkpoint, solver and private replay. In grip, dense and drive cells the request also requires
+an active grant, four members or the seated record respectively. Barrel samples require that barrel in the private contact set. Sofa and platform samples require the authored support key. Each timed route runs for the requested window. Short smoke runs allow at least 18 seconds for a forced population and seven seconds for a scripted carry or shield route. Behavior scripts exercise
+both sides of a listen session and dedicated contention at 16 and 150 ms.
+
+To check the failure path, use a fresh filename for a short live soak with an injected
+one-metre observer offset. At least three full cycles run even for a shorter timer. Each cycle includes a three-second turn under an active carry grant. On interruption the report retains completed cycles, elapsed time and the process failure.
+The offline Python tests also check fractional over-budget bandwidth and fragment retransmission.
+
+```sh
+python3 tools/release_gate.py --file-transport --parts soak --soak-minutes 0.1 --inject-desync --report reports/ns9-desync-verified.json
+python3 tools/release_gate.py --evaluate reports/ns9-over-budget.json
+python3 -m unittest tests/net/test_prediction_boundaries.py tests/net/test_release_gate.py
+```
 
 For four and eight clients the fixture stages each arrival on a separate patch of clear
 floor near the authored player marker. The default `steady` drive alternates targets
@@ -408,7 +456,7 @@ with up to 10 ms jitter at 150 ms.
   counts transitions from active prediction to authority following, by entry reason.
   `resumes` counts successful returns after a suspension. Initial installation is a seed.
   Changes of reason while already suspended appear as `wait` in the event log.
-- Per-client `events` carries the authority tick, command sequence, route phase,
+- In the detailed `check_multiplayer.py --scenario measure` output, per-client `events` carries the authority tick, command sequence, route phase,
   owner position, reason and collider path/class/layer when available. Authority
   contact intervals are matched by server tick for fallback blocks. A blank collider
   means the event has no observed contact at that tick (e.g. an ack wait).
@@ -419,6 +467,45 @@ with up to 10 ms jitter at 150 ms.
 - The allocation suite measures transient Godot object construction around live prediction,
   a forced 12-command replay and a committed authority solve. It uses ObjectID generation
   counters on the pinned engine. Native heap calls during physics queries are separate.
+
+### NS9 sandbox proof
+
+**file transport, sandbox — not release hardware**
+
+AMD Ryzen 7 5800X3D 8-Core Processor, 8 physical cores, affinity 0–11, 4.7.2.stable.arch_linux.ed1daf0bf.
+Ten-second steady windows. Owner columns show the largest per-client rate, total organic nonempty
+population and largest nonempty owner p95. Server egress and owner rates are B/s. Times are µs.
+[Per-gate margins and workloads](../reports/ns9-final.md) · [Per-role measurements](../reports/ns9-final.json).
+
+| Room | Players / entities | RTT ms | Server tick p50/p95/p99/max | Egress | Owner up/down | Organic n / p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Lobby | 1 / 137 | 0 | 4968/6692/7782/11902 | 26292 | 8955/26282 | 1 / 2306 |
+| Lobby | 1 / 137 | 16 | 4103/5962/6831/7618 | 26361 | 8957/26249 | 2 / 2460 |
+| Lobby | 1 / 137 | 150 | 3840/4928/5415/5736 | 26300 | 8956/26277 | 1 / 5411 |
+| Lobby | 2 / 138 | 0 | 4137/5130/5755/6048 | 70337 | 8956/35114 | 2 / 2595 |
+| Lobby | 2 / 138 | 16 | 3937/4741/5444/5975 | 70291 | 8956/35167 | 2 / 2653 |
+| Lobby | 2 / 138 | 150 | 4140/5206/5868/6567 | 70329 | 8956/35076 | 2 / 5292 |
+| Lobby | 4 / 140 | 0 | 4458/5566/6197/9700 | 210171 | 8956/52809 | 4 / 3728 |
+| Lobby | 4 / 140 | 16 | 4813/5983/6870/8402 | 210530 | 8956/52616 | 5 / 2973 |
+| Lobby | 4 / 140 | 150 | 4708/6224/7121/8240 | 210998 | 8957/52848 | 4 / 6215 |
+| Lobby | 8 / 144 | 0 | 5863/7394/8033/9402 | 702430 | 8941/87913 | 8 / 2272 |
+| Lobby | 8 / 144 | 16 | 6013/7558/8065/10450 | 701099 | 8956/88057 | 9 / 2609 |
+| Lobby | 8 / 144 | 150 | 5916/7355/7846/8931 | 702540 | 8956/88030 | 9 / 7509 |
+| Laboratory | 1 / 122 | 0 | 8382/10270/11539/13509 | 31463 | 8873/31512 | 0 / — |
+| Laboratory | 1 / 122 | 16 | 8676/10214/11460/15781 | 31505 | 8888/31460 | 0 / — |
+| Laboratory | 1 / 122 | 150 | 8584/10114/11155/15677 | 31434 | 8888/31441 | 0 / — |
+| Laboratory | 2 / 123 | 0 | 9659/11597/13701/18439 | 79876 | 8889/39809 | 0 / — |
+| Laboratory | 2 / 123 | 16 | 9363/11727/13371/15282 | 79838 | 8888/39925 | 0 / — |
+| Laboratory | 2 / 123 | 150 | 9788/11824/13284/16570 | 79739 | 8888/39933 | 1 / 3578 |
+| Laboratory | 4 / 125 | 0 | 11103/13659/14754/15728 | 228708 | 8888/57124 | 0 / — |
+| Laboratory | 4 / 125 | 16 | 11176/13748/15571/22028 | 228479 | 8888/57223 | 0 / — |
+| Laboratory | 4 / 125 | 150 | 9008/10981/11967/13334 | 229073 | 8888/57489 | 2 / 4635 |
+| Laboratory | 8 / 129 | 0 | 10213/12638/13436/14191 | 741469 | 8888/92884 | 0 / — |
+| Laboratory | 8 / 129 | 16 | 10159/12203/12944/14178 | 741277 | 8888/92898 | 0 / — |
+| Laboratory | 8 / 129 | 150 | 9912/12185/13075/15679 | 740237 | 8889/92559 | 3 / 4469 |
+
+The main proof recorded 91 cells and 13 failed gate rows. The Laboratory server accepted 20 of 32 repeated shots (0-Server exited (-6)). The same sequence accepted 32/32 with lag compensation disabled. The integrated soak recorded 19 complete visits over 186.4 s.
+The six eight-player windows used a separate serial run with the same build and CPU cap. Laboratory exceeded the 12 ms server p95 at all three RTTs (worst 12.638 ms). All six server p99 values passed. Ten nonempty organic owner populations exceeded 3 ms at 150 ms RTT (worst 7.509 ms). [Eight-player gate values and margins](../reports/ns9-eight.md).
 
 ### NS0 regression routes
 
