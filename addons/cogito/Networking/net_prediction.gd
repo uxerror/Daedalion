@@ -3,6 +3,7 @@ extends RefCounted
 
 signal measurement_event(kind: String, detail: String, sequence: int, collider_id: int)
 
+const TRACE := preload("net_carry_trace.gd")
 const Solver := preload("net_prediction_step.gd")
 const Channel := preload("net_command_channel.gd")
 const SeatMotion := preload("net_seat_motion.gd")
@@ -541,6 +542,11 @@ func begin_tick() -> void:
 		return
 	if measure_replay and last_position_error > 0.02:
 		measurement_event.emit("correction", str(last_position_error), block.ack, 0)
+	if TRACE.enabled:
+		TRACE.event(
+			"correction",
+			{"ack": block.ack, "tick": block.tick, "newest": newest, "err": last_position_error}
+		)
 	var started := Time.get_ticks_usec() if measure_replay else 0
 	var was_active := state != null
 	var old_origin := _actor.position

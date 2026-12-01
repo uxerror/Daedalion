@@ -4,6 +4,7 @@ extends Node
 const Grip := preload("net_contact_grip.gd")
 const Intent := preload("net_grip_intent.gd")
 const MAX_ROTATION_INPUT := Intent.MAX_ROTATION
+const TRACE := preload("net_carry_trace.gd")
 
 var _serial := 0
 var _grants := {}
@@ -107,6 +108,9 @@ func _owner(
 		return
 	if token < 0 and _local_token != -token:
 		return
+	if TRACE.enabled:
+		TRACE.focus(address.get("entity_id", ""))
+		TRACE.event("owner_grant", {"token": token, "id": address.get("entity_id", "")})
 	if token <= 0 or _local_token:
 		clear_owner(pic)
 	if token > 0 and not pic.player.is_dead:
@@ -228,6 +232,8 @@ func sample(command: CogitoPlayerCommand) -> void:
 		intent.apply_to(command)
 		if _release >= 0:
 			_release_sequence = command.sequence
+			if TRACE.enabled:
+				TRACE.event("release_sent", {"op": _release, "seq": command.sequence})
 			var avatar: Variant = get_parent().actions.local_avatar()
 			avatar.feedback.start(
 				intent.key(command.sequence),
@@ -261,6 +267,8 @@ func filter_trigger(command: CogitoPlayerCommand) -> void:
 
 
 func _reject_release(_reason: String, token: int, sequence: int) -> void:
+	if TRACE.enabled:
+		TRACE.event("release_rejected", {"reason": _reason, "seq": sequence, "token": token})
 	if _local_token == token and sequence == _release_sequence:
 		_release_sequence = -1
 

@@ -4,6 +4,7 @@ extends RefCounted
 const Tick := preload("../CogitoObjects/cogito_movement_tick.gd")
 const Collision := preload("../CogitoObjects/cogito_movement_collision.gd")
 const MODE := CogitoMovementState.Mode
+const TRACE := preload("net_carry_trace.gd")
 const ACTION := CogitoPlayerCommand.Action
 const STAMINA := CogitoMovementStep.Stamina
 const SUPPORTED := [
@@ -66,6 +67,9 @@ func arm_grip(component: CogitoCarryableComponent, sequence: int) -> void:
 	pending_grip = component
 	grip_sequence = sequence
 	grip_token = 0
+	if TRACE.enabled:
+		TRACE.pending_body = body
+		TRACE.event("pickup_preview", {"seq": sequence, "body": String(body.name)})
 
 
 func advance(

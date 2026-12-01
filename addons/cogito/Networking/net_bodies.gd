@@ -3,6 +3,7 @@ extends Node
 
 const SeatMotion := preload("net_seat_motion.gd")
 const TIMELINE := preload("net_body_timeline.gd")
+const TRACE := preload("net_carry_trace.gd")
 const NEAR := 24.0
 const INTEREST := 96.0
 
@@ -332,6 +333,18 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 					world.contact_space.observe(
 						bone, tick, row[1] * joints[index], Vector3.ZERO, Vector3.ZERO, row[6], snap
 					)
+		if TRACE.is_focused(id):
+			TRACE.event(
+				"receive",
+				{
+					"id": id,
+					"tick": tick,
+					"pos": TRACE.vec(row[1].origin),
+					"vel": TRACE.vec(row[2]),
+					"snap": snap,
+					"rest": row[6]
+				}
+			)
 		if snap:
 			_handover.erase(id)
 			if corpse:
@@ -348,11 +361,19 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 ## Apply client presentation only. Gameplay collisions keep their server geometry.
 func present(render_tick: float, delta := 1.0 / 60) -> void:
 	for id in _timelines:
+		if TRACE.enabled and TRACE.pending_body == _bodies[id]:
+			TRACE.focus(id)
+			TRACE.pending_body = null
 		var dragged := _bodies[id] as NetNpcCorpse
 		var was_dragged := dragged and dragged.corrected_bone >= 0
 		if was_dragged:
 			dragged.corrected_bone = -1
 		if _present_owner_drive(id) or _present_owner_grip(id):
+			if TRACE.enabled:
+				TRACE.focus(id)
+				_trace(
+					id, "owner", _private_poses.get(id, _bodies[id].global_transform), render_tick
+				)
 			if dragged:
 				_timelines[id].pose(render_tick, Engine.physics_ticks_per_second, dragged)
 			continue
@@ -360,6 +381,8 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 			_timelines[id].snap_corpse(dragged)
 		if _timelines[id].resting and _private_poses.erase(id) and _visuals.has(id):
 			_present_rigid(id, _bodies[id].global_transform)
+		if TRACE.enabled and _timelines[id].resting:
+			_trace(id, "resting", _bodies[id].global_transform, render_tick)
 		if _timelines[id].tick >= 0 and not _timelines[id].resting:
 			var corpse := _bodies[id] as NetNpcCorpse
 			var pose := _timelines[id].pose(render_tick, Engine.physics_ticks_per_second, corpse)
@@ -367,6 +390,12 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 				if _private_poses.has(id):
 					_handover[id] = pose.affine_inverse() * _private_poses[id]
 					_private_poses.erase(id)
+					if TRACE.enabled:
+						TRACE.event(
+							"handover_start",
+							{"id": id, "offset": TRACE.vec(_handover[id].origin), "rt": render_tick}
+						)
+				var source := "handover" if _handover.has(id) else "timeline"
 				if _handover.has(id):
 					var offset := _handover[id]
 					pose *= offset
@@ -374,8 +403,33 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 					if _handover[id].is_equal_approx(Transform3D.IDENTITY):
 						_handover.erase(id)
 				_present_rigid(id, pose)
+				if TRACE.enabled:
+					_trace(id, source, pose, render_tick)
 			elif not corpse:
 				_bodies[id].global_transform = pose
+
+
+func _trace(id: String, source: String, pose: Transform3D, render_tick: float) -> void:
+	var timeline := _timelines[id]
+	var detail := {
+		"rt": snappedf(render_tick, 0.01),
+		"disp": TRACE.vec(pose.origin),
+		"body": TRACE.vec(_bodies[id].global_position),
+		"tl": timeline.tick,
+		"tl_disp": snappedf(timeline.displayed_tick, 0.01),
+		"ho": snappedf(_handover[id].origin.length(), 0.0001) if _handover.has(id) else 0.0,
+	}
+	var actor: CogitoPlayerAdvanced = get_parent().local_actor
+	if actor and actor.camera:
+		detail.cam = TRACE.vec(actor.camera.global_position)
+		detail.look = TRACE.vec(-actor.camera.global_basis.z)
+		var prediction := actor.owner_prediction
+		if prediction and prediction.solver.room.contact_set:
+			var grip: Variant = prediction.solver.room.contact_set.grip
+			if grip:
+				detail.flight = grip.flight
+				detail.token = grip.token
+	TRACE.frame(id, source, detail)
 
 
 func seat_pose(seat: CogitoSittable) -> Transform3D:
