@@ -9,6 +9,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Added
 
+- Other players' mannequins hold their equipped weapon or tool in the right hand. Rifle and pistol flashes appear at the visible muzzle. [Multiplayer wieldables](networking.md#wieldables).
+
 - Server-side lag compensation for player rifle fire and melee uses up to 200 ms of room history, including moving doors, carried cover and seated opponents. The server can opt out with `--lag-compensation false`. [Historical hit registration](networking.md#historical-hit-registration-ns8-protocol-28). The cap is the server setting `max_rewind_ms` (`--max-rewind-ms`, default 200).
 
 - Host a listen session or join by address from the Multiplayer menu. Players can travel independently between Lobby and Laboratory. The Linux dedicated server includes a config, operator commands and a systemd unit. See [Networking](networking.md) and [Dedicated server](dedicated-server.md).
@@ -27,6 +29,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 - Owner and observer roll animations now follow the simulated roll phase through corrections. The offline clip uses its existing finish callback.
 
 ## Fixed
+
+- A connected player can flick the camera while carrying a barrel. The barrel follows the physical spring and keeps its grip through turns that succeed in solo play.
 
 - The multiplayer carry check now verifies that the server applies the same command sequence as the offline reference. A stalled test process could previously add or skip a movement step and produce a persistent grip error in the comparison. [Carry regression](testing.md#ns5-carry-release-and-handover).
 

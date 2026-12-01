@@ -820,6 +820,35 @@ authored lethal threshold and repeat player crossing with `--solid-players true`
 
 ## NS5 carry, release and handover
 
+Run `python3 tools/check_multiplayer.py --file-transport --scenario flick` for the
+connected barrel carrier on a listen host and a dedicated server at 16 and 150 ms RTT.
+The fixture uses the Laboratory barrel prefab and a level floor. All four Laboratory
+instances have the same physics. Lobby contains no carryable barrel.
+
+To exercise an authored placement, run `python3 tools/check_multiplayer.py
+--file-transport --scenario measure --measure-route flick --barrel barrel2 --rtt 150
+--topology listen-client --seconds 7`. The available names are `barrel2` through
+`barrel5`. This uses the actual Laboratory geometry for solo and both network peers.
+At the first placement the walking turn puts the cylinder against a wall before the
+carrier touches it. Solo releases at command 172. The comparison checks the same
+release on authority, receipt by the owner, and all common held commands. The other
+three placements exercise the complete turn sequence. The release gate includes the
+four free-floor cells and the Laboratory wall placement at 150 ms on a listen host.
+
+The seven-second route sends mouse motion between physics steps, including a walking
+turn, level turns near the break distance, and rapid ±90°, ±180° and ±360° turns at
+an upward pitch. In solo the shorter horizontal radius at that pitch keeps the barrel
+in hand throughout the full revolutions. The gate checks signed angular travel, grip
+continuity, and the authority and owner positions against solo at each command.
+Per-phase limits are 2 cm p95 and 5 cm maximum. At 60 Hz the maximum solo step is
+24.63 cm. The gate allows up to 25 cm between successive presentations, including
+pickup. The separate gdUnit case checks two render passes within one physics tick.
+The JSON traces contain command index, grant token, body position and quaternion,
+grip target and command yaw/pitch. Owner samples also record replay depth, cost in
+microseconds and whether the restore was forced. A missing grant has a null target.
+Organic corrections and forced restores during the turns have separate p95 timings
+and a 10 ms budget at 150 ms.
+
 Run `python3 tools/check_multiplayer.py --file-transport --scenario ns0`. For the
 seven-second carry fixture alone, use `--scenario measure --measure-route carry
 --seconds 7 --rtt 16` and repeat with `--rtt 150`. Both links include ±10 ms
@@ -894,6 +923,31 @@ it again. With the pistol holstered and the inventory full, choose an alternate 
 type whose reserve stack will be consumed. Fire the final recoverable dart across a
 target visible in both windows. Collect its one shared pickup. Have both players buy
 the last vendor item and compare their balances and the item on the dispensing pad.
+
+### Remote equipment on the mannequin
+
+`net_wield_test.gd` checks the visible geometry under the right-hand bone, the head
+light, the remote fire position and the owner's camera-only model. Its memory sessions
+cover switching, holstering, drop and pickup, driving, roll, death, respawn and joining
+a room with an equipped driver. `net_travel_test.gd` follows a listen host into a room
+already occupied by an equipped client. The process scenarios inspect visible meshes
+in each observer's scene tree. Run them separately with the default movement settings.
+
+```bash
+python3 tools/check_multiplayer.py --file-transport --scenario dedicated
+python3 tools/check_multiplayer.py --file-transport --scenario listen
+```
+
+Check the grip and effects in a rendered Laboratory session.
+
+1. As a client, watch another player cycle through rifle, pistol, pickaxe, dart, potion
+   and flashlight while walking and crouching. Check the right-hand grip from the front
+   and side. Fire the rifle and pistol and toggle the flashlight while looking up and down.
+2. Roll, sit in a vehicle, stand, drop and retrieve the item, then die and respawn.
+   Check when the other player's hand empties and when the retained item reappears.
+3. Join after the other player equips, then follow them across a room transition.
+   Repeat with a listen host and swap who equips. Check for one first-person model on
+   the owner and one hand model on each observer.
 
 ## NS7 seats and driving
 

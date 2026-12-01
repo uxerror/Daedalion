@@ -180,6 +180,7 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 			cmd.edges = PackedByteArray()
 			cmd.has_control = true
 			cmd.wield_generation = 0
+			cmd.grip_mouse_look = false
 			cmd.fire_intent = false
 			cmd.fire_view_tick = -1
 			Channel.Intent.clear(cmd)

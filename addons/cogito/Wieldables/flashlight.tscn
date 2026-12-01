@@ -165,3 +165,6 @@ transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0.21, 0)
 mesh = SubResource("CylinderMesh_ibnes")
 skeleton = NodePath("../..")
 surface_material_override/0 = SubResource("StandardMaterial3D_8t3oe")
+
+[node name="ThirdPersonGrip" type="Marker3D" parent="Flashlight_Mesh" unique_id=1826593211]
+transform = Transform3D(0, 0, 1, 0, -1, 0, 1, 0, 0, 0, 0.075, -0.025)

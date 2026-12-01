@@ -566,6 +566,7 @@ func _wield_result(row: Dictionary, player: String) -> void:
 
 func _combat_sample() -> Dictionary:
 	var wielded := {}
+	var hand_meshes := {}
 	var generations := {}
 	var container_views := []
 	var ammo := {}
@@ -587,6 +588,13 @@ func _combat_sample() -> Dictionary:
 				"generation", -1
 			)
 		wielded[record.display_name] = [avatar.wield.public_item.get_file(), avatar.wield.light_on]
+		var hand := avatar.actor.get_node_or_null("Rig/Skeleton3D/WieldHand") as BoneAttachment3D
+		var visible_meshes := PackedStringArray()
+		if hand and hand.bone_name == &"DEF-hand.R" and hand.bone_idx >= 0:
+			for mesh: Node3D in hand.find_children("*", "GeometryInstance3D", true, false):
+				if mesh.is_visible_in_tree():
+					visible_meshes.append(mesh.name)
+		hand_meshes[record.display_name] = visible_meshes
 		var pistols := avatar.actor.inventory_data.find_slots("Foam Pistol")
 		if not pistols.is_empty():
 			pistol_ammo[record.display_name] = pistols[0].inventory_item.charge_current
@@ -595,6 +603,7 @@ func _combat_sample() -> Dictionary:
 			ammo[record.display_name] = guns[0].inventory_item.charge_current
 	return {
 		"wield": wielded,
+		"hand_meshes": hand_meshes,
 		"equip_generations": generations,
 		"last_wield_result": _last_wield_result,
 		"container_views": container_views,

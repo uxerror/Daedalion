@@ -50,6 +50,8 @@ var _rise := 0.0
 var _pressed := false
 var _prop_start := Vector3.ZERO
 var _samples := Samples.new()
+var _flick_trace := []
+var _flick_peer := 0
 var _grip_driver := GripRoute.new()
 var _shots := []
 var _rewinds: Array[Dictionary] = []
@@ -131,8 +133,9 @@ func _ready() -> void:
 		_carry_stall_ms = OS.get_environment("COGITO_TEST_CARRY_STALL_MS").to_int()
 	process_physics_priority = 2147483647
 	process_priority = 2147483647
-	if _prop_driver.route in ["carry", "shield"]:
+	if _prop_driver.route in ["carry", "shield", "flick"]:
 		_grip_driver.route = _prop_driver.route
+		_grip_driver.body_path = NodePath(args.get("--barrel", "Crate"))
 	if _prop_driver.route in PropRoute.ROUTES:
 		_target_name = "Host" if args.get("--topology") == "listen-host" else "P1"
 	get_tree().physics_frame.connect(_frame_start)
@@ -217,7 +220,7 @@ func _impair(peer: MultiplayerPeer, source: int) -> void:
 	var channels := [0, 1, 2] if _grip_driver.route or _prop_driver.route == "fire" else [1]
 	for channel: int in channels:
 		var options := Schedule.profile(int(args["--rtt"]))
-		if _grip_driver.route == "carry":
+		if _carry_clock:
 			options.jitter_ms = 10
 			options.physics_clock = true
 		peer.configure(source, channel, options)
@@ -255,8 +258,17 @@ func _stage_fire(record: Dictionary) -> void:
 func _stage_grip(record: Dictionary) -> void:
 	var avatar = _room.avatar_for(record.player_id)
 	var actor: CogitoPlayerAdvanced = avatar.actor
+	if record.peer_id == 1 and _grip_driver.route == "flick":
+		actor.position = Vector3(6, 0.801, 0)
+		_room.mark_teleport(record.player_id)
+		return
+	if _grip_driver.route == "flick":
+		_flick_peer = record.peer_id
 	var shooter: bool = record.display_name == "P2"
-	actor.position = Vector3(0, 0.801, -4.35 if shooter else 0.0)
+	if args.has("--barrel"):
+		_grip_driver.place_for_barrel(actor, _room.active_level())
+	else:
+		actor.position = Vector3(0, 0.801, -4.35 if shooter else 0.0)
 	actor.velocity = Vector3.ZERO
 	actor.player_attributes.strength.value_current = 6
 	_room.mark_teleport(record.player_id)
@@ -272,7 +284,7 @@ func _stage_grip(record: Dictionary) -> void:
 				avatar.wield.equip(actor.inventory_data.find_slots(slot.inventory_item.name)[0])
 		_room.inventory.flush_actor(actor)
 	else:
-		var crate: Node = _room.active_level().get_node("Crate")
+		var crate: Node = _room.active_level().get_node(_grip_driver.body_path)
 		crate.damage_received.connect(_crate_damage)
 		crate.get_node("CarryableComponent").thrown.connect(func(_impulse): _throws += 1)
 		actor.elemental_damage_received.connect(func(_amount, _kind, _source): _hit = "holder")
@@ -399,8 +411,20 @@ func _begin() -> void:
 	if prediction:
 		prediction.measurement_event.connect(_record_event)
 		prediction.measure_replay = true
-		if args.get("--qualify") == "forced":
+		if _grip_driver.route == "flick":
+			prediction.force_measurement = _replay_flick
+		elif args.get("--qualify") == "forced":
 			prediction.force_measurement = _force_sample
+
+
+func _replay_flick(block: NetOwnerState) -> bool:
+	var tick := block.ack - _grip_driver.first_sequence
+	if tick < 60 or tick >= 396 or tick % 5 != 0:
+		return false
+	for key: Vector2i in block.records:
+		if key.y == preload("res://addons/cogito/Networking/net_contact_grip.gd").WIRE:
+			return true
+	return false
 
 
 func _force_sample(block: NetOwnerState) -> bool:
@@ -486,6 +510,8 @@ func _process(_delta: float) -> void:
 	if _running and _actor:
 		if not CogitoNet.is_server():
 			_samples.frame(_room, _actor, _grip_driver.route != "" and not _grip_driver.shooter)
+			if _grip_driver.route == "flick":
+				_record_flick(false)
 			if _grip_driver.route == "carry" and _actor.owner_prediction:
 				_withhold_turn(_grip_driver.ticks - 1)
 		var eye := _actor.camera.global_position
@@ -528,7 +554,9 @@ func _withhold_turn(tick: int) -> void:
 		else:
 			DirAccess.remove_absolute(path)
 	if pause and tick >= 68:
-		var id: String = _room.world.entities.id_for(_room.active_level().get_node("Crate"))
+		var id: String = _room.world.entities.id_for(
+			_room.active_level().get_node(_grip_driver.body_path)
+		)
 		_withheld_ticks.append(_room.bodies._timelines[id].tick)
 
 
@@ -545,6 +573,8 @@ func _tick() -> void:
 			_room._avatars.values()[0].actor.position.x += 0.30
 		_samples.authority(_room, _grip_driver.route != "")
 		_record_grip_outcome()
+		if _grip_driver.route == "flick":
+			_record_flick(true)
 	if _target_name and _prop_driver.route.begins_with("barrel"):
 		var prop := PropRoute.target(_room.active_level(), _prop_driver.route)
 		_prop_rise = maxf(_prop_rise, prop.global_position.y - _prop_start.y)
@@ -591,16 +621,41 @@ func _tick() -> void:
 				_lift_travel = maxf(_lift_travel, absf(lift.position.y - _lift_origin))
 	else:
 		_record_authority()
+	if _actor:
+		_grip_driver.flick_mouse(_actor)
 	if _carry_clock:
 		_carry_frame_due = true
 	elif Time.get_ticks_usec() - _start >= int(args["--seconds"]) * 1000000:
 		_finish()
 
 
+func _record_flick(authority: bool) -> void:
+	var barrel := _room.active_level().get_node(_grip_driver.body_path) as RigidBody3D
+	var component := barrel.get_node("CarryableComponent") as CogitoCarryableComponent
+	var actor := _actor
+	var pose := barrel.global_transform
+	var token: int
+	var target: Variant
+	if authority:
+		var record := CogitoNet.player_for_peer(_flick_peer)
+		actor = _room.avatar_for(record.player_id).actor
+		token = _room.carry._grants.get(_flick_peer, {}).get("token", 0)
+		if token:
+			target = component.carry_position
+	else:
+		token = _room.carry.attachment_token(actor)
+		pose = _room.bodies.displayed_rigid_pose(_room.world.entities.id_for(barrel))
+		if token and actor.owner_prediction and actor.owner_prediction.active:
+			var grip := actor.owner_prediction.solver.room.contact_set.grip
+			if grip:
+				target = grip.drive_target
+	_flick_trace.append(Samples.flick_sample(actor, pose, token, target))
+
+
 func _record_grip_outcome() -> void:
 	if not _grip_driver.route:
 		return
-	var crate: RigidBody3D = _room.active_level().get_node("Crate")
+	var crate: RigidBody3D = _room.active_level().get_node(_grip_driver.body_path)
 	if _grip_driver.route == "carry":
 		var wall := _room.active_level().get_node("Wall") as StaticBody3D
 		if crate.has_meta(&"net_carrier") and wall in crate.get_colliding_bodies():
@@ -642,6 +697,7 @@ func _finish() -> void:
 		"phases": _grip_driver.phases,
 		"first_sequence": _grip_driver.first_sequence,
 		"grip": _samples.grip,
+		"flick": _flick_trace,
 		"observations": _samples.observations,
 		"membership": _samples.membership,
 		"reloads": _samples.reloads,

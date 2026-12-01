@@ -79,6 +79,8 @@ var neck_yaw: float
 var has_control: bool = true
 ## Interpret crouch presses as toggles for this actor.
 var toggle_crouch: bool
+## Mouse look already moved the carry marker before this physics sample.
+var grip_mouse_look := false
 ## Online equip generation acknowledged by the owner. Encoded only by the network channel.
 var wield_generation: int
 ## Sampled shot occurrence. Authority validates the trigger, generation and cadence.

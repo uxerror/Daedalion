@@ -117,7 +117,7 @@ func _independent_body(
 		var target := spring.target(
 			eye, actor.player_interaction_component.carryable_position.position
 		)
-		result.linear = spring.drive(result.pose, target)
+		result.linear = spring.drive(result.pose, spring.response_target(target))
 		spring.advance_eye(actor, shadow.state.mode, cmd.move != Vector2.ZERO, dt)
 		shadow.advance(cmd)
 	shadow.room.close()

@@ -2,7 +2,21 @@ extends CogitoPlayerInputSource
 ## Fixed-command routes for the grip and historical shield fixtures.
 
 const ACTION := CogitoPlayerCommand.Action
+const FLICKS := [
+	[60, 16, 90],
+	[99, 16, -90],
+	[148, 14, -90],
+	[192, 12, 90],
+	[250, 10, 90],
+	[270, 10, -90],
+	[292, 6, 180],
+	[317, 3, -180],
+	[348, 8, 360],
+	[384, 8, -360],
+]
+
 var route: String
+var body_path := NodePath("Crate")
 var shooter := false
 var ticks := 0
 var room: Node
@@ -16,15 +30,16 @@ var body_stamp := -1.0
 var shots := []
 var actions := PackedStringArray()
 var view_blocker := ""
+var _mouse := CogitoLocalInputSource.new()
 var _previous_yaw := 0.0
 
 
 func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	if ticks == 0:
 		first_sequence = seq
-	var cmd := super.sample(actor, seq)
+	var cmd := _mouse.sample(actor, seq) if route == "flick" else super.sample(actor, seq)
 	cmd.neck_yaw = 0
-	cmd.pitch = 0
+	cmd.pitch = actor.head.rotation.x if route == "flick" else 0.0
 	cmd.toggle_crouch = false
 	cmd.yaw = -PI / 2
 	if shooter:
@@ -32,15 +47,21 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	else:
 		if ticks == 25:
 			if offline_level:
-				var crate := offline_level.get_node("Crate/CarryableComponent")
+				var crate := offline_level.get_node(body_path).get_node("CarryableComponent")
 				crate.interact(actor.player_interaction_component)
 			else:
 				actor.network_action_sequence = seq
 				room.interactions.submit(
-					room.active_level().get_node("Crate/CarryableComponent"), &"interact2"
+					room.active_level().get_node(body_path).get_node("CarryableComponent"),
+					&"interact2"
 				)
 				actor.network_action_sequence = -1
-		if route == "shield":
+		if route == "flick":
+			if ticks > 1:
+				cmd.yaw = actor.body.rotation.y
+			if ticks >= 148 and ticks < 173:
+				cmd.move = Vector2.UP
+		elif route == "shield":
 			_shield(actor, cmd)
 		else:
 			_carry(cmd)
@@ -60,6 +81,29 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	return cmd
 
 
+func place_for_barrel(actor: CogitoPlayerAdvanced, level: Node) -> void:
+	var barrel := level.get_node(body_path) as RigidBody3D
+	actor.transform = Transform3D(Basis.IDENTITY, barrel.position + Vector3(-1.5, 0.30, 0))
+
+
+## Deliver look after the physics sample, while the owner can still render the new yaw.
+func flick_mouse(actor: CogitoPlayerAdvanced) -> void:
+	if route != "flick":
+		return
+	# Level turns cross the break-distance boundary on the old spring. At a steep
+	# pitch the shorter horizontal radius also permits full-speed revolutions in solo.
+	var motion := Vector2.ZERO
+	for turn: Array in FLICKS:
+		if ticks >= turn[0] and ticks < int(turn[0]) + int(turn[1]):
+			motion.x = -float(turn[2]) / int(turn[1])
+	if ticks >= 216 and ticks < 236:
+		motion.y = 4.0 if actor.INVERT_Y_AXIS else -4.0
+	if motion != Vector2.ZERO:
+		var event := InputEventMouseMotion.new()
+		event.relative = motion / actor.MOUSE_SENS
+		_mouse.on_input(actor, event)
+
+
 func _phase(cmd: CogitoPlayerCommand) -> String:
 	var phase := "rest"
 	if route == "carry" and ticks >= 300:
@@ -70,6 +114,14 @@ func _phase(cmd: CogitoPlayerCommand) -> String:
 		phase = "pickup"
 	elif cmd.is_held(ACTION.CROUCH):
 		phase = "crouch"
+	elif route == "flick" and ticks >= 216 and ticks < 236:
+		phase = "pitch"
+	elif (
+		route == "flick"
+		and cmd.move != Vector2.ZERO
+		and not is_equal_approx(cmd.yaw, _previous_yaw)
+	):
+		phase = "walking_turn"
 	elif not is_equal_approx(cmd.yaw, _previous_yaw):
 		phase = "turn"
 	elif cmd.move != Vector2.ZERO:

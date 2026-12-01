@@ -27,7 +27,7 @@ LOADS = {"dense": ("contact_lane", 1), "grip": ("grip_room", 1),
          "contested": ("grip_room", 2), "fire": ("grip_room", 1),
          "corpse": ("qualification_room", 1), "drive": ("drive_room", 1),
          "push": (ROOMS[0], 1), "sofa_support": (ROOMS[1], 1), "platform": (ROOMS[1], 1)}
-CONTACT = {"dense", "grip", "contested", "carry", "shield", "sofa", "push", "sofa_support", "platform", *mp.PROP_ROUTES}
+CONTACT = {"dense", "grip", "contested", mp.FLICK, "carry", "shield", "sofa", "push", "sofa_support", "platform", *mp.PROP_ROUTES}
 PARTS = ("matrix", "workloads", "behavior", "offline", "unit", "soak")
 
 
@@ -73,9 +73,12 @@ def plan(config):
             scene = "grip_room" if route in ("carry", "shield") else ROOMS[route == "sofa"]
             players = 2 if route in ("shield", *mp.PROP_ROUTES) else 1
             cells.append(Cell("behavior", route, scene, players, rtt))
+        for topology in ("dedicated", "listen-client"):
+            cells.append(Cell("behavior", mp.FLICK, "flick_room", 1, rtt, topology))
         for topology in ("listen-host", "listen-client"):
             for route in ("plate_walk", "barrel_graze"):
                 cells.append(Cell("behavior", route, ROOMS[0], 1, rtt, topology))
+    cells.append(Cell("behavior", mp.FLICK, ROOMS[0], 1, 150, "listen-client"))
     for name in ("dedicated", "ns1", "ns3", "ns4a", "ns5", "ns7", "ns8", "menus", "room_fire"):
         cells.append(Cell("behavior", name))
     cells.extend([Cell("unit", "gdUnit"), Cell("offline", "goldens"), Cell("soak", "churn")])
@@ -84,7 +87,7 @@ def plan(config):
 
 def duration(cell, config):
     if cell.part == "behavior":
-        return max(config["seconds"], 7 if cell.route in ("carry", "shield") else 3)
+        return max(config["seconds"], 7 if cell.route in ("carry", "shield", mp.FLICK) else 3)
     return max(config["seconds"], 18 if cell.forced else 3)
 
 
@@ -101,7 +104,8 @@ def execute(cell, config):
                 return functional(cell, root, config)
             result = scenario.measure(cell.clients, cell.rtt, duration(cell, config), cell.route,
                                       cell.topology, scene_filter=cell.scene,
-                                      qualification="forced" if cell.forced else "organic")
+                                      qualification="forced" if cell.forced else "organic",
+                                      barrel="barrel2" if cell.route == mp.FLICK and cell.scene == ROOMS[0] else None)
             if cell.part == "behavior":
                 try:
                     mp.check_rc_route(result)
@@ -233,9 +237,9 @@ def evaluate(cell, row, config):
     if expected != actual or {c["client"] for c in clients} != {f"P{i+1}" for i in range(cell.clients)}:
         return [limit("cell identity or roster mismatch", 1, 0, "errors")]
     gates = [limit("measured clients", len(clients), cell.clients, "clients", minimum=True),
-             limit("window", row["server_tick_us"]["n"] if cell.route == "carry" else row["seconds"],
-                   duration(cell, config) * (60 if cell.route == "carry" else 1),
-                   "ticks" if cell.route == "carry" else "s", minimum=True),
+             limit("window", row["server_tick_us"]["n"] if cell.route in ("carry", mp.FLICK) else row["seconds"],
+                   duration(cell, config) * (60 if cell.route in ("carry", mp.FLICK) else 1),
+                   "ticks" if cell.route in ("carry", mp.FLICK) else "s", minimum=True),
              limit("server samples", row["server_tick_us"]["n"], 1, "ticks", minimum=True)]
     if not (row["cpu"] and row["godot"] and row["affinity"] and row["entities"] > 0
             and len(row["memory_bytes"]) == 3 and min(row["memory_bytes"]) > 0
@@ -252,6 +256,13 @@ def evaluate(cell, row, config):
         if cell.route in ("barrel_graze", "plate_walk"):
             gates.append(limit("travel", row["driver"]["travel_z"],
                                2 if cell.route == "barrel_graze" else 1.6, "m", minimum=True))
+        if cell.route == mp.FLICK:
+            metrics = clients[0].get("flick_metrics", {})
+            if cell.scene == ROOMS[0]:
+                gates.append(limit("Laboratory wall placement", int(row.get("barrel") != "barrel2"),
+                                   0, "errors"))
+            gates.append(limit("owner barrel step", metrics.get("owner", {}).get("max_step_cm"),
+                               mp.FLICK_MAX_STEP_CM, "cm"))
         if cell.route == "carry":
             gates.extend([limit("wall penetration", clients[0].get("penetration_m"), .005, "m"),
                           limit("first turn responds by next frame",

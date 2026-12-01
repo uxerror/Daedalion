@@ -10,6 +10,8 @@ const MAX_FRAME := (
 	CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES + VIEW_BYTES
 )
 const ACTION := CogitoPlayerCommand.Action
+# Protocol 28 receivers ignore local-only button slots. CONFIRM is never a wire action.
+const GRIP_MOUSE_LOOK := 1 << ACTION.CONFIRM
 const FIRE_INTENT := 1 << 29
 const MOVEMENT_MASK := (1 << (ACTION.FREE_LOOK + 1)) - 1
 const TRIGGER_MASK := (1 << ACTION.PRIMARY) | (1 << ACTION.SECONDARY)
@@ -71,6 +73,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	frame.encode_float(20, command.neck_yaw)
 	var flags := CogitoPlayerCommand.TOGGLE_CROUCH | CogitoPlayerCommand.SUPPRESSED
 	var buttons := command.held & (WIRE_MASK | flags)
+	if command.has_control and command.grip_mouse_look:
+		buttons |= GRIP_MOUSE_LOOK
 	if intent:
 		buttons |= Intent.FLAG
 	if command.fire_intent:
@@ -152,6 +156,7 @@ static func _read_frame(
 	var buttons := data.decode_u32(pos + 24)
 	command.has_control = (buttons & CogitoPlayerCommand.SUPPRESSED) == 0
 	command.toggle_crouch = (buttons & CogitoPlayerCommand.TOGGLE_CROUCH) != 0
+	command.grip_mouse_look = command.has_control and (buttons & GRIP_MOUSE_LOOK) != 0
 	command.fire_intent = (buttons & FIRE_INTENT) != 0
 	command.held = (
 		buttons

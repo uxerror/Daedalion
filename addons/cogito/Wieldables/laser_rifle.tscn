@@ -425,3 +425,6 @@ surface_material_override/2 = SubResource("StandardMaterial3D_rx74e")
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=2052202002]
 libraries/ = SubResource("AnimationLibrary_cc27k")
 libraries/LaserRifle = ExtResource("3_fjq23")
+
+[node name="ThirdPersonGrip" type="Marker3D" parent="LaserRifleMesh" unique_id=459751161]
+transform = Transform3D(1, 0, 0, 0, -1, 0, 0, 0, -1, -0.02, 0.045, 0.02)

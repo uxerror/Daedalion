@@ -142,6 +142,11 @@ func spawn(
 		skeleton.add_child(look)
 		var mesh := skeleton.get_node("Mannequin") as MeshInstance3D
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		if not dedicated:
+			wield.hand = BoneAttachment3D.new()
+			wield.hand.name = "WieldHand"
+			wield.hand.bone_name = &"DEF-hand.R"
+			skeleton.add_child(wield.hand)
 	if registry:
 		registry.bind_tree(actor)
 	var authored_mask := actor.collision_mask
@@ -359,6 +364,8 @@ func present_mode(seated: bool, roll_phase := -1.0) -> void:
 	var clip := &"Sitting_Idle" if seated else &""
 	if not actor.is_local_presentation and not seated and roll_phase >= 0:
 		clip = &"Roll"
+	if wield.hand and clip != _pose_clip:
+		wield.hand.visible = clip == &""
 	if clip == &"Roll":
 		var mannequin := actor.get_node("AnimationPlayer") as AnimationPlayer
 		if _pose_clip != clip:

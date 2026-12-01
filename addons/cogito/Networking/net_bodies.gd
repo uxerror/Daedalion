@@ -431,8 +431,9 @@ func _present_owner_grip(id: String) -> bool:
 	var pose := state.pose
 	if not grip.flight:
 		var sampled := actor.owner_prediction.solver.sampled_eye
-		var eye := actor.camera.global_transform
-		var shift := eye * (sampled.affine_inverse() * pose.origin) - pose.origin
+		# The camera can turn between physics ticks. The body only turns towards that
+		# new marker when the spring next runs. Keep camera translation on restore.
+		var shift := actor.camera.global_position - sampled.origin
 		pose.origin = state.display_origin(contacts.space.handles[grip.handle].rid, shift)
 	if corpse:
 		corpse.corrected_bone = bone

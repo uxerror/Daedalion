@@ -215,6 +215,12 @@ func integrate(tick: int, rate: int, block: NetOwnerState = null) -> void:
 		):
 			_encoded.erase(key)
 			state.grip_friction = grip and not grip.flight and grip.handle == key
+			state.locked_ccd = (
+				state.grip_friction
+				and grip.native_ccd
+				and grip.component.lock_rotation_when_carried
+				and ProjectSettings.get_setting("physics/3d/physics_engine") == "Jolt Physics"
+			)
 			state.advance(space, proxy, 1.0 / rate, impulse, carry)
 		proxy.footing.previous = previous
 		proxy.footing.predicted = state.pose
@@ -293,7 +299,6 @@ func drive_grip(
 			grip = null
 		return
 	var eye := grip.sample_eye(actor, root, head, cmd)
-	var marker := actor.player_interaction_component.carryable_position.position
 	if not authoritative and cmd.has_meta(GripIntent.META):
 		var intent: GripIntent = cmd.get_meta(GripIntent.META)
 		if intent.token == grip.token:
@@ -306,7 +311,10 @@ func drive_grip(
 				and grip.component.enable_manual_rotating
 			):
 				grip.remember(cmd, intent)
-	var dest := grip.target(eye, marker)
+	var exclude: Array[RID] = [space.handles[grip.handle].rid, space.actors.rid_for(actor)]
+	var dest := grip.sample_anchor(
+		actor, root, head, cmd, eye, space.world.direct_space_state, exclude
+	)
 	body.frozen = false
 	body.sleeping = false
 	body.linear = grip.drive(body.pose, dest)
@@ -321,6 +329,8 @@ func drive_grip(
 			or dest.distance_to(body.pose.origin) >= component.drop_distance
 		):
 			component.leave()
+		elif grip.native_ccd:
+			component.parent_object.linear_velocity = body.linear
 		else:
 			component.parent_object.linear_velocity = body.limit_drive(
 				component.parent_object.get_rid(),
@@ -428,6 +438,8 @@ func restore(block: NetOwnerState) -> void:
 			var index: int = row.payload.decode_u32(32) >> 1
 			grip = Grip.new(key.x, row.life, space.handles[key.x].source.get_child(index))
 			grip.restore(row.payload)
+			var state := block.state
+			grip.previous_look = Vector3(state.body_yaw, state.neck_yaw, state.head_pitch)
 		if key.y == WIRE:
 			var data: PackedByteArray = block.records[key].payload
 			var body := Body.new()

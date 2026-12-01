@@ -171,6 +171,38 @@ static func grip_sample(handler: CarryHandler, pose: Transform3D) -> Array:
 	return [[point.x, point.y, point.z], [hand.x, hand.y, hand.z], 100.0 * point.distance_to(hand)]
 
 
+## One uncensored pose per command, even when a grant is absent or has just ended.
+static func flick_sample(
+	actor: CogitoPlayerAdvanced, pose: Transform3D, token: int, target: Variant
+) -> Array:
+	var q := pose.basis.get_rotation_quaternion()
+	var p := pose.origin
+	var cmd := actor.current_command
+	var marker: Variant
+	if target != null:
+		marker = [target.x, target.y, target.z]
+	var correction: Variant
+	var prediction := actor.owner_prediction
+	if (
+		prediction
+		and prediction.measurement_frame == Engine.get_physics_frames()
+		and prediction.replay_steps >= 0
+	):
+		correction = [
+			prediction.replay_steps, prediction.correction_usec, prediction.measured_forced
+		]
+	return [
+		actor.last_consumed_sequence,
+		token,
+		[p.x, p.y, p.z],
+		[q.x, q.y, q.z, q.w],
+		marker,
+		cmd.yaw,
+		cmd.pitch,
+		correction,
+	]
+
+
 func _observe(
 	id: String, stamp: float, observed: float, latest: int, resting: bool, bracketed: bool
 ) -> void:

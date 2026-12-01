@@ -405,3 +405,120 @@ func test_reload_interrupting_equip_shows_the_pistol_mesh() -> void:
 	wield._view.animation.advance(0.01)
 	assert_str(wield._view.animation.current_animation).is_equal(wield.profile.reload_clip)
 	assert_bool(mesh.visible).is_true()
+
+
+func test_observer_hand_follows_equip_switch_and_holster() -> void:
+	_open(true)
+	var id := _owner.local_player_id()
+	var observer := _other.player_world.avatar_for(id)
+	var host_view := _server.player_world.avatar_for(id)
+	var skeleton := observer.actor.get_node("Rig/Skeleton3D") as Skeleton3D
+	var hand := skeleton.get_node("WieldHand") as BoneAttachment3D
+	assert_int(hand.bone_idx).is_equal(skeleton.find_bone("DEF-hand.R"))
+	assert_bool(_owner.local_player().has_node("Rig/Skeleton3D/WieldHand")).is_false()
+	var rifle := _grant("LaserRifle")
+	var lamp := _grant("Flashlight")
+	var axe := _grant("Pickaxe")
+	_equip(rifle)
+	await _ticks(2)
+	var barrel := hand.find_child("blasterA", true, false) as MeshInstance3D
+	assert_bool(barrel.is_visible_in_tree()).is_true()
+	assert_bool(host_view.wield._view.model.is_visible_in_tree()).is_true()
+	assert_object(barrel.get_parent().get_parent()).is_same(hand)
+	assert_vector(hand.position).is_equal_approx(
+		skeleton.get_bone_global_pose(hand.bone_idx).origin, Vector3.ONE * 0.001
+	)
+	var muzzle := observer.wield.observer_muzzle(observer.wield.public_item)
+	var shots: Array[Vector3] = []
+	_other.player_world.combat.presented.connect(
+		func(_actor_node, event, point):
+			if event == &"fire":
+				shots.append(point)
+	)
+	_tick(ACTION.PRIMARY)
+	assert_array(shots).contains_exactly([muzzle.global_position])
+	_equip(lamp)
+	assert_bool(barrel.is_visible_in_tree()).is_false()
+	assert_object(observer.wield.observer_muzzle(rifle.inventory_item.resource_path)).is_null()
+	var light := observer.wield._view.light
+	assert_object(light.get_parent()).is_same(observer.actor.head)
+	var lens := hand.find_child("CSGCylinder3D3", true, false) as CSGShape3D
+	assert_bool(lens.is_visible_in_tree()).is_true()
+	assert_bool(lens.use_collision).is_false()
+	_tick(ACTION.PRIMARY, 5)
+	assert_bool(light.is_visible_in_tree()).is_true()
+	_equip(axe)
+	assert_bool(light.is_visible_in_tree()).is_false()
+	var pick := hand.find_child("toolPickaxe", true, false) as MeshInstance3D
+	assert_bool(pick.is_visible_in_tree()).is_true()
+	assert_array(hand.find_children("*", "CollisionObject3D", true, false)).is_empty()
+	for part in observer.wield._view.model.find_children("*", "", true, false):
+		assert_object(part.get_script()).is_null()
+	_equip(axe)
+	assert_bool(pick.is_visible_in_tree()).is_false()
+	assert_object(observer.wield._view.model).is_null()
+
+
+func test_remote_prop_at_seat_roll_death_respawn_and_late_join() -> void:
+	_open(false, {"respawn_delay": 0.0})
+	var id := _owner.local_player_id()
+	var observer := _other.player_world.avatar_for(id)
+	_equip(_grant("Pistol"))
+	assert_object(_server.player_world.avatar_for(id).wield._view.model).is_null()
+	var pistol := observer.wield._view.model
+	assert_bool(pistol.is_visible_in_tree()).is_true()
+	var players := _server.player_world
+	var vehicle := players.active_level().get_node("Vehicle") as CogitoVehicle
+	assert_bool(players.seats.use(vehicle, _actor.player_interaction_component).ok).is_true()
+	await _ticks(14)
+	assert_bool(observer.actor.is_sitting).is_true()
+	assert_bool(pistol.is_visible_in_tree()).is_false()
+	var late := _observer(4).player_world.avatar_for(id)
+	var late_pistol := late.wield._view.model
+	assert_object(late_pistol.get_parent()).is_same(late.wield.hand)
+	assert_bool(late_pistol.is_visible_in_tree()).is_false()
+	players.seats.release(_actor)
+	await _ticks(14)
+	assert_bool(late_pistol.is_visible_in_tree()).is_true()
+	var frame := observer.timeline.latest().duplicate()
+	frame.roll_phase = 0.3
+	observer.apply_pose(frame, 1.0, false)
+	assert_bool(pistol.is_visible_in_tree()).is_false()
+	frame.erase("roll_phase")
+	observer.apply_pose(frame, 1.0, false)
+	assert_bool(pistol.is_visible_in_tree()).is_true()
+	var life := observer.lifetime
+	_actor.decrease_attribute("health", 1000)
+	_pump()
+	assert_bool(observer.actor.is_dead).is_true()
+	assert_bool(pistol.is_visible_in_tree()).is_false()
+	assert_object(late.wield._view.model).is_null()
+	_owner.player_world.death.request_respawn()
+	_pump()
+	assert_int(observer.lifetime).is_greater(life)
+	assert_bool(observer.wield._view.model.is_visible_in_tree()).is_true()
+	assert_bool(late.wield._view.model.is_visible_in_tree()).is_true()
+
+
+func test_drop_and_wield_from_world_replaces_remote_prop() -> void:
+	_open()
+	var observer := _other.player_world.avatar_for(_owner.local_player_id())
+	var axe := _grant("Pickaxe")
+	_equip(axe)
+	var original := observer.wield._view.model
+	var inventory := _owner.player_world.inventory
+	var idx: int = axe.origin_index
+	var stack_id := inventory.local.id_of(inventory.local.data.inventory_slots[idx])
+	inventory.dispatch(inventory.make_request("drop", [idx, stack_id, 1]))
+	_pump()
+	assert_bool(original.is_visible_in_tree()).is_false()
+	assert_object(observer.wield._view.model).is_null()
+	var world := _server.player_world
+	var pickup := world.world.entities.live_object("runtime:1").get_node("PickupComponent")
+	var result := world.spawner.collect(pickup, _actor.player_interaction_component, true)
+	assert_bool(result.ok).is_true()
+	_pump()
+	var recovered := observer.wield._view.model
+	assert_object(recovered.get_parent()).is_same(observer.wield.hand)
+	assert_bool(recovered.is_visible_in_tree()).is_true()
+	assert_object(recovered).is_not_same(original)

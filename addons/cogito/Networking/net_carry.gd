@@ -47,7 +47,10 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 	entity.set_meta(&"net_carrier", peer)
 	if body is PhysicalBone3D:
 		PhysicsServer3D.body_set_state(body.get_rid(), PhysicsServer3D.BODY_STATE_SLEEPING, false)
-	if pic.player not in body.get_collision_exceptions():
+	if (
+		not (body is RigidBody3D and body.contact_monitor)
+		and pic.player not in body.get_collision_exceptions()
+	):
 		body.add_collision_exception_with(pic.player)
 		_grants[peer].exclude_carrier = true
 	body.set_meta(&"net_damage_owner", wield.player_id)
@@ -58,6 +61,7 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 		body.continuous_cd = true
 	if body.has_meta(&"cogito_contact") and pic.player.authority_movement:
 		var spring := Grip.new(body.get_meta(&"cogito_contact").key, _serial, component)
+		spring.native_ccd = _grants[peer].get("ccd", false)
 		spring.eye_offset = pic.player.eyes.position
 		spring.cadence = pic.player.wiggle_index
 		spring.intensity = pic.player.wiggle_current_intensity
@@ -374,11 +378,19 @@ func _rotate(
 
 ## A movement fallback still advances the validated authority grip.
 func follow_authority(component: CogitoCarryableComponent) -> void:
-	var spring: Variant = component.get_meta(&"net_contact_grip")
+	var spring: Grip = component.get_meta(&"net_contact_grip")
 	var pic := component.player_interaction_component
-	var aim := pic.player.get_aim_transform()
-	var target: Vector3 = spring.target(aim, pic.carryable_position.position)
-	component.carry_position = clamp_anchor(pic, component.parent_object, target)
+	var actor := pic.player as CogitoPlayerAdvanced
+	var exclude: Array[RID] = [actor.get_rid(), component.parent_object.get_rid()]
+	component.carry_position = spring.sample_anchor(
+		actor,
+		actor.global_transform,
+		actor.head.position,
+		actor.current_command,
+		actor.get_aim_transform(),
+		actor.get_world_3d().direct_space_state,
+		exclude
+	)
 	if (
 		pic.player.is_dead
 		or pic.player.is_sitting

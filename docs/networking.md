@@ -1288,9 +1288,21 @@ stack for the next respawn.
 
 `player_world.avatar_for(id).wield` exposes `public_item` (definition resource path),
 `light_on` and `aiming`. The server sends these fields with the initial avatar spawn and
-on changes over reliable channel 0. The mannequin uses a head-mounted spotlight for the
-flashlight. It has no hand prop or third-person weapon animation. The owner's view uses the
-authored first-person model and visual animation tracks.
+on changes over reliable channel 0. Clients and the listen host display each other
+player's equipped mesh on the mannequin's right hand. A runtime `BoneAttachment3D`
+follows `Rig/Skeleton3D` bone `DEF-hand.R` through locomotion and reload. Holstering,
+dropping the item or dying clears the mesh. Sitting, driving and rolling hide it for
+the duration of the pose. The flashlight beam still follows the head. The owner sees
+the authored first-person model and its visual animation tracks.
+
+The observer uses the item's `wieldable_mesh` with scripts and collision stripped.
+The grip is authored in the wieldable scene: a `Marker3D` named `ThirdPersonGrip`, a direct
+child of the mesh node, marks the palm (hand-bone frame; +Y runs from the wrist toward the
+knuckles). A mesh without the marker uses the default palm offset, 0.075 m along local +Y
+(`Wieldables/third_person_grip.gd`). To tune a grip, open
+`res://addons/cogito/Wieldables/grip_preview.tscn`, pick the wieldable, move its marker in
+the wieldable scene and save: the preview shows the mannequin's hand as observers see it.
+Observers build this view locally from the spawn or equipment change in protocol 28.
 
 ### Wield input and world commits (NS6, protocol 27)
 
@@ -1362,7 +1374,10 @@ Replay advances the private record without playing effects or invoking gameplay.
 Accepted fire, reload and confirmed impact events reach level observers once. A hitscan weapon with an
 authored ray scene (the laser rifle's `laser_ray_prefab`) draws it like offline: the owner
 predicts it from the viewmodel muzzle to its own camera hit and drops it with a rejected
-shot; observers draw it from the server's fire event, which carries the trace end. The owner receives the
+shot. On an accepted fire event, observers place the flash at the visible weapon's
+`Bullet_Point` and draw the rifle beam from there to the server's trace end. If a
+weapon switch or a hidden hand makes that muzzle unavailable, the effect uses the
+event's firing position. The owner receives the
 confirmed impact position and normal for the authored impact effect and decal. Game
 presentation code can subscribe to `player_world.combat.presented(actor, event, point)`,
 `player_world.projectiles.launched(id, visual)` and `ended(id, impact)`. The dedicated server keeps only simulation data and passes a null visual.
@@ -1468,13 +1483,27 @@ with the room binding and actor life. A rejected requester cancels its tentative
 The next common checkpoint supplies the body and actor state for the pending commands.
 
 Both simulations derive the carry target from the sampled actor root, head, look,
-authored marker, distance offset and available object bounds. The spring retains its
-previous anchor and eye cadence, feeds forward the change in target and bounds the
-residual by the authored break distance. The authority drives the live body and
-checks the break. Contact advances the owner's hull inside its private space. Manual
-rotation tests intermediate orientations. The owner's mesh follows the spring in the
-presented hand frame, including local look and collision-limited correction. Other
-viewers interpolate the ordinary body stream on their observation clock.
+authored marker, distance offset and available object bounds. Mouse look moves the
+solo marker before the physics command is sampled. Protocol 28 uses bit 24 of the network button word to preserve that timing in
+the redundant command history. The local Confirm action is filtered out of this word.
+The network room retains the physics order of its authored player and carryables.
+A carryable following the player samples the current marker on the pickup tick.
+For a carryable running earlier, immediate mouse input rotates the preceding marker,
+while movement and head cadence advance on their usual tick. Replay restores the
+preceding aim from the actor checkpoint. The sampled interaction ray excludes the
+holder and held body. The authority checks the break distance against the reachable
+target. Authored CCD and carrier contact notifications also apply while carrying.
+
+For a rotation-locked CCD cylinder sliding against one static surface, owner replay
+uses the short discrete step up to Jolt's movement threshold. It resolves inward
+velocity, friction and penetration from the private shape query. Faster motion,
+moving geometry and simultaneous contacts use the existing swept solver.
+
+Contact advances the owner's hull inside its private space. Manual rotation tests
+intermediate orientations. The owner's mesh uses the simulated body orientation and
+a collision-limited camera translation during correction. Between physics steps,
+turning the camera changes the view of the same body pose. Other viewers interpolate
+the ordinary body stream on their observation clock.
 
 A direct grip takes precedence in the owner's bounded Contact set. V6 record 5
 carries the physical pose and velocities. Record 8 on the same handle uses the grant

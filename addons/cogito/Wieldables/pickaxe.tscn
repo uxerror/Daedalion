@@ -102,3 +102,6 @@ bus = &"SFX"
 
 [node name="AnimationPlayer" type="AnimationPlayer" parent="." unique_id=536173462]
 libraries/ = ExtResource("3_cqo2g")
+
+[node name="ThirdPersonGrip" type="Marker3D" parent="PickaxeMesh" unique_id=1996761976]
+transform = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0.04, 0.1, -0.075)

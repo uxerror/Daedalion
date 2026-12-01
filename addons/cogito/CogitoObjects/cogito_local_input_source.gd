@@ -5,6 +5,7 @@ extends CogitoPlayerInputSource
 const ACTION := CogitoPlayerCommand.Action
 
 var _pending := PackedByteArray()
+var _mouse_look_pending := false
 var _stick := Vector2.ZERO
 # Local views can bind several actions to one physical event. Give them that event once.
 var _pending_view_events: Dictionary[int, InputEvent] = {}
@@ -19,6 +20,7 @@ func on_input(actor: CogitoPlayerAdvanced, event: InputEvent) -> void:
 			api.get_parent().carry.rotate_input(event.relative)
 		elif actor.is_mouselook_active:
 			_mouse_look(actor, event)
+			_mouse_look_pending = _mouse_look_pending or event.relative != Vector2.ZERO
 	elif event is InputEventJoypadMotion and actor.is_mouselook_active:
 		match event.axis:
 			JOY_AXIS_RIGHT_X:
@@ -57,6 +59,7 @@ func clear() -> void:
 	_pending_view_events.clear()
 	_frame_view_events.clear()
 	_stick = Vector2.ZERO
+	_mouse_look_pending = false
 
 
 func sample(player: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
@@ -66,6 +69,8 @@ func sample(player: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 		clear()
 		command.has_control = false
 		return command
+	command.grip_mouse_look = _mouse_look_pending
+	_mouse_look_pending = false
 	command.move = Input.get_vector("left", "right", "forward", "back")
 	command.held = sample_buttons()
 	command.edges = _pending

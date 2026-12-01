@@ -1,8 +1,9 @@
 extends RefCounted
-## An owner's visual-only copy of the authored viewmodel. No gameplay method tracks run.
+## Visual equipment for one avatar, attached to the owner's camera or the observer's hand.
 
 const ANIMATION := preload("net_animation.gd")
 const PROFILE := preload("net_wield_profile.gd")
+const GRIP := preload("../Wieldables/third_person_grip.gd")
 
 var model: Node3D
 var animation: AnimationPlayer
@@ -18,6 +19,9 @@ func clear() -> void:
 	if is_instance_valid(camera):
 		camera.fov = _normal_fov
 	camera = null
+	if is_instance_valid(light):
+		light.hide()
+		light.queue_free()
 	if is_instance_valid(model):
 		model.hide()
 		model.queue_free()
@@ -27,11 +31,14 @@ func clear() -> void:
 	muzzle = null
 
 
-## Install a local viewmodel or the remote mannequin's head-mounted light.
-func equip(actor: CogitoPlayerAdvanced, item: WieldableItemPD, profile: PROFILE) -> void:
-	var socket := actor.player_interaction_component.wieldable_container
+func equip(
+	actor: CogitoPlayerAdvanced,
+	item: WieldableItemPD,
+	profile: PROFILE,
+	hand: BoneAttachment3D = null
+) -> void:
+	var authored := item.wieldable_scene.instantiate() as CogitoWieldable
 	if actor.is_local_presentation:
-		var authored := item.wieldable_scene.instantiate() as CogitoWieldable
 		var mesh := authored.wieldable_mesh
 		model = authored
 		_strip_scripts(model)
@@ -39,7 +46,7 @@ func equip(actor: CogitoPlayerAdvanced, item: WieldableItemPD, profile: PROFILE)
 		if not players.is_empty():
 			animation = players[0]
 			ANIMATION.new().bind(animation)
-		socket.add_child(model)
+		actor.player_interaction_component.wieldable_container.add_child(model)
 		if mesh:
 			mesh.show()
 		camera = actor.camera
@@ -49,23 +56,56 @@ func equip(actor: CogitoPlayerAdvanced, item: WieldableItemPD, profile: PROFILE)
 		play(_equip_clip)
 		light = model.get_node_or_null("SpotLight3D")
 		muzzle = model.find_child("Bullet_Point", true, false) as Node3D
-	elif profile.kind == &"light":
-		light = SpotLight3D.new()
-		model = light
-		actor.head.add_child(light)
+	else:
+		_equip_hand(authored, hand, profile)
+		if profile.kind == &"light":
+			light = SpotLight3D.new()
+			actor.head.add_child(light)
 	if light:
 		light.visible = false
 
 
-func _strip_scripts(node: Node) -> void:
+func _equip_hand(authored: CogitoWieldable, hand: BoneAttachment3D, profile: PROFILE) -> void:
+	model = authored.wieldable_mesh if authored.wieldable_mesh else authored
+	var grip := GRIP.mesh_in_hand(model)
+	if profile.kind in [&"rifle", &"pistol"]:
+		muzzle = authored.find_child("Bullet_Point", true, false) as Node3D
+		# The pistol's marker is a sibling, authored relative to its mesh's equipped origin.
+		if muzzle and muzzle.get_parent() == authored and model != authored:
+			muzzle.owner = null
+			muzzle.reparent(model, false)
+	if model != authored:
+		model.get_parent().remove_child(model)
+		authored.free()
+	_strip_scripts(model, true)
+	model.transform = grip
+	model.show()
+	hand.add_child(model)
+
+
+func _strip_scripts(node: Node, mesh_only := false) -> void:
 	node.set_script(null)
+	if mesh_only:
+		node.owner = null
 	if node is CSGShape3D:
 		node.use_collision = false
 	if node is CollisionObject3D:
 		node.collision_layer = 0
 		node.collision_mask = 0
 	for child in node.get_children():
-		_strip_scripts(child)
+		if (
+			mesh_only
+			and not (
+				child.get_class() == &"Node3D"
+				or child is MeshInstance3D
+				or child is CSGShape3D
+				or child is Marker3D
+				or child is Skeleton3D
+			)
+		):
+			child.free()
+		else:
+			_strip_scripts(child, mesh_only)
 
 
 ## Play the authored clip with its gameplay and nested playback tracks removed.

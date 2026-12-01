@@ -1,5 +1,7 @@
 extends Node
 
+const NET_GRIP := preload("res://addons/cogito/Networking/net_contact_grip.gd")
+
 ## Optional translated name for multiplayer travel messages.
 @export var level_display_name: String
 ## List of connector nodes. These are used to place the Player in the correct position when they transition to this scene from a different scene. The Node name needs to match the passed string for this to work.
@@ -46,6 +48,7 @@ func bind_network_players() -> void:
 				seat.occupant_id = ""
 				marker.current_seat = null
 		_network_start = marker.transform
+		NET_GRIP.record_solo_order(marker)
 		marker.free()
 	if is_node_ready():
 		world.travel.bind_scene(self, _network_start, scene_file_path)

@@ -12,6 +12,7 @@ var token: int
 var component: CogitoCarryableComponent
 var anchor := Vector3.ZERO
 var eye_offset := Vector3.ZERO
+var previous_look := Vector3.ZERO
 var cadence := 0.0
 var intensity := 0.0
 var flight := 0
@@ -20,35 +21,59 @@ var operation := 0
 var rotation := Vector2.ZERO
 var release_tick := -1
 var sampled := false
+var after_player := false
+var native_ccd := false
+var drive_target := Vector3.ZERO
 var size_offset := 0.0
+
+
+## Solo runs each carryable before or after the authored player by physics priority, then
+## tree order. A network room records that order before it removes its player marker.
+static func record_solo_order(marker: Node) -> void:
+	var room := marker.get_parent()
+	# A plain spawn marker (test rooms) never sampled a command.
+	if not room or marker is not CogitoPlayerAdvanced:
+		return
+	for branch: Node in room.get_children():
+		for grip: Node in branch.find_children("*", "CogitoCarryableComponent", true, false):
+			var after := grip.process_physics_priority > marker.process_physics_priority
+			if grip.process_physics_priority == marker.process_physics_priority:
+				after = branch.get_index() > marker.get_index()
+			grip.set_meta(&"net_grip_after_player", after)
 
 
 func _init(key: int, generation: int, grip: CogitoCarryableComponent) -> void:
 	handle = key
 	token = generation
 	component = grip
+	after_player = component.get_meta(&"net_grip_after_player", false)
 	var prop := component.get_parent()
+	native_ccd = prop is RigidBody3D and prop.continuous_cd
 	if prop.has_method("get_aabb"):
 		var box: AABB = prop.get_aabb()
 		size_offset = box.size[box.size.max_axis_index()] * 0.5
 
 
-## The carry component samples the preceding chart pose and Jolt publishes the completed step.
-## Keep the sampled target in the checkpoint so a correction resumes the same spring phase.
-func drive(body_pose: Transform3D, next_target: Vector3) -> Vector3:
-	var gain := component.carrying_velocity_multiplier
-	var dt := 1.0 / Engine.physics_ticks_per_second
-	# Midpoint estimate of the moving target during the spring response.
-	var forward := (next_target - anchor) * (0.5 * (1.0 - exp(-gain * dt)))
-	var residual := anchor + forward - body_pose.origin
-	var velocity := (
-		residual.limit_length(component.drop_distance) * component.carrying_velocity_multiplier
-	)
-	anchor = next_target
+## Jolt integrates the velocity on the next step. The checkpoint retains the geometric
+## marker separately from the point the sampled interaction ray could reach.
+func drive(body_pose: Transform3D, point: Vector3) -> Vector3:
+	drive_target = point
+	var residual := point - body_pose.origin
 	if not sampled:
 		sampled = true
-		return Vector3.ZERO
-	return velocity
+		if not after_player:
+			return Vector3.ZERO
+	return residual.limit_length(component.drop_distance) * component.carrying_velocity_multiplier
+
+
+func response_target(next_target: Vector3) -> Vector3:
+	var dt := 1.0 / Engine.physics_ticks_per_second
+	var gain := component.carrying_velocity_multiplier
+	var point := next_target
+	if sampled and not after_player:
+		point = anchor.lerp(next_target, 0.5 * (1.0 - exp(-gain * dt)))
+	anchor = next_target
+	return point
 
 
 func target(eye: Transform3D, marker: Vector3) -> Vector3:
@@ -60,9 +85,52 @@ func target(eye: Transform3D, marker: Vector3) -> Vector3:
 func sample_eye(
 	actor: CogitoPlayerAdvanced, root: Transform3D, head: Vector3, command: CogitoPlayerCommand
 ) -> Transform3D:
-	var body := Transform3D(Basis(Vector3.UP, command.yaw), actor.body.position)
-	var neck := Transform3D(Basis(Vector3.UP, command.neck_yaw), actor.neck.position)
-	var tilt := Transform3D(Basis(Vector3.RIGHT, command.pitch), head)
+	return _eye_at(actor, root, head, Vector3(command.yaw, command.neck_yaw, command.pitch))
+
+
+func sample_anchor(
+	actor: CogitoPlayerAdvanced,
+	root: Transform3D,
+	head: Vector3,
+	command: CogitoPlayerCommand,
+	eye: Transform3D,
+	space: PhysicsDirectSpaceState3D,
+	exclude: Array[RID]
+) -> Vector3:
+	var pic := actor.player_interaction_component
+	var marker := pic.carryable_position.position
+	var dest := target(eye, marker)
+	var ray_eye := eye
+	if sampled:
+		var before := _eye_at(actor, root, head, previous_look)
+		var previous_marker := target(before, marker)
+		if after_player:
+			# The native RayCast caches the hit before the chart moves the carrier.
+			ray_eye.origin += anchor - previous_marker
+		else:
+			ray_eye = before
+			if command.grip_mouse_look:
+				anchor += dest - previous_marker
+	previous_look = Vector3(command.yaw, command.neck_yaw, command.pitch)
+	var point := response_target(dest)
+	# The interaction ray has updated if the authored player ran before the carry component.
+	var ray := pic.interaction_raycast
+	var from := ray_eye * ray.position
+	var query := PhysicsRayQueryParameters3D.create(
+		from, ray_eye * (ray.transform * ray.target_position), ray.collision_mask, exclude
+	)
+	var hit := space.intersect_ray(query)
+	if hit and from.distance_squared_to(hit.position) < from.distance_squared_to(point):
+		return hit.position
+	return point
+
+
+func _eye_at(
+	actor: CogitoPlayerAdvanced, root: Transform3D, head: Vector3, look: Vector3
+) -> Transform3D:
+	var body := Transform3D(Basis(Vector3.UP, look.x), actor.body.position)
+	var neck := Transform3D(Basis(Vector3.UP, look.y), actor.neck.position)
+	var tilt := Transform3D(Basis(Vector3.RIGHT, look.z), head)
 	return root * body * neck * tilt * Transform3D(Basis.IDENTITY, eye_offset)
 
 

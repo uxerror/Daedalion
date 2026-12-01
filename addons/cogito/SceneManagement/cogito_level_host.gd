@@ -2,6 +2,8 @@ class_name CogitoLevelHost
 extends Node
 ## Owns independently simulated levels. Offline gameplay does not create a host.
 
+const NET_GRIP := preload("res://addons/cogito/Networking/net_contact_grip.gd")
+
 ## Use node-bound gameplay delays in server rooms eligible for suspension.
 var room_clock := false
 ## A dedicated world needs physics isolation only.
@@ -56,6 +58,7 @@ func prepare_level(scene: PackedScene, key: StringName, network: bool) -> Node:
 					break
 		if marker:
 			root.set_meta(&"network_start", marker.transform)
+			NET_GRIP.record_solo_order(marker)
 			marker.free()
 		if dedicated:
 			for kind in [

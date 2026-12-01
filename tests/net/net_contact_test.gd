@@ -182,3 +182,33 @@ func test_rotating_long_grip_and_fast_translation_stop_at_thin_door() -> void:
 	state.advance(space, proxy, 1.0 / 60)
 	assert_float(-state.pose.origin.z + 0.04).is_between(0.24, 0.25)
 	space.close()
+
+
+func test_locked_cylinder_leaves_a_restored_wall_contact_and_sweeps_a_fast_move() -> void:
+	var barrel := RigidBody3D.new()
+	barrel.freeze = true
+	barrel.gravity_scale = 0
+	var collider := CollisionShape3D.new()
+	var shape := CylinderShape3D.new()
+	shape.radius = 0.38
+	shape.height = 1.0
+	collider.shape = shape
+	barrel.add_child(collider)
+	_level.add_child(barrel)
+	_box(StaticBody3D.new(), Vector3.ZERO, Vector3(8, 2, 0.02))
+	var space := World.ContactSpace.new()
+	space.bind(_level)
+	await get_tree().physics_frame
+	var state := Body.new()
+	state.locked_ccd = true
+	state.pose.origin = Vector3(0, 0, 0.34)
+	state.linear = Vector3(4, 0, -1)
+	state.advance(space, space.proxies[barrel], 1.0 / 60)
+	assert_bool(state.blocked).is_false()
+	assert_float(state.pose.origin.x).is_greater(0.04)
+	assert_float(state.pose.origin.z).is_greater(0.34)
+	state.pose.origin = Vector3(0, 0, 1)
+	state.linear = Vector3.FORWARD * 150
+	state.advance(space, space.proxies[barrel], 1.0 / 60)
+	assert_float(state.pose.origin.z).is_between(0.389, 0.392)
+	space.close()

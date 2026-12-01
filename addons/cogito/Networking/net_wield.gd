@@ -23,6 +23,7 @@ var public_item := ""
 var light_on := false
 var aiming := false
 var profile: PROFILE
+var hand: BoneAttachment3D
 var feedback: Feedback
 var cooldown_ticks := 0
 var projected := PackedByteArray()
@@ -112,16 +113,22 @@ func apply_public(path: String, on: bool, ads: bool) -> void:
 		_owner_ads = false
 		public_item = path
 		profile = players.wield_profile(path) if path else null
-		var has_view := actor.is_local_presentation or not players.multiplayer.is_server()
 		if adopt:
 			_view = _wheel_view
 			_wheel_view = null
-		elif profile and (has_view or players.local_actor):
-			_view.equip(actor, STOCK.load_definition(path), profile)
+		elif profile and (actor.is_local_presentation or hand):
+			_view.equip(actor, STOCK.load_definition(path), profile, hand)
 	light_on = on
 	aiming = ads
 	var owner_view := actor.is_local_presentation and not players.multiplayer.is_server()
 	_view.state(on, _owner_ads if owner_view else ads, profile)
+
+
+## Fire and equip use different channels. Only use the muzzle of the displayed weapon.
+func observer_muzzle(item: String) -> Node3D:
+	if hand and public_item == item and _view.muzzle and _view.muzzle.is_visible_in_tree():
+		return _view.muzzle
+	return null
 
 
 func _visible_state(on: bool, ads: bool) -> void:

@@ -191,10 +191,15 @@ func _event(
 	if not avatar or avatar.lifetime != life or players.world.entities.epoch != epoch:
 		return
 	var profile: PROFILE = players.wield_profile(item)
+	var start := point + point.direction_to(end) * MUZZLE_AHEAD
+	if event == &"fire":
+		var muzzle: Node3D = avatar.wield.observer_muzzle(item)
+		if muzzle:
+			point = muzzle.global_position
+			start = point
 	present(avatar.actor, profile, event, point, normal)
 	if event == &"fire" and end != Vector3.ZERO:
-		# Observers have no viewmodel muzzle: start the beam just ahead of the eye.
-		beam(avatar.actor, profile, point + point.direction_to(end) * MUZZLE_AHEAD, end)
+		beam(avatar.actor, profile, start, end)
 
 
 ## Resolve the selected NPC weapon once. Only the authority traces or launches a flight.

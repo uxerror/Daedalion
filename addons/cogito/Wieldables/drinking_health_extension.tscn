@@ -74,3 +74,6 @@ material = SubResource("StandardMaterial3D_yn8tq")
 [node name="CSGMesh3D" type="CSGMesh3D" parent="PotionMesh" unique_id=1730428717]
 mesh = SubResource("CylinderMesh_eljvy")
 material = SubResource("StandardMaterial3D_hd55u")
+
+[node name="ThirdPersonGrip" type="Marker3D" parent="PotionMesh" unique_id=1108495601]
+transform = Transform3D(1, 0, 0, 0, -1, 0, 0, 0, -1, -0.04, 0.025, 0)

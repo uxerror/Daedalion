@@ -317,6 +317,33 @@ func test_npc_target_released_when_host_travels() -> void:
 	var data: Dictionary = guard.save()
 	assert_bool(String(data.attention_target_id).begins_with("player:")).is_false()
 	assert_int(_server.save_world()).is_equal(OK)
+	await _check_equipped_return(b)
+
+
+func _check_equipped_return(client: Facade) -> void:
+	const Grid := preload("res://addons/cogito/Networking/net_grid.gd")
+	_enter(client)
+	assert_bool(await _arrive(client, B)).is_true()
+	var id := client.local_player_id()
+	var room := _room(client)
+	var actor: CogitoPlayerAdvanced = room.avatar_for(id).actor
+	var grant := InventorySlotPD.new()
+	grant.inventory_item = Dart
+	assert_int(Grid.insert(actor.inventory_data, grant, 1, false)).is_equal(1)
+	var stack := actor.inventory_data.find_slots(Dart.name)[0]
+	assert_str(room.avatar_for(id).wield.equip(stack)).is_empty()
+	room.inventory.flush_actor(actor)
+	_enter(client)
+	assert_bool(await _arrive(client, A)).is_true()
+	assert_object(room.avatar_for(id)).is_null()
+	_enter(_server)
+	assert_bool(await _arrive(_server, A)).is_true()
+	var replica: Node3D = _room(_server).avatar_for(id).actor
+	var hand := replica.get_node("Rig/Skeleton3D/WieldHand") as BoneAttachment3D
+	var dart := hand.find_child("foamBulletB", true, false) as MeshInstance3D
+	assert_object(dart).is_not_null()
+	if dart:
+		assert_bool(dart.is_visible_in_tree()).is_true()
 
 
 func test_failed_preparation_and_checkpoint_keep_source_and_release_guard() -> void:
