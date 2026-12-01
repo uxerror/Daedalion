@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 
+const FileTransport := preload("file_transport.gd")
 const Schedule := preload("packet_schedule.gd")
 const RELIABLE := MultiplayerPeer.TRANSFER_MODE_RELIABLE
 const ORDERED := MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED
@@ -47,3 +48,29 @@ func test_seeded_jitter_and_transfer_modes() -> void:
 	var unordered := _burst(UNORDERED)
 	assert_array(unordered).is_equal(_burst(UNORDERED))
 	assert_array(unordered).is_not_equal(reliable)
+
+
+func test_carry_packet_deadline_advances_only_with_physics_after_a_frame_stall() -> void:
+	var directory := create_temp_dir("carry_clock")
+	var sender := FileTransport.FilePeer.new(directory, 1)
+	var receiver := FileTransport.FilePeer.new(directory, 2)
+	receiver.configure(1, 1, {"delay_ms": 60, "physics_clock": true})
+	sender.poll()
+	sender.set_target_peer(2)
+	sender.transfer_channel = 1
+	var packet := PackedByteArray([42])
+	sender.put_packet(packet)
+	sender.poll()
+	receiver.poll()
+	var start := Engine.get_physics_frames()
+	OS.delay_msec(91)
+	receiver.poll()
+	var during_stall := receiver.get_available_packet_count()
+	while Engine.get_physics_frames() < start + 4:
+		await get_tree().physics_frame
+	receiver.poll()
+	assert_int(during_stall).is_zero()
+	assert_int(receiver.get_available_packet_count()).is_equal(1)
+	assert_that(receiver.get_packet()).is_equal(packet)
+	sender.close()
+	receiver.close()

@@ -26,6 +26,8 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Fixed
 
+- The multiplayer carry check now verifies that the server applies the same command sequence as the offline reference. A stalled test process could previously add or skip a movement step and produce a persistent grip error in the comparison. [Carry regression](testing.md#ns5-carry-release-and-handover).
+
 - Standing up from a seat checks space for the full standing player in solo and multiplayer. A blocked exit now keeps the player seated and displays `Exit blocked`. The seat's leave placement is still tried first; `AUTO` uses a fixed ring of nearby points instead of a random navmesh search.
 
 - Replacing the flashlight battery now plays its latch sound.

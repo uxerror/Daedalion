@@ -22,6 +22,8 @@ class FilePeer:
 	var serial := 0
 	var received_bytes := 0
 	var sent_bytes := 0
+	var _clock_start_tick := -1
+	var _clock_start_usec := 0
 
 	func _init(folder: String, number: int) -> void:
 		directory = folder
@@ -40,6 +42,10 @@ class FilePeer:
 
 	## The process fixture can select a particular inbound direction/channel after admission.
 	func configure(source: int, transfer_channel_id: int, options: Dictionary) -> void:
+		if options.get("physics_clock", false) and _clock_start_tick < 0:
+			# Preserve already scheduled deadlines when entering the measured link profile.
+			_clock_start_usec = Time.get_ticks_usec()
+			_clock_start_tick = Engine.get_physics_frames()
 		if not schedule:
 			schedule = Schedule.new(id, 0.001)
 		schedule.configure(source, transfer_channel_id, options)
@@ -55,6 +61,12 @@ class FilePeer:
 
 	func _is_server() -> bool:
 		return id == 1
+
+	func _packet_time() -> int:
+		if _clock_start_tick < 0:
+			return Time.get_ticks_usec()
+		var ticks := Engine.get_physics_frames() - _clock_start_tick
+		return _clock_start_usec + roundi(ticks * 1000000.0 / Engine.physics_ticks_per_second)
 
 	func _poll() -> void:
 		if status != CONNECTION_CONNECTED:
@@ -72,7 +84,7 @@ class FilePeer:
 				var reader := FileAccess.open(path, FileAccess.READ)
 				var batch: Array = reader.get_var(false)
 				if schedule:
-					var now := Time.get_ticks_usec()
+					var now := _packet_time()
 					for packet: Array in batch:
 						schedule.enqueue(packet, now, incoming)
 				else:
@@ -80,7 +92,7 @@ class FilePeer:
 				reader.close()
 				DirAccess.remove_absolute(path)
 		if schedule:
-			schedule.poll(Time.get_ticks_usec(), incoming)
+			schedule.poll(_packet_time(), incoming)
 		for number: int in links.keys():
 			if not FileAccess.file_exists(_presence(number)):
 				links.erase(number)

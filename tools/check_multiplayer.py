@@ -408,6 +408,9 @@ class DelayRelay:
         self.port = self.sock.getsockname()[1]
         self.running = threading.Event()
         self.running.set()
+        self.pending = []
+        self.serial = 0
+        self.owner = None
         self.meter_until = 0
         self.meter_error = None
         self.withhold_downstream = None
@@ -424,37 +427,49 @@ class DelayRelay:
     def meter(self, seconds):
         self.meter_until = time.monotonic() + seconds
 
+    def _deliver(self, now):
+        while self.pending and self.pending[0][0] <= now:
+            _, _, dest, data, started, stats = heapq.heappop(self.pending)
+            if dest == self.owner and self.withhold_downstream and self.withhold_downstream.exists():
+                continue
+            self.sock.sendto(data, dest)
+            stats[0] += (now - started) * 1000
+            stats[1] += 1
+
+    def _receive(self, now):
+        data, source = self.sock.recvfrom(65535)
+        if source != self.server:
+            self.owner = source
+        down = int(source == self.server)
+        if time.monotonic() < self.meter_until:
+            try:
+                self.payload[down] += enet_payload(data)
+            except ValueError as error:
+                self.meter_error = str(error)
+        dest = self.owner if down else self.server
+        if dest:
+            delay, jitter, rng, stats = self.link
+            due = now + delay + rng[down].uniform(-jitter, jitter)
+            self.serial += 1
+            heapq.heappush(self.pending, (due, self.serial, dest, data, now, stats[down]))
+
     def forward(self):
-        pending = []
-        serial = 0
-        owner = None
         while self.running.is_set():
             now = time.monotonic()
-            while pending and pending[0][0] <= now:
-                _, _, dest, data, started, stats = heapq.heappop(pending)
-                if dest == owner and self.withhold_downstream and self.withhold_downstream.exists():
-                    continue
-                self.sock.sendto(data, dest)
-                stats[0] += (time.monotonic() - started) * 1000
-                stats[1] += 1
-            timeout = min(0.02, max(0, pending[0][0] - now)) if pending else 0.02
+            self._deliver(now)
+            timeout = min(0.02, max(0, self.pending[0][0] - now)) if self.pending else 0.02
             if select.select([self.sock], [], [], timeout)[0]:
-                data, source = self.sock.recvfrom(65535)
-                if source != self.server:
-                    owner = source
-                down = int(source == self.server)
-                if time.monotonic() < self.meter_until:
-                    try:
-                        self.payload[down] += enet_payload(data)
-                    except ValueError as error:
-                        self.meter_error = str(error)
-                dest = owner if down else self.server
-                if dest:
-                    delay, jitter, rng, stats = self.link
-                    started = time.monotonic()
-                    due = started + delay + rng[down].uniform(-jitter, jitter)
-                    serial += 1
-                    heapq.heappush(pending, (due, serial, dest, data, started, stats[down]))
+                self._receive(time.monotonic())
+
+    def begin_frames(self):
+        # Transfer the live socket and pending datagrams to the carry frame coordinator.
+        self.running.clear()
+        self.thread.join()
+
+    def frame(self, now):
+        while select.select([self.sock], [], [], 0)[0]:
+            self._receive(now)
+        self._deliver(now)
 
     def close(self):
         self.running.clear()
@@ -2110,6 +2125,35 @@ class Scenario:
                 self.measure(2 if route == "shield" else 1, rtt,
                              7 if route in ("carry", "shield") else 3, route)
 
+    def _carry_frames(self, clock, roles, relays, seconds):
+        # Pace the two independent processes by completed physics ticks. The relay still
+        # delivers real packets with its usual seeded delay, jitter and withheld turn.
+        hz = 60
+        for relay in relays:
+            relay.begin_frames()
+        start = time.monotonic()
+        try:
+            server, owner = roles
+            last = (seconds + 1) * hz
+            self.wait_line(owner, lambda line: line == "NET CARRY FRAME 1")
+            for frame in range(1, last + 1):
+                self.wait_line(server, lambda line: line == f"NET CARRY FRAME {frame}")
+                now = start + frame / hz
+                if frame == hz:
+                    for relay in relays:
+                        relay.meter(math.inf)
+                for relay in relays:
+                    relay.frame(now)
+                (clock / f"P1-{frame}").touch()
+                if frame < last:
+                    self.wait_line(owner, lambda line: line == f"NET CARRY FRAME {frame + 1}")
+                for relay in relays:
+                    relay.frame(now)
+                (clock / f"Server-{frame}").touch()
+        finally:
+            for relay in relays:
+                relay.meter(0)
+
     def measure(self, players, rtt, seconds, route, topology="dedicated"):
         targeted = route in (*PROP_ROUTES, "sofa")
         reports = []
@@ -2134,6 +2178,11 @@ class Scenario:
             extra = ("--measure-scene", path,
                      "--players", str(players), "--rtt", str(rtt), "--seconds", str(seconds),
                      "--measure-route", route, "--topology", topology)
+            clock = None
+            if route == "carry":
+                clock = self.directory / f"clock-{len(self.roles)}"
+                clock.mkdir()
+                extra += ("--carry-clock", str(clock))
             role = "authority" if topology == "dedicated" else "host"
             label = "Server" if topology == "dedicated" else "Host"
             self.server = self.fixture(label, role, extra=extra, world=f"{scene}-{len(self.roles)}")
@@ -2156,11 +2205,14 @@ class Scenario:
                 roles = [self.server, *clients]
                 for role in roles:
                     self.wait_line(role, lambda s: s == "NET MEASURE READY")
-                time.sleep(1)  # drain spawn baselines and the rider's placement correction
-                for relay in relays:
-                    relay.meter(seconds)
+                if not clock:
+                    time.sleep(1)  # drain spawn baselines and the rider's placement correction
+                    for relay in relays:
+                        relay.meter(seconds)
                 for role in roles:
                     (role.directory / "measure").touch()
+                if clock:
+                    self._carry_frames(clock, roles, relays, seconds)
                 def result(role):
                     line = self.wait_line(role, lambda s: s.startswith("NET MEASURE RESULT "))
                     return json.loads(line.removeprefix("NET MEASURE RESULT "))
@@ -2168,11 +2220,20 @@ class Scenario:
                 owners = []
                 for i, client in enumerate(clients):
                     data = result(client)
+                    if clock:
+                        # The solo comparison requires one authority step for each input,
+                        # including the approach and release. A repeated ack can move twice.
+                        first = data["first_sequence"]
+                        applied = [seq - first for _, seq, *_ in server["grip"]
+                                   if first <= seq <= first + 300]
+                        if applied != list(range(301)):
+                            raise CheckFailed(f"carry authority command history: {applied}")
                     if relays:
                         up, down = relays[i].payload
                         if relays[i].meter_error:
                             raise CheckFailed(relays[i].meter_error)
-                        data["sent_Bps"], data["received_Bps"] = up / seconds, down / seconds
+                        duration = data["seconds"] if clock else seconds
+                        data["sent_Bps"], data["received_Bps"] = up / duration, down / duration
                     if data["predictor_installed"] != self.prediction_enabled():
                         raise CheckFailed(f"unexpected movement negotiation for P{i+1}")
                     if not data["checkpoint_bytes"] or min(data["sent_Bps"], data["received_Bps"]) <= 0:
@@ -2210,7 +2271,8 @@ class Scenario:
                     print("PROP ROUTE", route, topology, rtt, json.dumps(metrics), flush=True)
                 if self.prediction_enabled() and not all(c["predicted_ticks"] for c in owners):
                     raise CheckFailed(f"no predicted movement during the route in {scene}")
-                egress = (sum(r.payload[1] for r in relays) / seconds if relays else server["sent_Bps"])
+                duration = server["seconds"] if clock else seconds
+                egress = (sum(r.payload[1] for r in relays) / duration if relays else server["sent_Bps"])
                 reports.append({
                     "scene": scene, "route": route, "topology": topology, "driver": metrics if targeted else None, "players": players, "rtt_ms": rtt, "seconds": server["seconds"],
                     "rewind_enabled": os.getenv("COGITO_LAG_COMPENSATION") != "0",

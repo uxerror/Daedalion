@@ -60,6 +60,10 @@ var _throws := 0
 var _wall_ticks := 0
 var _withheld_ticks := PackedInt64Array()
 var _withholding := false
+var _carry_clock := ""
+var _carry_frame := 0
+var _carry_frame_due := false
+var _carry_stall_ms := 0
 var _nonempty_cpu := PackedInt64Array()
 
 
@@ -112,9 +116,15 @@ class Route:
 
 
 func _ready() -> void:
+	_carry_clock = args.get("--carry-clock", "")
+	if _carry_clock:
+		Engine.max_physics_steps_per_frame = 1
+	_prop_driver.route = args.get("--measure-route", "")
+	var stall_owner := OS.get_environment("COGITO_TEST_CARRY_STALL_OWNER") == "1"
+	if _prop_driver.route == "carry" and CogitoNet.is_server() != stall_owner:
+		_carry_stall_ms = OS.get_environment("COGITO_TEST_CARRY_STALL_MS").to_int()
 	process_physics_priority = 2147483647
 	process_priority = 2147483647
-	_prop_driver.route = args.get("--measure-route", "")
 	if _prop_driver.route in ["carry", "shield"]:
 		_grip_driver.route = _prop_driver.route
 	if _prop_driver.route in PropRoute.ROUTES:
@@ -139,7 +149,9 @@ func _physics_process(_delta: float) -> void:
 		_prepare()
 	elif not _running:
 		if FileAccess.file_exists(_control.path_join("measure")):
-			_begin()
+			_carry_frame_due = not _carry_clock.is_empty()
+			if not _carry_frame_due or _carry_frame + 1 == Engine.physics_ticks_per_second:
+				_begin()
 	else:
 		_tick()
 
@@ -199,6 +211,7 @@ func _impair(peer: MultiplayerPeer, source: int) -> void:
 		var options := Schedule.profile(int(args["--rtt"]))
 		if _grip_driver.route == "carry":
 			options.jitter_ms = 10
+			options.physics_clock = true
 		peer.configure(source, channel, options)
 
 
@@ -438,6 +451,9 @@ func _record_authority() -> void:
 
 
 func _process(_delta: float) -> void:
+	if _carry_stall_ms > 0 and _ticks.size() >= 84:
+		OS.delay_msec(_carry_stall_ms)
+		_carry_stall_ms = 0
 	if _running and _actor:
 		if not CogitoNet.is_server():
 			_samples.frame(_room, _actor, _grip_driver.route != "" and not _grip_driver.shooter)
@@ -446,6 +462,25 @@ func _process(_delta: float) -> void:
 		var eye := _actor.camera.global_position
 		_camera_step = maxf(_camera_step, eye.distance_to(_previous_eye))
 		_previous_eye = eye
+	if _carry_frame_due:
+		_carry_frame_due = false
+		_finish_carry_frame()
+
+
+## Complete presentation and the ordinary transport poll before releasing the next tick.
+func _finish_carry_frame() -> void:
+	_carry_frame += 1
+	print("NET CARRY FRAME ", _carry_frame)
+	var path := _carry_clock.path_join("%s-%d" % [args["--name"], _carry_frame])
+	var deadline := Time.get_ticks_msec() + 10000
+	while not FileAccess.file_exists(path):
+		if Time.get_ticks_msec() >= deadline:
+			push_error("Missing carry frame %d" % _carry_frame)
+			get_tree().quit(2)
+			return
+		OS.delay_usec(500)
+	if _ticks.size() == int(args["--seconds"]) * Engine.physics_ticks_per_second:
+		_finish()
 
 
 func _withhold_turn(tick: int) -> void:
@@ -515,7 +550,9 @@ func _tick() -> void:
 				_lift_travel = maxf(_lift_travel, absf(lift.position.y - _lift_origin))
 	else:
 		_record_authority()
-	if Time.get_ticks_usec() - _start >= int(args["--seconds"]) * 1000000:
+	if _carry_clock:
+		_carry_frame_due = true
+	elif Time.get_ticks_usec() - _start >= int(args["--seconds"]) * 1000000:
 		_finish()
 
 

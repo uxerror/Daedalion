@@ -706,6 +706,21 @@ During the turn the file bus withholds motion and the ENet relay pauses downstre
 body tick and the direction of the first displayed response. Wall penetration
 is limited to 5 mm.
 
+For the carry comparison the harness advances both processes one physics tick per
+round at 60 Hz. After a second of warm-up, the owner presents its frame before the
+authority takes its next step. The file bus and ENet delay relay use this clock for
+packet deadlines. Each role still samples its own inputs and receives the ordinary
+delayed packets. The harness verifies that the authority applied commands 0 through
+the throw at 300 exactly once. A repeated movement command can change the player's
+world position for the rest of the route, even after the owner has reconciled exactly
+to the authority. The offline runner advances once per command.
+
+To inject a 91 ms frame stall on the first turn, set
+`COGITO_TEST_CARRY_STALL_MS=91` on the single-route command above. It stalls the
+authority by default. Add `COGITO_TEST_CARRY_STALL_OWNER=1` to stall the owner.
+`net_prediction_test` suppresses upstream commands to exercise real HELD acknowledgements,
+neutral expiry and reconciliation.
+
 `--scenario ns5` starts a dedicated authority and two clients. Both request the
 hip of the same resting corpse. The winner lifts it, drops it and the second holder
 takes the neck after rest. Both clients check all 40 bones at rest within 2 cm and
