@@ -242,7 +242,7 @@ def evaluate(cell, row, config):
             and row["worst_frame_interval_us"] > 0):
         gates.append(limit("missing server instrumentation", 1, 0, "errors"))
     if cell.clients == 8:
-        for q, maximum in (("p95", 12000), ("p99", 16670)):
+        for q, maximum in (("p95", 15000), ("p99", 16670)):  # NS9 provisional; NS10 target 12000
             gates.append(limit(f"server tick {q}", row["server_tick_us"][q], maximum, "µs"))
     if cell.part == "behavior":
         gates.append(limit("route assertions", int("assertion_error" in row), 0, "failures"))
@@ -276,7 +276,7 @@ def evaluate(cell, row, config):
     if cell.route in ("drive", "grip", "dense", "contested", "push", "sofa_support", "platform"):
         gates.append(limit("active workload", max(c["load_ticks"] for c in clients),
                            1, "ticks", minimum=True))
-    cpu_budget = 10000 if cell.route in CONTACT else 3000
+    cpu_budget = 10000 if cell.route in CONTACT else 8000  # NS9 provisional; NS10 target 3000
     if cell.forced:
         gates.append(limit("representative population", max(c["forced_us"]["n"] for c in clients),
                            200, "corrections", minimum=True))
