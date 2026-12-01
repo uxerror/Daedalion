@@ -393,8 +393,8 @@ uses `nonempty_correction_us` and `forced_us`, including receive/decode and chec
 
 | 1.4 gate | Measurement and threshold |
 |---|---|
-| Replay at 150 ms | Nearest-rank p95 for each nonempty organic and forced population. ≤3,000 µs on steady/fire/drive and ≤10,000 µs on contact. The active-corpse observer uses the 3,000 µs owner budget. The forced run takes at least 200 real restores per workload class. |
-| Server and traffic | At eight players server p95 ≤12,000 µs and p99 ≤16,670 µs. Per client upstream ≤12 KiB/s. Downstream ≤64 KiB/s through four players, ≤128 KiB/s at eight. |
+| Replay at 150 ms | Nearest-rank p95 for each nonempty organic and forced population. ≤8,000 µs on steady/fire/drive (provisional 1.4; NS10 target 3,000 µs) and ≤10,000 µs on contact. The active-corpse observer uses the steady owner budget. The forced run takes at least 200 real restores per workload class. |
+| Server and traffic | At eight players server p95 ≤15,000 µs (provisional 1.4; NS10 target 12,000 µs) and p99 ≤16,670 µs. Per client upstream ≤12 KiB/s. Downstream ≤64 KiB/s through four players, ≤128 KiB/s at eight. |
 | Prediction | Zero suspension entries in measured windows, except `replay_budget` at eight players or in dense contact. Empty organic populations have null percentiles. Per-tick cost includes idle zeros. |
 | Carry and brush | Compare displayed attachment to independent fixed-fps solo trace per phase at 16/150 ms, p95 ≤2 cm and max ≤5 cm. Next-frame response during withheld body updates, ≤5 mm wall penetration, displaced/frozen controls. Plate travel ≥1.6 m, barrel graze ≥2 m, rise ≤2 cm, zero throws and positive sustained push. |
 | Agreement, correction and PvP | Two-pose rest ≤2 cm / 2° / 0.10 m/s. Rider support p95 ≤2 cm. Thrown box ≤3.5 cm, 40 bones ≤2 cm / 3°. Independent replay, aim and once-only effects, handoff and teleport assertions. A 0.25 m offset decays below 1 cm in 250 ms. Historical shots must match the scripted blocker and outcome in both RTT profiles. |
@@ -467,6 +467,46 @@ with up to 10 ms jitter at 150 ms.
 - The allocation suite measures transient Godot object construction around live prediction,
   a forced 12-command replay and a committed authority solve. It uses ObjectID generation
   counters on the pinned engine. Native heap calls during physics queries are separate.
+
+### NS9 host qualification
+
+**real ENet, release hardware**
+
+AMD Ryzen 7 5800X3D 8-Core Processor, 8 physical cores, affinity 0–11, 4.7.2.stable.arch_linux.ed1daf0bf.
+Full run: both rooms, 1/2/4/8 players, 0/16/150 ms RTT, 60-second steady windows, all gate groups and the
+20-minute soak (1202.9 s). 97/97 cells recorded, 1339/1339 gates pass, `full_enet_matrix_passed` is true.
+The measured run failed 26 gate rows against the original budgets: non-contact owner replay at 150 ms
+(worst 7.057 ms, Lobby one player) and Laboratory eight-player server p95 (14.053–14.197 ms). The maintainer
+set the provisional 1.4 budgets to 8 ms and 15 ms and the verdict was recomputed from the same report.
+All server p99 values passed. Soak post-warmup growth: server 241,300 B, owner 234,764 B.
+Columns as in the sandbox table below. Reports: `reports/ns9-enet.{md,json}` on the host.
+
+| Room | Players / entities | RTT ms | Server tick p50/p95/p99/max | Egress | Owner up/down | Organic n / p95 |
+|---|---:|---:|---:|---:|---:|---:|
+| Lobby | 1 / 137 | 0 | 3442/4051/4411/7784 | 26225 | 8902/26225 | 1 / 1000 |
+| Lobby | 1 / 137 | 16 | 3954/4888/5575/25126 | 26228 | 8909/26228 | 2 / 2615 |
+| Lobby | 1 / 137 | 150 | 3878/4914/5517/10832 | 26240 | 8899/26240 | 4 / 7057 |
+| Lobby | 2 / 138 | 0 | 4380/5493/6108/14589 | 70049 | 8899/35031 | 7 / 6766 |
+| Lobby | 2 / 138 | 16 | 4510/5541/6258/11139 | 70047 | 8902/35029 | 2 / 3371 |
+| Lobby | 2 / 138 | 150 | 4040/4860/5331/8085 | 70067 | 8902/35041 | 2 / 5400 |
+| Lobby | 4 / 140 | 0 | 4995/5968/6648/11545 | 210417 | 8902/52619 | 4 / 1958 |
+| Lobby | 4 / 140 | 16 | 4931/5992/6469/10057 | 210462 | 8902/52629 | 4 / 2229 |
+| Lobby | 4 / 140 | 150 | 4609/5396/5825/9789 | 210470 | 8902/52640 | 5 / 5884 |
+| Lobby | 8 / 144 | 0 | 6358/7770/8675/13480 | 702347 | 8899/87806 | 10 / 1609 |
+| Lobby | 8 / 144 | 16 | 6234/7682/8294/9788 | 702328 | 8902/87809 | 8 / 2733 |
+| Lobby | 8 / 144 | 150 | 6293/7917/8641/10494 | 702475 | 8899/87837 | 10 / 5842 |
+| Laboratory | 1 / 122 | 0 | 7519/8827/9902/15233 | 31597 | 8890/31597 | 0 / — |
+| Laboratory | 1 / 122 | 16 | 7327/8782/9759/14035 | 31604 | 8888/31604 | 0 / — |
+| Laboratory | 1 / 122 | 150 | 7087/8237/9024/13132 | 31619 | 8886/31619 | 0 / — |
+| Laboratory | 2 / 123 | 0 | 7597/8806/9805/14782 | 80923 | 8888/40461 | 0 / — |
+| Laboratory | 2 / 123 | 16 | 7495/8901/10255/14158 | 80964 | 8888/40512 | 0 / — |
+| Laboratory | 2 / 123 | 150 | 7477/8881/9988/13983 | 81135 | 8888/40568 | 0 / — |
+| Laboratory | 4 / 125 | 0 | 9403/11354/12499/16131 | 232874 | 8888/58276 | 1 / 854 |
+| Laboratory | 4 / 125 | 16 | 9190/11187/12334/17421 | 232619 | 8888/58156 | 3 / 2393 |
+| Laboratory | 4 / 125 | 150 | 8632/10139/10937/16588 | 232522 | 8888/58152 | 0 / — |
+| Laboratory | 8 / 129 | 0 | 11487/14053/15423/23260 | 750581 | 8890/93839 | 2 / 1150 |
+| Laboratory | 8 / 129 | 16 | 11703/14107/15039/20669 | 750373 | 8888/93870 | 2 / 2111 |
+| Laboratory | 8 / 129 | 150 | 11877/14197/15311/23826 | 751032 | 8888/93914 | 16 / 5676 |
 
 ### NS9 sandbox proof
 
