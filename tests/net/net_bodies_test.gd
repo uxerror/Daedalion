@@ -131,6 +131,43 @@ func test_fast_release_keeps_its_speed_when_a_wall_is_still_ahead() -> void:
 	assert_float(minimum).is_greater_equal(0.85)
 
 
+func test_unpredicted_barrel_release_along_a_wall_stops_at_the_floor() -> void:
+	var barrel: RigidBody3D = (
+		preload("res://addons/cogito/DemoScenes/DemoPrefabs/barrel.tscn").instantiate()
+	)
+	var wall: StaticBody3D = (
+		preload("res://addons/cogito/DemoScenes/DemoPrefabs/ksi_wall_painted.tscn").instantiate()
+	)
+	var floor_tile: StaticBody3D = (
+		preload("res://addons/cogito/DemoScenes/DemoPrefabs/floor_3x_3_00.tscn").instantiate()
+	)
+	wall.transform = Transform3D(Basis(Vector3.UP, PI / 2), Vector3(-3, 0, 2))
+	floor_tile.position = Vector3(-6, 0, -1)
+	# Last descending snapshot while sliding along Laboratory wall 66, before the floor hit.
+	barrel.freeze = true
+	barrel.transform = Transform3D(
+		Basis(
+			Vector3(0.964533, 0.052276, -0.258733),
+			Vector3(-0.054089, 0.998536, 0.000110),
+			Vector3(0.258360, 0.013888, 0.965949)
+		),
+		Vector3(-3.29496, 0.874831, 1.079976)
+	)
+	for prop: PhysicsBody3D in [floor_tile, wall, barrel]:
+		add_child(auto_free(prop))
+	await get_tree().physics_frame
+	var line := Timeline.new()
+	var view := ReleasePresentation.new()
+	view.last_private_tick = 420
+	var shown := barrel.global_transform
+	line.push(420, ["barrel", shown, Vector3(-0.1999, -3.236, 0), Vector3.ZERO, false, 0, false])
+	for owner_tick in range(420, 434):
+		shown = view.pose(
+			line, barrel, barrel.get_rid(), owner_tick, owner_tick - 15, 1.0 / 60, shown
+		)
+	assert_float(shown.origin.y).is_between(0.49, 0.53)
+
+
 func test_continuously_rolling_body_retires_its_lead_at_nearly_full_speed() -> void:
 	var line := Timeline.new()
 	var view := ReleasePresentation.new()

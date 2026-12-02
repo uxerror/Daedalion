@@ -268,11 +268,21 @@ def joined_samples(server, owner, name):
     }
 
 
+def collapse_repeats(rows):
+    """A render frame without a new physics tick re-records the same command and pose."""
+    out = []
+    for row in rows:
+        if out and out[-1][0] == row[0] and out[-1][1:] == row[1:]:
+            continue
+        out.append(row)
+    return out
+
+
 def check_flick(run):
     owner = run["clients"][0]
     reference = run["offline_grip"]
     traces = {"solo": reference["trace"], "server": owner["authority_flick"],
-              "owner": owner["display_flick"]}
+              "owner": collapse_repeats(owner["display_flick"])}
     phases = {row[1] for row in reference["frames"]}
     releases = {role: [b[0] for a, b in zip(rows, rows[1:]) if a[1] and not b[1]]
                 for role, rows in traces.items()}
@@ -469,7 +479,7 @@ def release_speed_ratios(display, server, solo, commit, local):
 
 def check_release(run):
     owner = run["clients"][0]
-    display, server = owner["release"], owner["server_release"]
+    display, server = collapse_repeats(owner["release"]), owner["server_release"]
     solo = run["offline_grip"]["release"]
 
     def released(rows):
