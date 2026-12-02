@@ -50,7 +50,11 @@ func player_trace(
 	var avatar: Variant = room.avatar_for(actor.get_meta(&"net_player_id"))
 	var now: int = room._tick
 	var rate := Engine.physics_ticks_per_second
-	if not history or history.newest < maxf(avatar.view_since, now - rate * history.cap_seconds):
+	if (
+		not history
+		or history.oldest() > history.newest
+		or history.newest < maxf(avatar.view_since, now - rate * history.cap_seconds)
+	):
 		var live := trace(actor, start, end)
 		var blocker: Node = live.get("collider")
 		record.merge(

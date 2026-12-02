@@ -18,8 +18,14 @@ var _first_tick := -1
 var _root: Node
 var _world := World3D.new()
 var _frames: Array[Dictionary] = []
+var _static_frames: Array[Dictionary] = []
 var _ticks := PackedInt64Array()
 var _bodies := {}
+var _bound_hulls: Dictionary[Hull, bool] = {}
+var _scenery: Array[Hull] = []
+var _scenery_frame := {}
+var _scenery_sealed := false
+var _changing: Array[Hull] = []
 var _live_only := {}
 var _missing_intervals: Array[Vector2i] = []
 var _retired: Array[Hull] = []
@@ -102,6 +108,14 @@ func bind(node: Node, profiles: Array) -> void:
 	if _live_only.erase(body):
 		body.tree_exiting.disconnect(_obstruction_removed.bind(body))
 	_bodies[body] = slots
+	for hull in slots:
+		_bound_hulls[hull] = true
+	if body is StaticBody3D and not body is AnimatableBody3D and not body.owner is CogitoNPC:
+		for hull in slots:
+			hull.watch_scenery()
+		_scenery.append_array(slots)
+	else:
+		_changing.append_array(slots)
 	body.tree_exiting.connect(_remove.bind(body), CONNECT_ONE_SHOT)
 
 
@@ -127,38 +141,80 @@ func _remove(body: PhysicsBody3D) -> void:
 	for hull: Hull in _bodies[body]:
 		hull.removed = newest + 1
 		_retired.append(hull)
+		if _scenery_frame.has(hull):
+			_edit_scenery()
+			_scenery_frame.erase(hull)
+		_scenery.erase(hull)
+		_changing.erase(hull)
 	_bodies.erase(body)
+
+
+func _edit_scenery() -> void:
+	if _scenery_sealed:
+		_scenery_frame = _scenery_frame.duplicate()
+		_scenery_sealed = false
+
+
+func _seal_scenery() -> void:
+	for i in range(_scenery.size() - 1, -1, -1):
+		var hull := _scenery[i]
+		if hull.scenery_unchanged():
+			continue
+		_edit_scenery()
+		if not hull.cached:
+			hull.cached = hull.capture(null)
+			if hull.cached:
+				_scenery_frame[hull] = hull.cached
+				continue
+		# Once game code changes an authored shell, keep its subsequent samples in
+		# the moving table. A single animated shape must not copy the whole map.
+		_scenery_frame.erase(hull)
+		_scenery.remove_at(i)
+		_changing.append(hull)
+		hull.cached = null
+	_scenery_sealed = true
 
 
 func seal(tick: int, avatars: Dictionary) -> void:
 	if tick <= newest:
 		return
 	while not _retired.is_empty() and _retired.front().removed <= tick - _size:
-		_free_proxy(_retired.pop_front())
+		var hull: Hull = _retired.pop_front()
+		_bound_hulls.erase(hull)
+		_free_proxy(hull)
 	while not _missing_intervals.is_empty() and _missing_intervals.front().y <= tick - _size:
 		_missing_intervals.pop_front()
 	var frame := {}
-	for body: PhysicsBody3D in _bodies:
-		var avatar: Variant = avatars.get(body.get_meta(&"net_player_id", ""))
-		for hull: Hull in _bodies[body]:
+	if not avatars.is_empty():
+		_seal_scenery()
+		_static_frames[tick % _size] = _scenery_frame
+		for hull in _changing:
+			var avatar: Variant = avatars.get(hull.body.get_meta(&"net_player_id", ""))
 			var sample := hull.capture(avatar)
 			if sample:
 				frame[hull] = sample
 	_frames[tick % _size] = frame
 	_ticks[tick % _size] = tick
 	newest = tick
-	if _first_tick < 0:
+	if avatars.is_empty():
+		_static_frames[tick % _size] = {}
+		_first_tick = -1
+	elif _first_tick < 0:
 		_first_tick = tick
 
 
 func oldest() -> int:
-	return maxi(_first_tick, newest - _size + 1)
+	return maxi(_first_tick, newest - _size + 1) if _first_tick >= 0 else newest + 1
 
 
 func _frame(tick: int) -> Dictionary:
 	if tick < 0 or _ticks[tick % _size] != tick:
 		return {}
-	return _frames[tick % _size]
+	# Materialize the complete view only for a shot. Consecutive ticks normally
+	# reference the very same map of immutable scenery samples.
+	var frame := _static_frames[tick % _size].duplicate()
+	frame.merge(_frames[tick % _size])
+	return frame
 
 
 func close() -> void:
@@ -171,10 +227,15 @@ func close() -> void:
 	_live_only.clear()
 	_missing_intervals.clear()
 	_bodies.clear()
+	_bound_hulls.clear()
+	_scenery.clear()
+	_changing.clear()
+	_scenery_frame.clear()
 	_root = null
 	for hull: Hull in _proxies.keys():
 		_free_proxy(hull)
 	_frames.clear()
+	_static_frames.clear()
 	_ticks.fill(-1)
 	_retired.clear()
 	newest = -1
@@ -186,6 +247,7 @@ func _init(root: Node, cap := CAP_SECONDS) -> void:
 	_root = root
 	_root.get_tree().node_added.connect(_node_added)
 	_frames.resize(_size)
+	_static_frames.resize(_size)
 	_ticks.resize(_size)
 	_ticks.fill(-1)
 
@@ -203,7 +265,7 @@ func trace(
 		return {"outcome": "wrong_room"}
 	var lower := floori(tick)
 	var frame := _frame(lower)
-	var upper := _frame(ceili(tick))
+	var upper := frame if lower == ceili(tick) else _frame(ceili(tick))
 	if (
 		frame.is_empty()
 		or upper.is_empty()
@@ -225,9 +287,11 @@ func trace(
 	var fraction := tick - lower
 	for hull: Hull in _proxies:
 		_park(_proxies[hull].rid)
-	for hull: Hull in frame:
-		var sample: Hull.Sample = frame[hull]
-		if not sample.enabled or not hull.layer or is_same(hull.body, shooter):
+	# Keep proxy insertion order for touching/overlapping hit shapes, including
+	# geometry retired since the requested tick.
+	for hull in _bound_hulls:
+		var sample: Hull.Sample = frame.get(hull)
+		if not sample or not sample.enabled or not hull.layer or is_same(hull.body, shooter):
 			continue
 		var rid := _proxy(hull, sample.shape)
 		var pose := sample.at(upper.get(hull), fraction)

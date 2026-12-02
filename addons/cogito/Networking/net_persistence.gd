@@ -603,6 +603,8 @@ func _profile_request(players: Node, tick: int) -> bool:
 			if avatar:
 				records[member.player_id] = lives.capture(member.player_id, avatar.actor, endpoint)
 		ProfileTools.list_profiles(records)
+		var budget := players.get_parent().get_node("TickBudget")
+		print("NET TICK ", budget.status(), " overloaded=", budget.overloaded)
 		for row: Dictionary in players.get_parent().get_parent().roster.connected():
 			print("NET CONNECTED ", JSON.stringify(row))
 	var path := files.directory.path_join("rebind.request")

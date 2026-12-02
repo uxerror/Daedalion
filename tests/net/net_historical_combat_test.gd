@@ -7,6 +7,36 @@ const MID := START + Vector3.FORWARD * 4
 const COVER := START + Vector3.FORWARD * 2
 
 
+func test_static_cover_keeps_old_geometry_until_ring_expiry() -> void:
+	_open(false, {"lag_compensation": true})
+	var room := _server.player_world
+	var history: History = room.world.hit_history
+	var wall := StaticBody3D.new()
+	wall.name = "HistoryWall"
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	wall.add_child(shape)
+	_level_root.add_child(wall)
+	wall.global_position = COVER
+	room.world.entities.simulation.bind_tree(wall)
+	var tick := history.newest + 1
+	history.seal(tick, room._avatars)
+	history.seal(tick + 1, room._avatars)
+	var owner_id := wall.get_shape_owners()[0]
+	wall.shape_owner_set_disabled(owner_id, true)
+	history.seal(tick + 2, room._avatars)
+	wall.shape_owner_set_disabled(owner_id, false)
+	wall.shape_owner_set_transform(owner_id, Transform3D(Basis.IDENTITY, Vector3.RIGHT * 8))
+	history.seal(tick + 3, room._avatars)
+	for offset in 4:
+		var hit := history.trace(_actor, START, END, tick + offset, room._avatars, false)
+		assert_bool(hit.get("first_blocker") == "HistoryWall").is_equal(offset <= 1)
+	wall.free()
+	var retired := history.trace(_actor, START, END, tick, room._avatars, false)
+	assert_str(retired.first_blocker).is_equal("HistoryWall")
+	assert_object(retired.collider).is_null()
+
+
 func test_geometry_at_accepted_view_tick(rtt: int, _test_parameters := [[16], [150]]) -> void:
 	_open(false, {"lag_compensation": true})
 	var room := _server.player_world

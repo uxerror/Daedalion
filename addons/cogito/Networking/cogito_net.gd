@@ -188,6 +188,9 @@ func _serve_world(
 		if reason.is_empty():
 			reason = "Cannot restore starting level " + starting_level(config.level)
 	if err == OK:
+		var budget := preload("net_tick_budget.gd").new()
+		budget.name = "TickBudget"
+		_session.add_child(budget)
 		var message := "Listening on %s:%d" % [config.bind, config.port]
 		CogitoGlobals.debug_log(true, "CogitoNet", message)
 		session_ready.emit()

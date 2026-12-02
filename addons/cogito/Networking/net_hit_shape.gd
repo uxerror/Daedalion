@@ -11,6 +11,8 @@ var layer: int
 var label: String
 var born: int
 var removed := -1
+var cached: Sample
+var _plain_scenery := false
 var _source: Shape3D
 var _frozen: Shape3D
 
@@ -48,6 +50,45 @@ class Sample:
 
 func _invalidate() -> void:
 	_frozen = null
+
+
+func watch_scenery() -> void:
+	# Adding/removing metadata changes the Godot property list. A marked body
+	# always takes the full capture path, including subsequent value-only edits.
+	if not is_instance_valid(shape_node):
+		return
+	body.property_list_changed.connect(_scenery_changed, CONNECT_ONE_SHOT)
+	if shape_node != body:
+		shape_node.property_list_changed.connect(_scenery_changed, CONNECT_ONE_SHOT)
+	_plain_scenery = (
+		not body.has_meta(&"net_hit_revision")
+		and not body.has_meta(&"net_carrier")
+		and not body.has_meta(&"cogito_motion")
+		and not shape_node.has_meta(&"cogito_motion")
+	)
+
+
+func _scenery_changed() -> void:
+	_plain_scenery = false
+
+
+## Static level geometry can be moved, disabled, resized or replaced by game scripts.
+## Compare the actual shape owner, including changes made through CollisionObject3D.
+func scenery_unchanged() -> bool:
+	return (
+		cached
+		and _plain_scenery
+		and _frozen
+		and is_instance_valid(shape_node)
+		and not body.is_queued_for_deletion()
+		and body.get_shape_owners().has(owner_id)
+		and slot < body.shape_owner_get_shape_count(owner_id)
+		and body.shape_owner_get_shape(owner_id, slot) == _source
+		and body.is_shape_owner_disabled(owner_id) != cached.enabled
+		and body.global_transform * body.shape_owner_get_transform(owner_id) == cached.pose
+		and not body.owner is CogitoNPC
+		and cached.stance == null
+	)
 
 
 func capture(avatar: Variant) -> Sample:

@@ -138,6 +138,66 @@ budget. The unit allows 15 seconds for polling, flush and exit. Godot headless
 on Linux can exit on SIGTERM without running the flush. Check the journal for
 `NET STOP OK` before a restart or upgrade.
 
+## Tick budget
+
+Dedicated and listen sessions allow at most two physics steps per rendered frame.
+This absorbs a single missed step. During a sustained slowdown the main loop
+regains control after the second step to poll peers and service operator requests.
+The simulation clock can then fall behind wall time. A headless dedicated session
+also limits frames per second to twice the configured physics rate (120 at 60 Hz).
+Stricter existing limits take precedence. Closing the server restores the
+previous engine settings.
+
+The server samples elapsed time from the physics-frame signal through the
+solver to the next process frame or catch-up step. Every quarter second it
+calculates the 95th percentile of samples completed in the preceding second.
+After three continuous seconds above the physics budget it writes a line such as
+
+```text
+NET OVERLOAD tick_p95_ms=21.08 budget_ms=16.67 room=COGITO_4_Laboratory
+```
+
+Warnings are at least 30 seconds apart. A healthy window clears the overload
+state. The running server's `list` command prints `NET TICK` with the latest p95,
+budget, active rooms and `overloaded` flag even when the roster is empty.
+The reported time covers all active rooms in the process.
+
+On a Ryzen 7 5800X3D, a fresh Laboratory with one idle file-transport player
+measured 4.54 ms p95 for a full tick over 60 seconds without the script profiler
+(8.75 ms before the optimization). The 60 Hz budget is 16.67 ms. A core that
+takes 3.8 times as long would need about 17.24 ms in this workload. At four
+players the profiled p95 was 7.05 ms in Laboratory and 5.82 ms in Lobby.
+These are headless project measurements. Measure the exported binary on the
+intended VM to include its scheduler and worker-pool costs.
+[Method, room breakdown and affinity measurements](dev/server-tick-profile.md)
+
+### Hardware requirements (1.4)
+
+Run the dedicated server on a current desktop-class CPU core (Zen 3 / Alder
+Lake or newer at desktop clocks). Small cloud VMs are not supported for the
+demo rooms in 1.4. On a QEMU/KVM guest (x86-64-v2, 2.2 GHz) the exported
+server measured, with one connected player in Laboratory:
+
+| Setting | Tick p95 |
+|---|---:|
+| default worker pool (20 vCPUs) | 36 ms |
+| pinned to one core | 22 ms |
+| `worker_pool/max_threads=1` in `override.cfg` | 19-24 ms |
+
+All three exceed the 16.67 ms budget. The server then runs slower than wall
+time: players see input lag and interactions fail with `Command expired`.
+Lobby stays within budget on the same guest. If a VM must be used, put
+`override.cfg` next to the binary with
+
+```ini
+[threading]
+worker_pool/max_threads=1
+```
+
+to avoid worker contention, and check `NET TICK` with the `list` command while
+a player is in the heaviest room. Further server optimisation (including C++)
+is planned after 1.4.
+
 ## Upgrades and troubleshooting
 
 - Stop, back up, replace both the binary and PCK, then start. Retain the service

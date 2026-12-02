@@ -263,6 +263,10 @@ func bind(root: Node, key: String) -> void:
 	scripted.bind(self, root)
 	pushes = Push.new()
 	contact_space = ContactSpace.new()
+	if multiplayer.is_server():
+		# Authority contact queries reposition static RIDs synchronously. Only the
+		# live room needs a scheduled solver step.
+		PhysicsServer3D.space_set_active(contact_space.world.space, false)
 	contact_space.bind(root)
 	if not multiplayer.is_server():
 		for npc in root.find_children("*", "CharacterBody3D", true, false):
