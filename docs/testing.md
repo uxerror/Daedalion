@@ -820,10 +820,60 @@ authored lethal threshold and repeat player crossing with `--solid-players true`
 
 ## NS5 carry, release and handover
 
+Run `python3 tools/check_multiplayer.py --file-transport --scenario fast_throw` for the
+barrel and battery release checks on dedicated and listen servers at 16 and 150 ms RTT.
+The fixture sets the same throw power per unit mass in solo, on the server and on the
+joined client to exercise a 13 m/s launch. The `ns5` scenario also measures the crate
+release against the wall. The `flick` scenario adds a release after the signed turns.
+
+Each rendered frame records the submitted mesh origin, camera look and grant. The gate
+projects consecutive backwards steps onto the camera look for 600 ms after the release
+command and its acknowledgement. The limit is 1 cm. It compares forward lead with the
+server at the same consumed command in the 600 ms handover window (5 cm), and frame distance
+with the maximum for the same solo throw plus 2 cm. For bodies that sleep during the
+recording, the mesh must return to the ordinary timeline within 60 ticks. The memory
+test also checks a broken grant while the owner is walking and compares a third peer's
+mesh with a plain room-clock sample.
+
+The throw routes run at one rendered frame per 60 Hz command. Starting with the first
+step after the authority releases the body, the gate sums path length over every six
+consecutive frames, including impacts, until the first server step below 2 m/s.
+The displayed path must cover at least 85% of the server path at the matching commands.
+The solo control compares the rendered mesh with its own physical body over the same
+kind of windows. This allows different physical bounces from slightly different launches.
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario heavy_pickup` for the
+joined client's strength check. Three refused pickups must leave the mesh within 1 mm of
+its rest pose and return the authored hint. After a strength potion, the same crate must
+accept the preview and the server grant.
+
+Run `python3 tools/check_multiplayer.py --file-transport --scenario pickup` for floor pickups.
+The fixture instances the Laboratory water stand and its rod, plus the metal bar on the floor.
+The two inputs replay the recorded mouse looks with a scripted backward walk. The route
+compares 180 rendered increments during the first second after preview against solo at
+60 physics ticks/s. It checks the largest backward step along the initial look (solo + 2 cm),
+the grip pose against solo (p95 2 cm, maximum 5 cm), the private body post before correction
+against the server at the same command (maximum 1 cm), and the commands on which the item
+drops. Both topologies run at 16 and 150 ms RTT. For one cell, use `--scenario measure`
+with `--measure-route pickup_rod` or `--measure-route pickup_bar`, the topology, RTT
+and `--seconds 6`. The held-body post error is independent of the actor's correction error.
+
 Run `python3 tools/check_multiplayer.py --file-transport --scenario flick` for the
 connected barrel carrier on a listen host and a dedicated server at 16 and 150 ms RTT.
-The fixture uses the Laboratory barrel prefab and a level floor. All four Laboratory
-instances have the same physics. Lobby contains no carryable barrel.
+The signed-turn fixture uses the Laboratory barrel prefab and a level floor. With owner
+prediction enabled, the scenario also runs the recorded Laboratory flick below. All four
+Laboratory instances use the same physics. Lobby contains no carryable barrel.
+
+To replay the joined client's recorded Laboratory flick, run
+`python3 tools/check_multiplayer.py --file-transport --scenario measure --measure-route flick_gui --topology listen-client --rtt 150 --seconds 6`.
+The fixture places barrel2 on its side against the floor and window. Its roll and the
+backward movement are reconstructed from the capture. The fixture samples the recorded
+yaw and pitch in degrees through the mouse input source. At 180 render frames per second
+and 60 physics ticks per second it repeats the last look when a tick has only two samples.
+Solo, authority and owner must break the grip on the same command. From pickup through
+acknowledgement, the owner's largest rendered step may exceed solo by at most 2 cm,
+and cumulative backwards travel relative to solo is limited to 2 cm. The per-phase
+grip limits also apply.
 
 To exercise an authored placement, run `python3 tools/check_multiplayer.py
 --file-transport --scenario measure --measure-route flick --barrel barrel2 --rtt 150

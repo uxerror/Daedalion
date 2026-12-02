@@ -91,3 +91,30 @@ static func sample(data: Dictionary, travel: Node, lab_key: String, lobby_key: S
 			if slot.item_data:
 				items[slot.item_data.name] = true
 		data.hud_items = items
+
+
+static func use_component(arena: Node, order: Dictionary) -> void:
+	var api := CogitoNet.player_world.interactions
+	var component := arena.get_node(String(order.component)) as InteractionComponent
+	var request := api.make_request(component, order.get("action", "interact"))
+	if order.has("code"):
+		request.payload = order.code
+	api.dispatch(request)
+	if order.get("measure_preview", false):
+		_measure_pickup_preview(component)
+	if order.get("retry", false):
+		api.dispatch(request)
+
+
+static func _measure_pickup_preview(component: InteractionComponent) -> void:
+	var room := CogitoNet.player_world
+	var prediction := room.actions.local_avatar().prediction
+	var active := prediction != null and prediction.active
+	var armed := active and prediction.solver.pending_grip == component
+	var id := room.world.entities.address(component).entity_id as String
+	var rest := room.bodies.displayed_rigid_pose(id).origin
+	var excursion := 0.0
+	for frame in 12:
+		await component.get_tree().process_frame
+		excursion = maxf(excursion, rest.distance_to(room.bodies.displayed_rigid_pose(id).origin))
+	print("NET PICKUP ", JSON.stringify({"active": active, "armed": armed, "metres": excursion}))

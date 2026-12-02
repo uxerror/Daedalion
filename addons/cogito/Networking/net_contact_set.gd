@@ -215,11 +215,9 @@ func integrate(tick: int, rate: int, block: NetOwnerState = null) -> void:
 		):
 			_encoded.erase(key)
 			state.grip_friction = grip and not grip.flight and grip.handle == key
-			state.locked_ccd = (
-				state.grip_friction
-				and grip.native_ccd
-				and grip.component.lock_rotation_when_carried
-				and ProjectSettings.get_setting("physics/3d/physics_engine") == "Jolt Physics"
+			state.locked_ccd = state.grip_friction and grip.locked_contact and grip.native_ccd
+			state.locked_discrete = (
+				state.grip_friction and grip.locked_contact and not grip.native_ccd
 			)
 			state.advance(space, proxy, 1.0 / rate, impulse, carry)
 		proxy.footing.previous = previous
@@ -320,23 +318,36 @@ func drive_grip(
 	body.linear = grip.drive(body.pose, dest)
 	_encoded.erase(grip.handle)
 	grip.advance_eye(actor, mode, cmd.move != Vector2.ZERO, 1.0 / Engine.physics_ticks_per_second)
+	var component := grip.component
+	var stretch := dest.distance_to(body.pose.origin)
+	var velocity := body.linear
+	if (
+		(authoritative or grip.locked_contact)
+		and not grip.native_ccd
+		and stretch < component.drop_distance
+	):
+		var proxy := space.handles[grip.handle]
+		var rid: RID = component.parent_object.get_rid() if authoritative else proxy.rid
+		velocity = body.limit_drive(
+			rid,
+			velocity,
+			1.0 / Engine.physics_ticks_per_second,
+			proxy.shapes[0] if grip.locked_contact else null
+		)
+		if grip.locked_contact:
+			body.linear = velocity
 	if authoritative:
-		var component := grip.component
 		component.carry_position = dest
-		if (
-			actor.is_dead
-			or actor.is_sitting
-			or dest.distance_to(body.pose.origin) >= component.drop_distance
-		):
+		if actor.is_dead or actor.is_sitting:
 			component.leave()
-		elif grip.native_ccd:
-			component.parent_object.linear_velocity = body.linear
-		else:
-			component.parent_object.linear_velocity = body.limit_drive(
-				component.parent_object.get_rid(),
-				body.linear,
-				1.0 / Engine.physics_ticks_per_second
-			)
+			return
+		component.parent_object.linear_velocity = velocity
+	if stretch >= component.drop_distance:
+		# Solo writes the last spring velocity before leaving. Replay that free step
+		# on the command that crossed the limit, including while its grant is in flight.
+		grip.flight = Grip.FLIGHT_TICKS
+		if authoritative:
+			component.leave()
 
 
 func _predict_intent(

@@ -132,6 +132,11 @@ func _collision_object(node: CollisionObject3D) -> Proxy:
 	var proxy := _make(node)
 	if node is StaticBody3D or node is RigidBody3D:
 		proxy.material = node.physics_material_override
+		if proxy.material:
+			for param in [PhysicsServer3D.BODY_PARAM_FRICTION, PhysicsServer3D.BODY_PARAM_BOUNCE]:
+				PhysicsServer3D.body_set_param(
+					proxy.rid, param, PhysicsServer3D.body_get_param(node.get_rid(), param)
+				)
 	var indexed := {}
 	for owner_id in node.get_shape_owners():
 		for slot in node.shape_owner_get_shape_count(owner_id):

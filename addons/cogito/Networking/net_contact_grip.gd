@@ -2,6 +2,7 @@ extends RefCounted
 ## Spring memory at the sync boundary. Jolt integrates the velocity on the following tick.
 
 const WIRE := 8
+const ContactSpace := preload("net_contact_space.gd")
 const Intent := preload("net_grip_intent.gd")
 const SIZE := 50
 const FLIGHT_TICKS := 12
@@ -23,6 +24,7 @@ var release_tick := -1
 var sampled := false
 var after_player := false
 var native_ccd := false
+var locked_contact := false
 var drive_target := Vector3.ZERO
 var size_offset := 0.0
 
@@ -49,6 +51,19 @@ func _init(key: int, generation: int, grip: CogitoCarryableComponent) -> void:
 	after_player = component.get_meta(&"net_grip_after_player", false)
 	var prop := component.get_parent()
 	native_ccd = prop is RigidBody3D and prop.continuous_cd
+	if (
+		prop is RigidBody3D
+		and component.lock_rotation_when_carried
+		and prop.has_meta(&"cogito_contact")
+	):
+		var proxy: ContactSpace.Proxy = prop.get_meta(&"cogito_contact").proxy
+		locked_contact = (
+			ProjectSettings.get_setting("physics/3d/physics_engine") == "Jolt Physics"
+			and proxy.shapes.size() == 1
+			and (proxy.shapes[0] is BoxShape3D or proxy.shapes[0] is CylinderShape3D)
+			and not prop.is_shape_owner_disabled(prop.shape_find_owner(0))
+			and (not proxy.material or proxy.material.bounce <= 0)
+		)
 	if prop.has_method("get_aabb"):
 		var box: AABB = prop.get_aabb()
 		size_offset = box.size[box.size.max_axis_index()] * 0.5
@@ -63,7 +78,7 @@ func drive(body_pose: Transform3D, point: Vector3) -> Vector3:
 		sampled = true
 		if not after_player:
 			return Vector3.ZERO
-	return residual.limit_length(component.drop_distance) * component.carrying_velocity_multiplier
+	return residual * component.carrying_velocity_multiplier
 
 
 func response_target(next_target: Vector3) -> Vector3:

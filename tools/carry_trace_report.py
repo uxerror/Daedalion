@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Summarise a COGITO_CARRY_TRACE directory: per release, how the displayed body moved.
+"""Summarise rendered carry and release motion in a COGITO_CARRY_TRACE directory.
 
-For every release_sent event, take the client's displayed positions of the focused body for
-the next 0.6 s and project each per-frame step on the throw direction (camera look at
-release). Report backward steps, the largest backward excursion and the source switches.
+For positive grants, correlate the largest single owner-frame backward increment with
+corrections and body observations. The legacy windows also report cumulative excursion.
 """
 import json
 import sys
@@ -33,11 +32,62 @@ def norm(a):
     return [x / length for x in a]
 
 
+def next_excursion(excursion, along):
+    return min(0.0, excursion + along) if along < 0 else 0.0
+
+
+def pickup_steps(rows):
+    """Attribute a single rendered increment to events strictly between its two frames."""
+    for grant in rows:
+        if grant.get("kind") != "owner_grant" or grant["token"] <= 0:
+            continue
+        start = grant["us"]
+        body = grant["id"]
+        frames = [r for r in rows if r["t"] == "frame" and r["id"] == body
+                  and start <= r["us"] <= start + 600000]
+        if not frames:
+            continue
+        # Same reference look as the grant section of the legacy report.
+        look = norm(next((f["look"] for f in reversed(frames) if f["us"] <= start + 20000),
+                         frames[0]["look"]))
+        steps = [(dot(sub(b["disp"], a["disp"]), look), a, b) for a, b in zip(frames, frames[1:])
+                 if b["f"] == a["f"] + 1 and a["src"] == b["src"] == "owner"
+                 and a.get("token") == b.get("token") == grant["token"]]
+        if not steps:
+            continue
+        along, before, after = min(steps, key=lambda step: step[0])
+        corrections = [r for r in rows if r.get("kind") == "correction"
+                       and before["us"] < r["us"] <= after["us"]]
+        received = [r for r in rows if r.get("kind") == "receive" and r["id"] == body
+                    and r["us"] <= after["us"]]
+        print(f"   grant +{grant['token']} {body}: worst owner step {min(0, along)*100:.2f} cm"
+              f" at +{(after['us']-start)/1000:.1f} ms, frames {before['f']}->{after['f']},"
+              f" disp {before['disp']} -> {after['disp']},"
+              f" flight {before.get('flight')} -> {after.get('flight')}")
+        for event in corrections:
+            print(f"      correction us={event['us']} tick={event['tick']} ack={event['ack']}"
+                  f" newest={event['newest']} actor_err={event['err']}")
+            # begin_tick logs newest before consuming this tick's live command.
+            if before["pf"] + 1 == event["pf"]:
+                tick = event["tick"] + event["newest"] - event["ack"]
+                matched = next((r for r in rows if r.get("kind") == "receive"
+                                and r["id"] == body and r["tick"] == tick
+                                and start <= r["us"] <= start + 1000000), None)
+                if matched:
+                    print(f"      pre-replay command {event['newest']}, mapped tick {tick}:"
+                          f" owner {before['disp']}, server {matched['pos']}"
+                          f" (receive us={matched['us']})")
+        if received:
+            event = received[-1]
+            print(f"      last receive us={event['us']} tick={event['tick']} pos={event['pos']}")
+
+
 def analyse(path):
     rows = load(path)
     frames = [r for r in rows if r["t"] == "frame"]
     events = [r for r in rows if r["t"] == "event"]
     print(f"== {path.name}: {len(frames)} frame rows, {len(events)} events")
+    pickup_steps(rows)
     kinds = {}
     for e in events:
         kinds[e["kind"]] = kinds.get(e["kind"], 0) + 1
@@ -62,7 +112,7 @@ def analyse(path):
                     sources.append(((b["us"] - start) // 1000, b["src"]))
                 if direction and b["us"] >= start:
                     along = dot(step, direction)
-                    excursion = min(0.0, excursion + along) if along < 0 else 0.0
+                    excursion = next_excursion(excursion, along)
                     if along < -0.005:
                         back.append(((b["us"] - start) // 1000, round(along * 100, 2), b["src"]))
                     worst = min(worst, excursion)

@@ -15,6 +15,9 @@ const FLICKS := [
 	[384, 8, -360],
 ]
 
+const PICKUPS := {"pickup_rod": ^"StandWaterShock/ChargedRod", "pickup_bar": ^"Metalbar"}
+const RELEASE_ROUTES := ["carry", "flick_release", "throw_barrel", "throw_battery"]
+
 var route: String
 var body_path := NodePath("Crate")
 var shooter := false
@@ -32,14 +35,18 @@ var actions := PackedStringArray()
 var view_blocker := ""
 var _mouse := CogitoLocalInputSource.new()
 var _previous_yaw := 0.0
+var _gui_frames: Array
+var _gui_tick := -1
+var _gui_frame := 0
 
 
 func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	if ticks == 0:
 		first_sequence = seq
-	var cmd := _mouse.sample(actor, seq) if route == "flick" else super.sample(actor, seq)
+	var mouse_look := route.begins_with("flick") or route in PICKUPS
+	var cmd := _mouse.sample(actor, seq) if mouse_look else super.sample(actor, seq)
 	cmd.neck_yaw = 0
-	cmd.pitch = actor.head.rotation.x if route == "flick" else 0.0
+	cmd.pitch = actor.head.rotation.x if mouse_look else 0.0
 	cmd.toggle_crouch = false
 	cmd.yaw = -PI / 2
 	if shooter:
@@ -56,15 +63,28 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 					&"interact2"
 				)
 				actor.network_action_sequence = -1
-		if route == "flick":
+		if route in PICKUPS:
+			cmd.yaw = actor.body.rotation.y
+			if ticks >= 34 and ticks < 61:
+				cmd.move = Vector2.DOWN
+		elif route.begins_with("flick"):
 			if ticks > 1:
 				cmd.yaw = actor.body.rotation.y
-			if ticks >= 148 and ticks < 173:
+			if route == "flick_gui":
+				if ticks >= 34 and ticks < 57:
+					cmd.move = Vector2.DOWN
+			elif ticks >= 148 and ticks < 173:
 				cmd.move = Vector2.UP
 		elif route == "shield":
 			_shield(actor, cmd)
-		else:
+		elif route == "carry":
 			_carry(cmd)
+	if (
+		(route.begins_with("throw_") and ticks == 100)
+		or (route == "flick_release" and ticks == 450)
+	):
+		cmd.add_edge(ACTION.PRIMARY)
+		cmd.held = 1 << ACTION.PRIMARY
 	var action := "walk" if cmd.move != Vector2.ZERO else "idle"
 	if ticks == 25 and not shooter:
 		action = "grab"
@@ -81,14 +101,30 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	return cmd
 
 
+## Use the same authored throw path with a 13 m/s launch on either test mass.
+func configure_throw(actor: CogitoPlayerAdvanced) -> void:
+	if route.begins_with("throw_"):
+		actor.player_interaction_component.max_throw_power = 130.0
+		actor.player_interaction_component.throw_power_mass_multiplier = 13.0
+
+
 func place_for_barrel(actor: CogitoPlayerAdvanced, level: Node) -> void:
 	var barrel := level.get_node(body_path) as RigidBody3D
+	if route == "flick_gui":
+		# Side-lying cylinder at grant +11. The trace records its axis of travel and height.
+		var axis := Vector3(-0.35, 0.00005, 1).normalized()
+		barrel.transform = Transform3D(
+			Basis(Quaternion(Vector3.UP, axis)), Vector3(-1.9406, 0.3758, 0.7425)
+		)
+		barrel.freeze = true
+		actor.transform = Transform3D(Basis.IDENTITY, Vector3(-1.828, 0.801, -0.3469))
+		return
 	actor.transform = Transform3D(Basis.IDENTITY, barrel.position + Vector3(-1.5, 0.30, 0))
 
 
 ## Deliver look after the physics sample, while the owner can still render the new yaw.
 func flick_mouse(actor: CogitoPlayerAdvanced) -> void:
-	if route != "flick":
+	if not route.begins_with("flick") or route == "flick_gui":
 		return
 	# Level turns cross the break-distance boundary on the old spring. At a steep
 	# pitch the shorter horizontal radius also permits full-speed revolutions in solo.
@@ -98,9 +134,41 @@ func flick_mouse(actor: CogitoPlayerAdvanced) -> void:
 			motion.x = -float(turn[2]) / int(turn[1])
 	if ticks >= 216 and ticks < 236:
 		motion.y = 4.0 if actor.INVERT_Y_AXIS else -4.0
+	if route == "flick_release" and ticks >= 405 and ticks < 425:
+		motion.y = -4.0 if actor.INVERT_Y_AXIS else 4.0
 	if motion != Vector2.ZERO:
 		var event := InputEventMouseMotion.new()
 		event.relative = motion / actor.MOUSE_SENS
+		_mouse.on_input(actor, event)
+
+
+## Recorded render frames grouped by physics tick. LAN capture 070619, physics frame
+## 2317 is the pickup. At 180 Hz, repeat the final look in groups with two samples.
+func replay_gui_frame(actor: CogitoPlayerAdvanced) -> void:
+	if (route != "flick_gui" and route not in PICKUPS) or not ticks:
+		return
+	if _gui_frames.is_empty() and route in PICKUPS:
+		# Per-render looks from GUI 091751 command 377 and 091501 command 3957.
+		var captures: Dictionary = JSON.parse_string(
+			FileAccess.get_file_as_string("res://tests/player/gui_pickup_look.json")
+		)
+		_gui_frames = captures[route]
+	if _gui_frames.is_empty():
+		_gui_frames = JSON.parse_string(
+			FileAccess.get_file_as_string("res://tests/player/gui_flick_look.json")
+		)
+	if _gui_tick != ticks:
+		_gui_tick = ticks
+		_gui_frame = 0
+	var first := 26 if route in PICKUPS else 23
+	var group: Array = _gui_frames[clampi(ticks - first, 0, _gui_frames.size() - 1)]
+	var look: Array = group[mini(_gui_frame, group.size() - 1)]
+	_gui_frame += 1
+	var yaw := wrapf(float(look[0]) - rad_to_deg(actor.body.rotation.y), -180, 180)
+	var pitch := float(look[1]) - rad_to_deg(actor.head.rotation.x)
+	if absf(yaw) + absf(pitch) > 0.01:
+		var event := InputEventMouseMotion.new()
+		event.relative = Vector2(-yaw, pitch if actor.INVERT_Y_AXIS else -pitch) / actor.MOUSE_SENS
 		_mouse.on_input(actor, event)
 
 
@@ -114,10 +182,10 @@ func _phase(cmd: CogitoPlayerCommand) -> String:
 		phase = "pickup"
 	elif cmd.is_held(ACTION.CROUCH):
 		phase = "crouch"
-	elif route == "flick" and ticks >= 216 and ticks < 236:
+	elif route.begins_with("flick") and ticks >= 216 and ticks < 236:
 		phase = "pitch"
 	elif (
-		route == "flick"
+		route.begins_with("flick")
 		and cmd.move != Vector2.ZERO
 		and not is_equal_approx(cmd.yaw, _previous_yaw)
 	):

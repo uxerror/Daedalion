@@ -81,3 +81,35 @@ func test_demo_barrels_have_the_measured_prefab_and_physics() -> void:
 			[] if room_name == "COGITO_3_Lobby" else ["barrel2", "barrel3", "barrel4", "barrel5"]
 		)
 		assert_array(Array(names)).contains_exactly(expected)
+
+
+func test_pickup_checkpoint_before_grant_keeps_the_preview_visible() -> void:
+	await _ticks(40)
+	_driver.turn = -PI / 2
+	await _ticks(1)
+	_driver.turn = 0
+	await _ticks(6)
+	var room := _client.player_world
+	var body: RigidBody3D = room.active_level().get_node("Crate")
+	var component: CogitoCarryableComponent = body.get_node("CarryableComponent")
+	var actor := _owner.actor
+	var rest_pose := body.global_transform
+	var id := room.world.entities.id_for(body)
+	var authority := _server.player_world
+	authority.carry.grab(
+		authority.active_level().get_node("Crate/CarryableComponent"),
+		_authority.actor.player_interaction_component
+	)
+	await _ticks(16)
+	var stream := room.bodies
+	stream.present(room.world.clock.displayed)
+	var shown := stream.displayed_rigid_pose(id)
+	# Install the ordering from the 180 Hz capture: owner checkpoint delivered,
+	# reliable pickup grant and first public motion still in transit.
+	actor.owner_prediction.solver.pending_grip = component
+	room.carry._local_token = 0
+	assert_int(actor.owner_prediction.solver.room.contact_set.grip.token).is_greater(0)
+	stream._timelines[id].resting = true
+	body.global_transform = rest_pose
+	stream.present(room.world.clock.displayed)
+	assert_float(stream.displayed_rigid_pose(id).origin.distance_to(shown.origin)).is_less(0.001)

@@ -4,6 +4,7 @@
 import argparse
 from bisect import bisect_right
 import contextlib
+import errno
 import hashlib
 import heapq
 import json
@@ -24,12 +25,21 @@ import time
 from collections import OrderedDict, deque
 from pathlib import Path
 
+if __package__:
+    from .carry_trace_report import dot, next_excursion, norm, sub
+else:
+    from carry_trace_report import dot, next_excursion, norm, sub
+
 ROOT = Path(__file__).resolve().parent.parent
 FIXTURE = "res://tests/net/process_peer.tscn"
 SCENARIO_SECONDS = 103
 PROP_ROUTES = ("plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint")
 
 FLICK = "flick"
+GUI_FLICK = "flick_gui"
+PICKUP_ROUTES = ("pickup_rod", "pickup_bar")
+RENDER_ROUTES = (GUI_FLICK, *PICKUP_ROUTES)
+RELEASE_ROUTES = ("carry", "flick_release", "throw_barrel", "throw_battery")
 FLICK_MAX_STEP_CM = 25.0  # Solo peaks at 24.63 cm per 60 Hz frame.
 NS0_ROUTES = ("carry", "shield", "sofa")
 
@@ -38,14 +48,42 @@ class CheckFailed(Exception):
     pass
 
 
+class ReleaseFailed(CheckFailed):
+    pass
+
+
 class BindFailed(CheckFailed):
     pass
 
 
+# Each scenario worker starts one authority at a time. Keep a second, exclusive
+# bind across the gap between the UDP probe and Godot's bind (including restarts).
+_port_lease = threading.local()
+
+
 def available_port():
+    # Keep authority ports out of the ephemeral range used by ENet clients and relays.
+    ephemeral = Path("/proc/sys/net/ipv4/ip_local_port_range")
+    low, high = map(int, ephemeral.read_text().split()) if ephemeral.exists() else (49152, 65535)
+    candidates = [p for p in range(10240, 65536) if not low <= p <= high]
+    random.SystemRandom().shuffle(candidates)
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as probe:
-        probe.bind(("127.0.0.1", 0))
-        return probe.getsockname()[1]
+        for port in candidates:
+            lease = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+            try:
+                lease.bind(("127.0.0.1", port))
+                probe.bind(("127.0.0.1", port))
+            except OSError as exc:
+                lease.close()
+                if exc.errno == errno.EADDRINUSE:
+                    continue
+                raise
+            previous = getattr(_port_lease, "socket", None)
+            _port_lease.socket = lease
+            if previous:
+                previous.close()
+            return port
+    raise BindFailed("No free loopback authority port outside the ephemeral range")
 
 
 def physical_cores():
@@ -114,6 +152,9 @@ def offline_grip(route, seconds, directory, barrel=None):
     cmd = [*shlex.split(os.getenv("NICE", "nice -n 19")),
            os.getenv("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),
            "--fixed-fps", "60", "--quit-after", str(ticks + 60), scene, "--", route, str(ticks)]
+    if route in RENDER_ROUTES:
+        cmd[cmd.index("--fixed-fps") + 1] = "180"
+        cmd[cmd.index("--quit-after") + 1] = str((ticks + 60) * 3)
     if barrel:
         cmd.append(barrel)
     proc = subprocess.run(cmd, env={**os.environ, "XDG_DATA_HOME": str(directory / "solo")},
@@ -123,7 +164,9 @@ def offline_grip(route, seconds, directory, barrel=None):
         raise CheckFailed(f"offline {route}: {proc.stderr[-2000:]} {proc.stdout[-500:]}")
     data = json.loads(rows[0].removeprefix("OFFLINE GRIP "))
     summary = grip_summary(data["grip"], data["phases"], data["first_sequence"])
-    if route == FLICK:
+    if route in RELEASE_ROUTES:
+        summary["release"] = data["release"]
+    if route in (FLICK, *RENDER_ROUTES):
         summary["turns"] = data["turns"]
         summary["trace"] = flick_trace(data["flick"], data["first_sequence"])
     return summary
@@ -293,10 +336,208 @@ def check_flick(run):
           flush=True)
 
 
+def check_pickup(run):
+    owner = run["clients"][0]
+    solo = run["offline_grip"]["trace"]
+    start = next((row[0] for row in solo if row[1]), None)
+    if start != 25:
+        raise CheckFailed(f"solo missed pickup command 25: {start}")
+    expected = list(range(start - 1, start + 60))
+    frames = []
+    for rows, repeats in ((solo, 3), (owner["display_flick"], 3), (owner["authority_flick"], 1)):
+        window = [row for row in rows if expected[0] <= row[0] <= expected[-1]]
+        if [row[0] for row in window] != [tick for tick in expected for _ in range(repeats)]:
+            raise CheckFailed("incomplete pickup frame sequence")
+        frames.append(window)
+    offline, display, authority = frames
+    # Compare every presented frame, including the first provisional grip.
+    yaw, pitch = offline[3][5:7]
+    direction = (-math.sin(yaw) * math.cos(pitch), math.sin(pitch),
+                 -math.cos(yaw) * math.cos(pitch))
+    def backward(rows):
+        return 100 * max(0, *(-dot(sub(b[2], a[2]), direction)
+                              for a, b in zip(rows[2:], rows[3:])))
+    applied = {row[0]: row for row in authority}
+    for ref, shown in zip(offline, display):
+        for other in (applied[ref[0]], shown):
+            if any(abs(math.remainder(ref[k] - other[k], math.tau)) > 1e-5 for k in (5, 6)):
+                raise CheckFailed(f"pickup used different aim at {ref[0]}")
+    # The local grip includes the provisional token. Require an actual grant as well.
+    if not any(row[-1] > 0 for row in display):
+        raise CheckFailed("floor pickup was never granted")
+    errors = [100 * math.dist(ref[2], row[2]) for ref, row in zip(offline, display) if ref[1]]
+    server_errors = [100 * math.dist(ref[2], applied[ref[0]][2]) for ref in offline if ref[1]]
+    posts = [100 * math.dist(post, sealed) for tick, post, sealed in owner["pickup_posts"]
+             if start <= tick < start + 60]
+    drops = [[b[0] for a, b in zip(rows, rows[1:]) if a[1] and not b[1]]
+             for rows in frames]
+    metrics = dict(solo_back_cm=backward(offline), owner_back_cm=backward(display),
+                   grip_cm=percentiles(errors, 5), server_cm=percentiles(server_errors, 5),
+                   ack_body_cm=percentiles(posts, 5), drops=drops)
+    print("PICKUP", run["route"], run["topology"], run["rtt_ms"], metrics, flush=True)
+    acquired = all(next((row[0] for row in rows if row[1]), None) == start for rows in frames)
+    if (not acquired or drops[0] != drops[1] or drops[0] != drops[2]
+            or metrics["owner_back_cm"] > metrics["solo_back_cm"] + 2
+            or any(metrics[k]["p95"] > 2 or metrics[k]["max"] > 5 for k in ("grip_cm", "server_cm"))
+            or not posts or max(posts) > 1):
+        raise CheckFailed("floor pickup diverged from solo or its authoritative command")
+
+
+def check_gui_flick(run):
+    owner = run["clients"][0]
+    solo = run["offline_grip"]["trace"]
+    traces = {"solo": solo, "server": owner["authority_flick"], "owner": owner["display_flick"]}
+    drops = {}
+    for role, rows in traces.items():
+        drops[role] = [b[0] for a, b in zip(rows, rows[1:]) if a[1] and not b[1]]
+    display = traces["owner"]
+    acks = [b[0] for a, b in zip(display, display[1:]) if a[-1] and not b[-1]]
+    if any(len(ends) != 1 for ends in (*drops.values(), acks)):
+        raise CheckFailed(f"missing or repeated GUI flick release: {drops}, ack {acks}")
+
+    start = next(row[0] for row in solo if row[1])
+    end = max(acks[0], drops["solo"][0])
+    rendered = [[row for row in rows if start - 1 <= row[0] <= end] for rows in (solo, display)]
+    expected = [tick for tick in range(start - 1, end + 1) for _ in range(3)]
+    for frames in rendered:
+        if [row[0] for row in frames] != expected:
+            raise CheckFailed("incomplete 180 Hz GUI flick frame sequence")
+
+    applied = [row for row in traces["server"] if start <= row[0] <= drops["solo"][0]]
+    if [row[0] for row in applied] != list(range(start, drops["solo"][0] + 1)):
+        raise CheckFailed("incomplete GUI flick authority commands")
+    offline = {row[0]: row for row in solo}
+    if any(abs(math.remainder(row[k] - offline[row[0]][k], math.tau)) > 1e-5
+           for row in applied for k in (5, 6)):
+        raise CheckFailed("GUI flick authority used a different aim from solo")
+
+    # Compare every rendered increment, including tentative pickup and in-flight release.
+    # Measure accumulated lost progress in the direction the solo barrel actually moved.
+    steps = [0.0, 0.0]
+    excursion = worst = 0.0
+    direction = (0, 0, 0)
+    for i in range(1, len(expected)):
+        moves = [sub(rows[i][2], rows[i - 1][2]) for rows in rendered]
+        for j, move in enumerate(moves):
+            steps[j] = max(steps[j], math.hypot(*move))
+        if any(abs(math.remainder(rendered[0][i][k] - rendered[1][i][k], math.tau)) > 1e-5
+               for k in (5, 6)):
+            raise CheckFailed(f"GUI flick used different look at command {expected[i]}")
+        if math.hypot(*moves[0]) > 1e-8:
+            direction = norm(moves[0])
+        excursion = min(0.0, excursion + dot(sub(moves[1], moves[0]), direction))
+        worst = min(worst, excursion)
+    metrics = dict(drops=drops, ack=acks[0], solo_step_cm=100 * steps[0],
+                   owner_step_cm=100 * steps[1], backward_cm=-100 * worst)
+    print("GUI FLICK", run["topology"], run["rtt_ms"], metrics, flush=True)
+    owner["flick_metrics"] = metrics
+    if drops["server"] != drops["solo"] or drops["owner"] != drops["solo"]:
+        raise CheckFailed("GUI flick broke on a different command from solo")
+    if steps[1] > steps[0] + .02 or worst < -.02:
+        raise CheckFailed("GUI flick display differs from solo")
+    reference = run["offline_grip"]["frames"]
+    for role, frames in (("authority", owner["server_grip"]["frames"]),
+                         ("owner", owner["local_grip_frames"])):
+        metrics[role + "_error_cm"] = trace_gate(frames, reference,
+                                                 required={f[1] for f in reference})
+
+
+def release_speed_ratios(display, server, solo, commit, local):
+    # Each trace supplies one rendered position per 60 Hz command. Sum travelled
+    # distances over the same six intervals, including changes of direction at impact.
+    def distances(rows, field=2):
+        return {b[0]: math.dist(a[field], b[field]) for a, b in zip(rows, rows[1:])}
+
+    def minimum(shown, physical, release_cmd):
+        ratios = []
+        for cmd in range(release_cmd + 1, max(physical) + 1):
+            if physical[cmd] * 60 < 2:
+                break
+            if cmd not in shown:
+                raise CheckFailed(f"missing release speed sample at command {cmd}")
+            if cmd - release_cmd >= 6:
+                window = range(cmd - 5, cmd + 1)
+                ratios.append(sum(shown[t] for t in window) / sum(physical[t] for t in window))
+        return min(ratios, default=None)
+
+    # After impact even a small launch-height difference changes a tumbling body's
+    # path. Compare each renderer with the physics that actually drove its throw.
+    owner = minimum(distances(display), distances(server), server[commit][0])
+    reference = minimum(distances(solo, 5), distances(solo), solo[local][0])
+    return owner, reference
+
+
+def check_release(run):
+    owner = run["clients"][0]
+    display, server = owner["release"], owner["server_release"]
+    solo = run["offline_grip"]["release"]
+
+    def released(rows):
+        ends = [i for i in range(1, len(rows)) if rows[i - 1][1] and not rows[i][1]]
+        if len(ends) != 1 or ends[0] + 36 >= len(rows):
+            raise CheckFailed(f"missing release or incomplete 600 ms window: {ends}")
+        return ends[0]
+
+    ack, commit, local = released(display), released(server), released(solo)
+    # The authority row is keyed by the owner's consumed input, independent of packet arrival.
+    authority = {row[0]: row[2] for row in server}
+    direction = norm(display[ack + 1][3])
+    start = next((i for i, row in enumerate(display) if row[0] == server[commit][0]), -1)
+    if start < 1:
+        raise CheckFailed("missing display at the authority release command")
+    for rows, index in ((display, start), (server, commit), (solo, local)):
+        if any(b[0] != a[0] + 1 for a, b in zip(rows[index-1:-1], rows[index:])):
+            raise CheckFailed("non-consecutive commands during release measurement")
+
+    def window(rows, index):
+        return zip(rows[index-1:index+36], rows[index:index+37])
+    back = 0.0
+    for event in (start, ack):
+        look = norm(display[event + 1][3])
+        excursion = 0.0
+        for a, b in window(display, event):
+            excursion = next_excursion(excursion, dot(sub(b[2], a[2]), look))
+            back = max(back, -excursion)
+    step = max(math.dist(a[2], b[2]) for a, b in zip(display[start-1:], display[start:]))
+    leads = [(row[0], dot(sub(row[2], authority[row[0]]), direction))
+             for row in display[start:] if row[0] in authority]
+    ahead_tick, ahead = max(leads, key=lambda pair: pair[1])
+    transient = max(value for seq, value in leads if seq <= display[ack + 36][0])
+    solo_step = max(math.dist(a[2], b[2]) for a, b in zip(solo[local-1:], solo[local:]))
+    rest = next((row[0] for row in server[commit:] if row[4]), None)
+    rejoined = None
+    if rest is not None:
+        rejoined = next((row[0] - rest for row in display if row[0] >= rest and row[5]), None)
+        if rejoined is None or rejoined > 60:
+            raise CheckFailed(f"release did not return to the timeline within 1 s of rest at {rest}")
+    speed = max(math.dist(a[2], b[2]) * 60 for a, b in window(server, commit))
+    ratio, solo_ratio = release_speed_ratios(display, server, solo, commit, local)
+    metrics = dict(min_speed_ratio=ratio, solo_min_speed_ratio=solo_ratio,
+                   back_cm=back * 100, ahead_cm=max(0, ahead) * 100, step_cm=step * 100,
+                   ahead_at_tick=ahead_tick - server[commit][0], transient_ahead_cm=max(0, transient) * 100,
+                   offline_step_cm=solo_step * 100, server_speed_m_s=speed,
+                   timeline_after_rest_ticks=rejoined)
+    print("RELEASE", run["route"], run["topology"], run["rtt_ms"], json.dumps(metrics), flush=True)
+    owner["release_metrics"] = metrics
+    # The 5 cm limit covers the 600 ms handover. Record the full-path maximum separately,
+    # since a rebound on the delayed room timeline can appear ahead along the launch direction.
+    if (back > .01 or transient > .05 or step > solo_step + .02
+            or (run["route"].startswith("throw_") and (speed < 12 or None in (ratio, solo_ratio)))
+            or (run["route"] in RELEASE_ROUTES[1:]
+                and any(value < .85 for value in (ratio, solo_ratio) if value is not None))):
+        raise ReleaseFailed(f"release presentation: {metrics}")
+
+
 def check_rc_route(run):
     """Baseline, expected to change in NS3 (sofa), NS5 (grip) and NS8 (hitscan)."""
     owner = run["clients"][0]
     route = run["route"]
+    if route in RELEASE_ROUTES and run["kernel_requested"] and run["prediction_requested"]:
+        check_release(run)
+    if route in PICKUP_ROUTES:
+        check_pickup(run)
+    if route == GUI_FLICK and run["kernel_requested"] and run["prediction_requested"]:
+        check_gui_flick(run)
     if route == FLICK and run["kernel_requested"] and run["prediction_requested"]:
         check_flick(run)
     if route in ("carry", "shield"):
@@ -616,6 +857,12 @@ class Role:
             os.getenv("GODOT_BIN", "godot"), "--headless", "--path", str(ROOT),
             "--max-fps", "60", *args,
         ]
+        # A six-frame release window spans six commands. An FPS ceiling can still
+        # render a physics tick twice while the file barrier waits for the other peer.
+        if "--carry-clock" in args and any(route in args for route in RELEASE_ROUTES[1:]):
+            cmd[cmd.index("--max-fps"):cmd.index("--max-fps") + 2] = ["--fixed-fps", "60"]
+        if any(route in args for route in RENDER_ROUTES):
+            cmd[cmd.index("--max-fps"):cmd.index("--max-fps") + 2] = ["--fixed-fps", "180"]
         if "--travel" in args and "ns9-soak" not in args and args[args.index("--role") + 1] in ("authority", "host"):
             if hasattr(os, "sched_getaffinity") and shutil.which("taskset"):
                 cpu = min(os.sched_getaffinity(0))
@@ -1550,6 +1797,17 @@ class Scenario:
     def persistent_listen(self):
         self.persistence(False)
 
+    def carry_on_restart(self, client):
+        stage = self.order(self.server, op="physics_stage", place="carry", first="Ben")
+        self.sample(self.server, lambda s: s["tick"] >= stage["tick"] + 8)
+        self.use(client, "CarryBox/CarryableComponent", action="interact2")
+        self.sample(client, lambda s: s["carrying"])
+        self.order(client, op="walk")
+        self.sample(self.server, lambda s: math.dist(stage["crate"], s["crate"]) > 0.5)
+        self.sample(client, lambda s: s["walk"] == 0)
+        self.order(client, op="drop_grip")
+        self.sample(client, lambda s: not s["carrying"])
+
     def persistence(self, dedicated):
         world = "restart"
         self.start(dedicated, world=world, autosave=2)
@@ -1563,6 +1821,8 @@ class Scenario:
         self.state(first, names)
         for role in (first, second):
             self.sample(role, lambda s: s["epoch"] > 0)
+        if not dedicated:
+            self.carry_on_restart(second)
         world_dir = self.directory / "world" / "worlds" / world
         if dedicated:
             (world_dir / "save.request").touch()
@@ -1630,6 +1890,8 @@ class Scenario:
                     or math.dist(result["actors"][name], saved["actors"][name]) > 0.15):
                 raise CheckFailed(f"{name}: restart changed holdings or placement: "
                                   f"{saved['actors'][name]} -> {result['actors'][name]}")
+        if not dedicated:
+            self.carry_on_restart(later)
         if dedicated:
             self.order(self.server, op="wallet", who="Ben", value=61)
             self.stop(later)
@@ -2213,6 +2475,11 @@ class Scenario:
             self.sample(other, lambda s: s["predicted_bone"] == "DEF-neck")
         self.sample(winner, lambda s: math.dist(s["corpse"], rest["corpse"]) > .10)
         print("PASS NS5 exclusive corpse grant, observer, rest and neck handover")
+        for role in (a, b, self.server):
+            self.stop(role)
+        for topology in ("dedicated", "listen-client"):
+            for rtt in (16, 150):
+                self.measure(1, rtt, 7, "carry", topology)
 
     def ns6(self):
         self.start(dedicated=True)
@@ -2247,10 +2514,52 @@ class Scenario:
         for rtt in (16, 150):
             self.measure(1, rtt, 5, "fire")
 
+    def heavy_pickup(self):
+        self.start(False)
+        client = self.fixture("Ada", "client", extra=("--prediction-probe", "true"))
+        player, roster = self.state(client, ["Host", "Ada"])
+        self.sample(client, lambda s: s["epoch"] > 0)
+        stage = self.order(self.server, op="physics_stage", place="heavy", first="Ada")
+        self.pose(self.server, roster, stage["tick"] + 8)
+        self.sample(client, lambda s: s["predicted"] == self.prediction_enabled()
+                    and math.dist(s["crate"], stage["crate"]) <= .001)
+        for attempt in range(4):
+            allowed = attempt == 3
+            if allowed:
+                buff = self.order(self.server, op="strength_potion", target=player)
+                self.pose(self.server, roster, buff["tick"] + 8)
+            self.use(client, "CarryBox/CarryableComponent", action="interact2",
+                     reason=None if allowed else "You are too weak.", measure_preview=True)
+            line = self.wait_line(client, lambda event: event.startswith("NET PICKUP "))
+            probe = json.loads(line.removeprefix("NET PICKUP "))
+            if (probe["active"] != self.prediction_enabled()
+                    or probe["armed"] != (allowed and probe["active"])
+                    or (not allowed and probe["metres"] > .001)):
+                raise CheckFailed(f"pickup before/after strength potion: {probe}")
+            print("PICKUP", "allowed" if allowed else "refused", probe, flush=True)
+        self.sample(client, lambda s: s["carrying"])
+        self.stop(client)
+        self.stop(self.server)
+
+    def fast_throw(self):
+        failures = []
+        for topology in ("dedicated", "listen-client"):
+            for rtt in (16, 150):
+                for route in ("throw_barrel", "throw_battery"):
+                    try:
+                        self.measure(1, rtt, 7, route, topology)
+                    except ReleaseFailed as exc:
+                        failures.append(f"{route} {topology} {rtt}: {exc}")
+        if failures:
+            raise CheckFailed("\n".join(failures))
+
     def flick(self):
         for rtt in (16, 150):
             for topology in ("dedicated", "listen-client"):
                 self.measure(1, rtt, 7, FLICK, topology)
+                self.measure(1, rtt, 11, "flick_release", topology)
+                if self.prediction_enabled():
+                    self.measure(1, rtt, 6, GUI_FLICK, topology, barrel="barrel2")
 
     def ns0(self):
         for rtt in (16, 150):
@@ -2293,9 +2602,11 @@ class Scenario:
         reports = []
         scenes = ("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")
         reference = None
-        if route in ("carry", "shield", FLICK):
+        if route in (*RELEASE_ROUTES, "shield", FLICK, *RENDER_ROUTES):
             reference = offline_grip(route, seconds, self.directory, barrel)
-            scenes = ("flick_room" if route == FLICK else "grip_room",)
+            scenes = ({"carry": "grip_room", "shield": "grip_room",
+                       **dict.fromkeys(PICKUP_ROUTES, "pickup_room"),
+                       "throw_battery": "throw_battery_room"}.get(route, "flick_room"),)
         elif route == "fire":
             scenes = ("grip_room",)
         elif route == "sofa":
@@ -2321,7 +2632,7 @@ class Scenario:
             if qualification:
                 extra += ("--qualify", str(qualification))
             clock = None
-            if route in ("carry", FLICK):
+            if route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES):
                 clock = self.directory / f"clock-{len(self.roles)}"
                 clock.mkdir()
                 extra += ("--carry-clock", str(clock))
@@ -2390,7 +2701,11 @@ class Scenario:
                             event["collider"] = next((c["collider"] for c in contacts
                                                       if c["start"] <= event["tick"] <= c["end"]), "")
                     joined = joined_samples(server, data, f"P{i+1}")
-                    if route == FLICK:
+                    if route in RELEASE_ROUTES:
+                        joined.update(release=data["release"], server_release=server["release"])
+                    if route in (FLICK, *RENDER_ROUTES):
+                        if route in PICKUP_ROUTES:
+                            joined["pickup_posts"] = data["pickup_posts"]
                         joined["authority_flick"] = flick_trace(server["flick"], data["first_sequence"])
                         joined["display_flick"] = flick_trace(data["flick"], data["first_sequence"])
                     if relays:
@@ -2457,7 +2772,7 @@ class Scenario:
             for run in reports:
                 check_rc_route(run)
         except CheckFailed:
-            if route == FLICK:
+            if route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES):
                 report_measurements(reports, passed=False)
             raise
         report_measurements(reports)
@@ -2694,15 +3009,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
                  "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", FLICK, "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8")
-    parser.add_argument("--scenario", choices=scenarios)
+                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", FLICK, "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8")
+    parser.add_argument("--scenario", choices=(*scenarios, GUI_FLICK, "pickup", "heavy_pickup"))
     parser.add_argument("--barrel", choices=("barrel2", "barrel3", "barrel4", "barrel5"),
                         help="measure the selected Laboratory barrel at its authored position")
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
     parser.add_argument("--survival-only", action="store_true", help="run only MP5 scenarios")
     parser.add_argument("--players", type=int, choices=(1, 2, 4, 8), default=1)
     parser.add_argument("--rtt", type=int, choices=(0, 16, 150), default=16)
-    parser.add_argument("--measure-route", choices=("steady", "contacts", "fire", FLICK, *PROP_ROUTES, *NS0_ROUTES), default="steady",
+    parser.add_argument("--measure-route", choices=("steady", "contacts", "fire", FLICK, *RENDER_ROUTES, *RELEASE_ROUTES[1:], *PROP_ROUTES, *NS0_ROUTES), default="steady",
                         help="steady drive, PR9 contacts, or a named regression fixture")
     parser.add_argument("--topology", choices=("dedicated", "listen-client", "listen-host"), default="dedicated")
     parser.add_argument("--seconds", type=int, help="measurement seconds per demo room (default 60, gate 4)")
@@ -2711,16 +3026,26 @@ def main():
     args = parser.parse_args()
     if args.seconds is not None and args.seconds < 3:
         parser.error("--seconds must be at least 3 for the lift and walking route")
-    if args.barrel and (args.measure_route != FLICK or args.scenario != "measure"):
+    if args.scenario == GUI_FLICK:
+        args.measure_route = GUI_FLICK
+    if args.measure_route in PICKUP_ROUTES and args.seconds is not None and args.seconds < 6:
+        parser.error("pickup routes need at least 6 seconds")
+    if args.measure_route == GUI_FLICK:
+        if args.seconds is not None and args.seconds < 6:
+            parser.error("flick_gui needs at least 6 seconds")
+        if args.barrel and args.barrel != "barrel2":
+            parser.error("flick_gui replays the Laboratory barrel2 capture")
+        args.barrel = "barrel2"
+    if args.barrel and (args.measure_route not in (FLICK, GUI_FLICK) or args.scenario not in ("measure", GUI_FLICK)):
         parser.error("--barrel requires --scenario measure --measure-route flick")
     if args.measure_route == "shield" and args.players != 2:
         parser.error("shield needs two remote players (--players 2)")
     if args.measure_route in ("carry", "shield", FLICK) and args.seconds is not None and args.seconds < 7:
         parser.error("grip routes need at least 7 seconds")
-    if args.measure_route in ("carry", FLICK) and args.players != 1:
+    if args.measure_route in ("carry", FLICK, *RENDER_ROUTES) and args.players != 1:
         parser.error("the command-synchronized offline carry comparison needs one owner")
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES and not (
-            args.measure_route == FLICK and args.topology == "listen-client"):
+            args.measure_route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES) and args.topology == "listen-client"):
         parser.error("--topology applies to targeted prop routes")
     names = [args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios
     if args.jobs > 1 and len(names) > 1:
@@ -2730,7 +3055,14 @@ def main():
         with tempfile.TemporaryDirectory(prefix=f"cogito-{name}-") as directory:
             scenario = Scenario(Path(directory), args.file_transport)
             try:
-                if name == "measure":
+                if name == "pickup":
+                    for route in PICKUP_ROUTES:
+                        for topology in ("dedicated", "listen-client"):
+                            for rtt in (16, 150):
+                                scenario.measure(1, rtt, 6, route, topology)
+                elif name == GUI_FLICK:
+                    scenario.measure(1, args.rtt, args.seconds or 6, GUI_FLICK, args.topology, barrel=args.barrel)
+                elif name == "measure":
                     scenario.measure(args.players, args.rtt, args.seconds or (60 if args.scenario else 4), args.measure_route, args.topology, barrel=args.barrel)
                 elif args.survival_only and name != "friendly_fire_off":
                     scenario.survival(listen=name == "listen")

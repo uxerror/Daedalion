@@ -1,6 +1,7 @@
 extends RefCounted
 ## Visual equipment for one avatar, attached to the owner's camera or the observer's hand.
 
+const HandMaterials := preload("net_wield_materials.gd")
 const ANIMATION := preload("net_animation.gd")
 const PROFILE := preload("net_wield_profile.gd")
 const GRIP := preload("../Wieldables/third_person_grip.gd")
@@ -87,6 +88,8 @@ func _strip_scripts(node: Node, mesh_only := false) -> void:
 	node.set_script(null)
 	if mesh_only:
 		node.owner = null
+		if node is GeometryInstance3D:
+			HandMaterials.apply(node)
 	if node is CSGShape3D:
 		node.use_collision = false
 	if node is CollisionObject3D:

@@ -212,3 +212,22 @@ func test_locked_cylinder_leaves_a_restored_wall_contact_and_sweeps_a_fast_move(
 	state.advance(space, space.proxies[barrel], 1.0 / 60)
 	assert_float(state.pose.origin.z).is_between(0.389, 0.392)
 	space.close()
+
+
+func test_discrete_grip_keeps_the_impact_velocity_but_cannot_cross_a_thin_wall() -> void:
+	var bar := RigidBody3D.new()
+	bar.freeze = true
+	_box(bar, Vector3.ZERO, Vector3(1, 0.1, 0.1))
+	_box(StaticBody3D.new(), Vector3.FORWARD * 0.15, Vector3(4, 2, 0.02))
+	var space := World.ContactSpace.new()
+	space.bind(_level)
+	await get_tree().physics_frame
+	var state := Body.new()
+	var proxy := space.proxies[bar]
+	var strike := Vector3(2, 0, -8)
+	var dt := 1.0 / 60
+	for rid: RID in [bar.get_rid(), proxy.rid]:
+		assert_vector(state.limit_drive(rid, strike, dt, proxy.shapes[0])).is_equal(strike)
+		var limited := state.limit_drive(rid, Vector3.FORWARD * 30, dt, proxy.shapes[0])
+		assert_float(-limited.z * dt).is_between(0.089, 0.091)
+	space.close()

@@ -51,6 +51,8 @@ var _pressed := false
 var _prop_start := Vector3.ZERO
 var _samples := Samples.new()
 var _flick_trace := []
+var _pickup_posts: Array[Array] = []
+var _release_trace := []
 var _flick_peer := 0
 var _grip_driver := GripRoute.new()
 var _shots := []
@@ -133,9 +135,15 @@ func _ready() -> void:
 		_carry_stall_ms = OS.get_environment("COGITO_TEST_CARRY_STALL_MS").to_int()
 	process_physics_priority = 2147483647
 	process_priority = 2147483647
-	if _prop_driver.route in ["carry", "shield", "flick"]:
+	if (
+		_prop_driver.route in GripRoute.RELEASE_ROUTES
+		or _prop_driver.route in GripRoute.PICKUPS
+		or _prop_driver.route in ["shield", "flick", "flick_gui"]
+	):
 		_grip_driver.route = _prop_driver.route
-		_grip_driver.body_path = NodePath(args.get("--barrel", "Crate"))
+		_grip_driver.body_path = NodePath(
+			args.get("--barrel", GripRoute.PICKUPS.get(_prop_driver.route, ^"Crate"))
+		)
 	if _prop_driver.route in PropRoute.ROUTES:
 		_target_name = "Host" if args.get("--topology") == "listen-host" else "P1"
 	get_tree().physics_frame.connect(_frame_start)
@@ -258,15 +266,18 @@ func _stage_fire(record: Dictionary) -> void:
 func _stage_grip(record: Dictionary) -> void:
 	var avatar = _room.avatar_for(record.player_id)
 	var actor: CogitoPlayerAdvanced = avatar.actor
-	if record.peer_id == 1 and _grip_driver.route == "flick":
+	if record.peer_id == 1 and _grip_driver.route != "shield":
 		actor.position = Vector3(6, 0.801, 0)
 		_room.mark_teleport(record.player_id)
 		return
-	if _grip_driver.route == "flick":
+	if record.display_name == "P1":
 		_flick_peer = record.peer_id
+	_grip_driver.configure_throw(actor)
 	var shooter: bool = record.display_name == "P2"
 	if args.has("--barrel"):
 		_grip_driver.place_for_barrel(actor, _room.active_level())
+	elif _grip_driver.route == "pickup_bar":
+		actor.position = Vector3(0, 0.801, 6)
 	else:
 		actor.position = Vector3(0, 0.801, -4.35 if shooter else 0.0)
 	actor.velocity = Vector3.ZERO
@@ -393,6 +404,7 @@ func _begin() -> void:
 	_driver.bounded = args.get("--measure-route", "steady") == "steady"
 	_first_sequence = _actor.last_consumed_sequence + 1
 	if _grip_driver.route:
+		_grip_driver.configure_throw(_actor)
 		_grip_driver.room = _room
 		_grip_driver.shooter = args["--name"] == "P2"
 		if _grip_driver.shooter:
@@ -413,8 +425,31 @@ func _begin() -> void:
 		prediction.measure_replay = true
 		if _grip_driver.route == "flick":
 			prediction.force_measurement = _replay_flick
+		elif _grip_driver.route in GripRoute.PICKUPS:
+			prediction.force_measurement = _sample_pickup_post
 		elif args.get("--qualify") == "forced":
 			prediction.force_measurement = _force_sample
+
+
+## Read the uncorrected contact history before the predictor retires or rewrites it.
+func _sample_pickup_post(block: NetOwnerState) -> bool:
+	var contacts := _actor.owner_prediction.solver.room.contact_set
+	var posts: Dictionary = contacts._posts.get(block.ack, {})
+	for key: Vector2i in block.records:
+		if key.y != contacts.Grip.WIRE:
+			continue
+		var body_key := Vector2i(key.x, contacts.WIRE)
+		if posts.has(body_key):
+			var post: PackedByteArray = posts[body_key].payload
+			var sealed: PackedByteArray = block.records[body_key].payload
+			_pickup_posts.append(
+				[
+					block.ack - _grip_driver.first_sequence,
+					Array(post.slice(0, 12).to_float32_array()),
+					Array(sealed.slice(0, 12).to_float32_array())
+				]
+			)
+	return false
 
 
 func _replay_flick(block: NetOwnerState) -> bool:
@@ -510,8 +545,14 @@ func _process(_delta: float) -> void:
 	if _running and _actor:
 		if not CogitoNet.is_server():
 			_samples.frame(_room, _actor, _grip_driver.route != "" and not _grip_driver.shooter)
-			if _grip_driver.route == "flick":
+			if _grip_driver.route in GripRoute.RELEASE_ROUTES:
+				_record_release(false)
+			if (
+				_grip_driver.route in ["flick", "flick_gui"]
+				or _grip_driver.route in GripRoute.PICKUPS
+			):
 				_record_flick(false)
+				_grip_driver.replay_gui_frame(_actor)
 			if _grip_driver.route == "carry" and _actor.owner_prediction:
 				_withhold_turn(_grip_driver.ticks - 1)
 		var eye := _actor.camera.global_position
@@ -573,7 +614,9 @@ func _tick() -> void:
 			_room._avatars.values()[0].actor.position.x += 0.30
 		_samples.authority(_room, _grip_driver.route != "")
 		_record_grip_outcome()
-		if _grip_driver.route == "flick":
+		if _grip_driver.route in GripRoute.RELEASE_ROUTES:
+			_record_release(true)
+		if _grip_driver.route in ["flick", "flick_gui"] or _grip_driver.route in GripRoute.PICKUPS:
 			_record_flick(true)
 	if _target_name and _prop_driver.route.begins_with("barrel"):
 		var prop := PropRoute.target(_room.active_level(), _prop_driver.route)
@@ -629,6 +672,39 @@ func _tick() -> void:
 		_finish()
 
 
+func _record_release(authority: bool) -> void:
+	var body := _room.active_level().get_node(_grip_driver.body_path) as RigidBody3D
+	var actor := _actor
+	var pose := body.global_transform
+	var token: int
+	var resting := body.sleeping
+	var plain := false
+	if authority:
+		var record := CogitoNet.player_for_peer(_flick_peer)
+		actor = _room.avatar_for(record.player_id).actor
+		token = _room.carry._grants.get(_flick_peer, {}).get("token", 0)
+	else:
+		var id: String = _room.world.entities.id_for(body)
+		pose = _room.bodies.displayed_rigid_pose(id)
+		token = _room.carry._local_token
+		var stream = _room.bodies
+		# These routes carry and release one named prop. A second private pose moves
+		# another visible object even if the public trajectory of this one is correct.
+		for shown: String in stream._private_poses:
+			assert(shown == id, "Unexpected carried body %s (expected %s)" % [shown, id])
+		for shown: String in stream._releases:
+			assert(shown == id, "Unexpected released body %s (expected %s)" % [shown, id])
+		resting = stream._timelines[id].resting
+		plain = (
+			not stream._private_poses.has(id)
+			and not stream._handover.has(id)
+			and not stream._releases.has(id)
+		)
+	var row := Samples.release_sample(actor, pose, token, resting)
+	row.append(plain)
+	_release_trace.append(row)
+
+
 func _record_flick(authority: bool) -> void:
 	var barrel := _room.active_level().get_node(_grip_driver.body_path) as RigidBody3D
 	var component := barrel.get_node("CarryableComponent") as CogitoCarryableComponent
@@ -645,11 +721,19 @@ func _record_flick(authority: bool) -> void:
 	else:
 		token = _room.carry.attachment_token(actor)
 		pose = _room.bodies.displayed_rigid_pose(_room.world.entities.id_for(barrel))
-		if token and actor.owner_prediction and actor.owner_prediction.active:
+		if actor.owner_prediction and actor.owner_prediction.active:
 			var grip := actor.owner_prediction.solver.room.contact_set.grip
-			if grip:
+			if _grip_driver.route in GripRoute.PICKUPS:
+				token = int(grip and grip.component == component and not grip.flight)
+			if token and grip:
 				target = grip.drive_target
-	_flick_trace.append(Samples.flick_sample(actor, pose, token, target))
+	var row := Samples.flick_sample(actor, pose, token, target)
+	if (
+		not authority
+		and (_grip_driver.route == "flick_gui" or _grip_driver.route in GripRoute.PICKUPS)
+	):
+		row.append(_room.carry._local_token)
+	_flick_trace.append(row)
 
 
 func _record_grip_outcome() -> void:
@@ -698,6 +782,8 @@ func _finish() -> void:
 		"first_sequence": _grip_driver.first_sequence,
 		"grip": _samples.grip,
 		"flick": _flick_trace,
+		"pickup_posts": _pickup_posts,
+		"release": _release_trace,
 		"observations": _samples.observations,
 		"membership": _samples.membership,
 		"reloads": _samples.reloads,

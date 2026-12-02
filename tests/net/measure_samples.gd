@@ -171,6 +171,17 @@ static func grip_sample(handler: CarryHandler, pose: Transform3D) -> Array:
 	return [[point.x, point.y, point.z], [hand.x, hand.y, hand.z], 100.0 * point.distance_to(hand)]
 
 
+## Actual rendered body origin and camera look. Sequence joins the authority at owner time.
+static func release_sample(
+	actor: CogitoPlayerAdvanced, pose: Transform3D, token: int, resting: bool
+) -> Array:
+	var p := pose.origin
+	var look := -actor.get_aim_transform().basis.z
+	if actor.camera:
+		look = -actor.camera.global_basis.z
+	return [actor.last_consumed_sequence, token, [p.x, p.y, p.z], [look.x, look.y, look.z], resting]
+
+
 ## One uncensored pose per command, even when a grant is absent or has just ended.
 static func flick_sample(
 	actor: CogitoPlayerAdvanced, pose: Transform3D, token: int, target: Variant

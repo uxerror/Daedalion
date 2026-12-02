@@ -150,6 +150,64 @@ func test_host_screen_validates_and_reports_lock_and_import_errors() -> void:
 	await get_tree().process_frame
 
 
+func test_joined_client_can_carry_a_previously_held_body_after_continue(
+	asleep: bool, _test_parameters := [[true], [false]]
+) -> void:
+	var host := _branch(1)
+	host.menu.save_dir = _dir
+	var config := {"world": "carry", "level": "res://tests/net/flick_room.tscn"}
+	assert_int(host.menu.host(config, "new")).is_equal(OK)
+	await _ticks(8)
+	var room := host.player_world
+	var body := room.active_level().get_node("Crate") as RigidBody3D
+	_use(host, "Crate/CarryableComponent", &"interact2")
+	assert_int(room.carry._local_token).is_greater(0)
+	room.carry.release(1)
+	body.position = Vector3(0, 0.51, -1.4)
+	body.linear_velocity = Vector3.ZERO
+	body.sleeping = asleep
+	host.local_player().position += Vector3.RIGHT * 5
+	assert_int(host.save_world()).is_equal(OK)
+	assert_int(host.disconnect_session()).is_equal(OK)
+	await get_tree().process_frame
+	assert_int(host.menu.host(config, "continue")).is_equal(OK)
+	var client := _branch(2)
+	assert_int(client.join("carry", 1834)).is_equal(OK)
+	for tick in 120:
+		await _ticks(1)
+		if client.local_player() and host.player_world.world.ready_for_events(2):
+			break
+	assert_object(client.local_player()).is_not_null()
+	room = host.player_world
+	body = room.active_level().get_node("Crate")
+	var start := body.global_position
+	var replies: Array[Dictionary] = []
+	client.player_world.interactions.result_received.connect(
+		func(reply: Dictionary): replies.append(reply)
+	)
+	_use(client, "Crate/CarryableComponent", &"interact2")
+	await _ticks(12)
+	print(
+		"CONTINUE CARRY sleeping=",
+		asleep,
+		" grant=",
+		client.player_world.carry._local_token,
+		" distance_m=",
+		body.global_position.distance_to(start),
+		" replies=",
+		replies
+	)
+	assert_int(replies.size()).is_equal(1)
+	if replies.is_empty():
+		return
+	assert_bool(replies[0].ok).override_failure_message(str(replies[0])).is_true()
+	assert_int(client.player_world.carry._local_token).is_greater(0)
+	assert_str(room.world.holders.get(room.world.entities.id_for(body), "")).is_equal(
+		client.local_player_id()
+	)
+	assert_float(body.global_position.distance_to(start)).is_greater(0.1)
+
+
 func test_roster_subscription_rate_authority_kick_and_dedicated_request(_timeout := 10000) -> void:
 	var server := _branch(1)
 	assert_int(server.start_server({"save_dir": _dir})).is_equal(OK)

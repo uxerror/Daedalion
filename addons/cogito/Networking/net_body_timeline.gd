@@ -38,9 +38,14 @@ func snap_corpse(corpse: NetNpcCorpse) -> void:
 
 
 ## Render from the same delayed clock and extrapolation ceiling as remote avatars.
-func pose(render_tick: float, rate: int, corpse: NetNpcCorpse = null) -> Transform3D:
+func pose(
+	render_tick: float,
+	rate: int,
+	corpse: NetNpcCorpse = null,
+	horizon := SNAPSHOT.MAX_EXTRAPOLATION
+) -> Transform3D:
 	var previous := _frames.front() as Array
-	displayed_tick = clampf(render_tick, previous[0], tick + SNAPSHOT.MAX_EXTRAPOLATION * rate)
+	displayed_tick = clampf(render_tick, previous[0], tick + horizon * rate)
 	if displayed_tick <= previous[0]:
 		if corpse:
 			corpse.apply_frame(previous[1], previous[4])

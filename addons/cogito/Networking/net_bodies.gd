@@ -1,6 +1,7 @@
 extends Node
 ## Level-scoped authoritative physics stream. Motion never advances an interaction revision.
 
+const ReleasePresentation := preload("net_release_presentation.gd")
 const SeatMotion := preload("net_seat_motion.gd")
 const TIMELINE := preload("net_body_timeline.gd")
 const TRACE := preload("net_carry_trace.gd")
@@ -14,6 +15,7 @@ var _visuals := {}
 var _presented: Dictionary[String, Transform3D] = {}
 var _private_poses: Dictionary[String, Transform3D] = {}
 var _handover: Dictionary[String, Transform3D] = {}
+var _releases: Dictionary[String, ReleasePresentation] = {}
 var _observers := {}
 var _timelines: Dictionary[String, TIMELINE] = {}
 var _seed_frame := -1
@@ -107,6 +109,7 @@ func _untrack(id: String) -> void:
 	for seen: Dictionary in _observers.values():
 		seen.erase(id)
 	_private_poses.erase(id)
+	_releases.erase(id)
 	_handover.erase(id)
 	_previous_poses.erase(id)
 	_bodies.erase(id)
@@ -324,6 +327,8 @@ func _receive(key: String, binding: int, tick: int, rows: Array) -> void:
 			)
 			_bodies[id].set_meta(&"cogito_replica_moving", moving)
 			_bodies[id].global_transform = row[1]
+		if row[5] != _timelines[id]._entry_tick:
+			_releases.erase(id)
 		var snap := _timelines[id].push(tick, row)
 		if corpse:
 			var joints: Array = _timelines[id]._frames.back()[4]
@@ -377,12 +382,14 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 			if dragged:
 				_timelines[id].pose(render_tick, Engine.physics_ticks_per_second, dragged)
 			continue
+		if _releases.has(id) and _present_release(id, render_tick, delta):
+			continue
 		if was_dragged and _timelines[id].resting:
 			_timelines[id].snap_corpse(dragged)
 		if _timelines[id].resting and _private_poses.erase(id) and _visuals.has(id):
 			_present_rigid(id, _bodies[id].global_transform)
 		if TRACE.enabled and _timelines[id].resting:
-			_trace(id, "resting", _bodies[id].global_transform, render_tick)
+			_trace(id, "timeline", _bodies[id].global_transform, render_tick)
 		if _timelines[id].tick >= 0 and not _timelines[id].resting:
 			var corpse := _bodies[id] as NetNpcCorpse
 			var pose := _timelines[id].pose(render_tick, Engine.physics_ticks_per_second, corpse)
@@ -409,6 +416,63 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 				_bodies[id].global_transform = pose
 
 
+## The private grant can end between render frames, including a server-side distance drop.
+func released_owner(id: String, stamp: int) -> void:
+	if _private_poses.has(id) and _bodies[id] is RigidBody3D and _timelines.has(id):
+		if not _releases.has(id):
+			_releases[id] = ReleasePresentation.new()
+		_releases[id].release_tick = stamp
+
+
+func _present_release(id: String, render_tick: float, delta: float) -> bool:
+	var line := _timelines[id]
+	var actor: CogitoPlayerAdvanced = get_parent().local_actor
+	var body := _bodies[id] as RigidBody3D
+	var holder: String = get_parent().world.holders.get(id, "")
+	if (
+		not actor
+		or not actor.owner_prediction
+		or (holder and holder != actor.get_meta(&"net_player_id"))
+	):
+		_releases.erase(id)
+		return false
+	var prediction := actor.owner_prediction
+	var view := _releases[id]
+	var last: Transform3D = _private_poses.get(id, body.global_transform)
+	# A reliable final pose may share the release tick. Motion at that tick can still
+	# contain the held velocity, before Jolt integrates the impulse.
+	var waiting := (
+		line.tick <= view.release_tick and not (line.resting and line.tick == view.release_tick)
+	)
+	if not view.flight and waiting:
+		_present_rigid(id, last)
+		if TRACE.enabled:
+			_trace(id, "release", last, render_tick)
+		return true
+	if (line.resting and not waiting) or not prediction.baseline:
+		_releases.erase(id)
+		_private_poses.erase(id)
+		_present_rigid(id, body.global_transform)
+		if TRACE.enabled:
+			_trace(id, "timeline", body.global_transform, render_tick)
+		return true
+	var owner_tick := float(prediction.baseline.tick + prediction.newest - prediction.baseline.ack)
+	owner_tick = float(view.flight.current_tick()) if view.flight else owner_tick - 1.0
+	owner_tick += Engine.get_physics_interpolation_fraction()
+	if view.last_private_tick < 0:
+		view.last_private_tick = owner_tick - 1
+	_private_poses.erase(id)
+	var proxy: RID = get_parent().world.contact_space.proxy_rid(body.get_rid())
+	var pose := view.pose(line, body, proxy, owner_tick, render_tick, delta, last)
+	if view.finished(render_tick):
+		_releases.erase(id)
+		return false
+	_present_rigid(id, pose)
+	if TRACE.enabled:
+		_trace(id, "release", pose, render_tick)
+	return true
+
+
 func _trace(id: String, source: String, pose: Transform3D, render_tick: float) -> void:
 	var timeline := _timelines[id]
 	var detail := {
@@ -416,6 +480,7 @@ func _trace(id: String, source: String, pose: Transform3D, render_tick: float) -
 		"disp": TRACE.vec(pose.origin),
 		"body": TRACE.vec(_bodies[id].global_position),
 		"tl": timeline.tick,
+		"rest": timeline.resting,
 		"tl_disp": snappedf(timeline.displayed_tick, 0.01),
 		"ho": snappedf(_handover[id].origin.length(), 0.0001) if _handover.has(id) else 0.0,
 	}
@@ -448,6 +513,7 @@ func _present_owner_drive(id: String) -> bool:
 	if pose == null:
 		return false
 	if _visuals.has(id):
+		_releases.erase(id)
 		_handover.erase(id)
 		_private_poses[id] = pose
 		_present_rigid(id, pose)
@@ -464,14 +530,15 @@ func _present_owner_grip(id: String) -> bool:
 	var contacts := actor.owner_prediction.solver.room.contact_set
 	if not contacts or not contacts.grip or not is_instance_valid(contacts.grip.component):
 		return false
-	if not contacts.grip.flight and contacts.grip.token != room.carry._local_token:
-		return false
+	var grip := contacts.grip
+	# A checkpoint can assign this preview its token before the reliable grant arrives.
+	var pending := actor.owner_prediction.solver.pending_grip
+	var awaiting_grant: bool = not room.carry._local_token and grip.component == pending
 	if (
-		not contacts.grip.token
-		and contacts.grip.component != actor.owner_prediction.solver.pending_grip
+		(not grip.flight and grip.token != room.carry._local_token and not awaiting_grant)
+		or (not grip.token and grip.component != pending)
 	):
 		return false
-	var grip := contacts.grip
 	var prop := grip.component.get_parent()
 	var corpse := _bodies[id] as NetNpcCorpse
 	var bone := corpse.bones.find(prop) if corpse and prop is PhysicalBone3D else -1
@@ -493,6 +560,25 @@ func _present_owner_grip(id: String) -> bool:
 		corpse.corrected_bone = bone
 		corpse.corrected_pose = pose
 	else:
+		if grip.flight:
+			if not _releases.has(id):
+				_releases[id] = ReleasePresentation.new()
+			var prediction := actor.owner_prediction
+			if prediction.baseline:
+				var at := prediction.baseline.tick + prediction.newest - prediction.baseline.ack
+				var view := _releases[id]
+				var proxy := contacts.space.handles[grip.handle].rid
+				if not view.flight and proxy.is_valid():
+					view.flight = ReleasePresentation.Flight.new(prop, proxy, at, state)
+				view.last_private_tick = at
+				if view.release_tick < 0:
+					view.release_tick = at - (grip.FLIGHT_TICKS - grip.flight)
+				# A released body can start inside Jolt's resting-contact slop. The free
+				# sweep stops there. Its running private flight can resolve the contact.
+				if view.flight and (state.blocked or view.tick >= 0):
+					return false
+		else:
+			_releases.erase(id)
 		_handover.erase(id)
 		_private_poses[id] = pose
 		_present_rigid(id, pose)
@@ -532,9 +618,13 @@ func _present_rigid(id: String, pose: Transform3D) -> void:
 		if is_instance_valid(mesh) and mesh.is_inside_tree():
 			mesh.force_update_transform()
 			var displayed := offset * mesh.global_transform
-			RenderingServer.instance_set_transform(mesh.get_instance(), displayed)
+			_submit_mesh(mesh, displayed)
 			if mesh == _visuals[id][0]:
 				_presented[id] = displayed
+
+
+func _submit_mesh(mesh: GeometryInstance3D, displayed: Transform3D) -> void:
+	RenderingServer.instance_set_transform(mesh.get_instance(), displayed)
 
 
 ## Publish a live sound selected by the registered body's authored ImpactSounds component.

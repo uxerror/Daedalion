@@ -244,7 +244,7 @@ func dispatch(request: Dictionary) -> void:
 				)
 		var grip := component as CogitoCarryableComponent
 		var prediction := owner_avatar.prediction
-		if grip and prediction and prediction.active and request.phase == "act":
+		if grip and _can_preview_grip(owner_avatar, grip, request):
 			var seq: int = request.sequence
 			if seq >= 0:
 				seq = InputSource.unwrap(seq, prediction.newest + 1)
@@ -264,6 +264,23 @@ func dispatch(request: Dictionary) -> void:
 		_server_request(1, request)
 	else:
 		_request.rpc_id(1, request)
+
+
+func _can_preview_grip(avatar: AVATAR, grip: CogitoCarryableComponent, request: Dictionary) -> bool:
+	var prediction := avatar.prediction
+	if not prediction or not prediction.active or request.phase != "act":
+		return false
+	var pic := avatar.actor.player_interaction_component
+	if is_instance_valid(prediction.solver.pending_grip):
+		return false
+	var target: Node3D = world.entities.objects[request.entity_id]
+	return (
+		_request_error(grip, request).is_empty()
+		and _actor_guard(multiplayer.get_unique_id(), pic, grip, request).is_empty()
+		and get_parent().carry.pickup_refusal(grip, pic, request.entity_id).is_empty()
+		and _resolve_action(pic, grip, request.action_id).has("action")
+		and ACTIONS.geometry(pic.player, target, grip).is_empty()
+	)
 
 
 @rpc("any_peer", "call_remote", "reliable", 2)
@@ -524,13 +541,8 @@ func _release_key(
 	return {"action_id": key}
 
 
-func _act(
-	peer: int,
-	pic: PlayerInteractionComponent,
-	component: InteractionComponent,
-	node: Node,
-	key: StringName,
-	request: Dictionary
+func _resolve_action(
+	pic: PlayerInteractionComponent, component: InteractionComponent, key: StringName
 ) -> Dictionary:
 	var action: CogitoInteractionAction = null
 	for choice in component.get_actions(pic):
@@ -545,6 +557,21 @@ func _act(
 		var hint := component.message_on_fail if component.message_on_fail else "Attribute required"
 		var icon := attr.attribute_icon if attr else null
 		return {"ok": false, "reason": hint, "hints": [[icon.resource_path if icon else "", hint]]}
+	return {"action": action}
+
+
+func _act(
+	peer: int,
+	pic: PlayerInteractionComponent,
+	component: InteractionComponent,
+	node: Node,
+	key: StringName,
+	request: Dictionary
+) -> Dictionary:
+	var choice := _resolve_action(pic, component, key)
+	if not choice.has("action"):
+		return choice
+	var action: CogitoInteractionAction = choice.action
 	if request.phase == "start":
 		_holds[peer] = request.duplicate()
 		_holds[peer].time = Time.get_ticks_msec()

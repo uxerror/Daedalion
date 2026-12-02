@@ -201,6 +201,9 @@ are captured alongside the next change. An empty, settled world can stay at the 
 indefinitely. Games changing private systems or custom shared data call
 `CogitoNet.player_world.mark_world_dirty()` at their own mutation boundary.
 
+A previously carried object can have an empty shared-state row. Restoring this row keeps
+its interaction revision in the baseline for each new subscriber, including when the body sleeps.
+
 A departing player's complete profile is captured before releasing their actor. The first
 departure starts a 250 ms checkpoint deadline. Further departures share it, so a busy lobby
 cannot postpone the first player's checkpoint. Reconnect and takeover use the latest in-memory
@@ -584,7 +587,7 @@ the private frame and RPC/transport framing are outside these counts.
 | 4 | Client room binding, avatar life, pose revision, movement generation | 4 × i64 | 32 | Exact serials |
 | 36 | T, ack, last-fresh T, discontinuity count | 4 × i64 | 32 | Exact, −1 denotes no fresh command in this life |
 | 68 | Authority room epoch, predicted-set generation, last issued action-result serial | 3 × i64 | 24 | Exact |
-| 92 | Manifest revision, number of records | 2 × u16 | 4 | Schema 1, 0–16 records |
+| 92 | Manifest revision, number of records | 2 × u16 | 4 | Schema 2, 0–16 records |
 
 Each record header contains an entity handle (u32), entity lifetime (i64), capability
 index (u8), codec version (u8) and payload length (u16). Handles are positive signed
@@ -872,6 +875,10 @@ the departure velocity.
 Private v6 record type 5 adds a 102-byte payload plus the 16-byte record header. It carries the
 basis, origin, velocities, last contact normal, ground handle and local point, sleep/freeze bits
 and clear-tick age. The room binding and epoch scope the stable authored and runtime handles.
+In simulation schema 2 the authority sends `[persistent_id, handle]` pairs in the reliable
+join baseline. A restored room can have fewer authored objects than the fresh client scene.
+Each replica binds the handle to the named body before using it for owner prediction.
+The admission handshake requires matching simulation schemas.
 Four records with the avatar use 1,084 bytes before transport framing. A correction restores the
 complete owner set and advances pending commands in order. Observation continues independently.
 
@@ -1296,6 +1303,9 @@ the duration of the pose. The flashlight beam still follows the head. The owner 
 the authored first-person model and its visual animation tracks.
 
 The observer uses the item's `wieldable_mesh` with scripts and collision stripped.
+Its hand model uses world-layer geometry and depth-tested copies of the first-person
+materials. Walls and the mannequin can occlude it. The owner's materials retain their
+authored clip-space depth scale.
 The grip is authored in the wieldable scene: a `Marker3D` named `ThirdPersonGrip`, a direct
 child of the mesh node, marks the palm (hand-bone frame; +Y runs from the wrist toward the
 knuckles). A mesh without the marker uses the default palm offset, 0.075 m along local +Y
@@ -1479,7 +1489,10 @@ The ordinary interaction request checks the actor, component action, strength, r
 line of sight and object revision. The server orders eligible grabs in the same room
 step by peer ID, preserves each sender's order and grants the whole entity to one actor.
 `world.holders` names the holder publicly. The owner receives the private generation
-with the room binding and actor life. A rejected requester cancels its tentative grip.
+with the room binding and actor life. Before starting a tentative grip, the owner checks
+the replicated actor and holder state, the component's action and attribute requirement,
+and the same reach and visibility rules as the server. An insufficient-strength request
+still returns the authored hint. Repeated presses share one pending preview.
 The next common checkpoint supplies the body and actor state for the pending commands.
 
 Both simulations derive the carry target from the sampled actor root, head, look,
@@ -1494,10 +1507,20 @@ preceding aim from the actor checkpoint. The sampled interaction ray excludes th
 holder and held body. The authority checks the break distance against the reachable
 target. Authored CCD and carrier contact notifications also apply while carrying.
 
-For a rotation-locked CCD cylinder sliding against one static surface, owner replay
-uses the short discrete step up to Jolt's movement threshold. It resolves inward
-velocity, friction and penetration from the private shape query. Faster motion,
-moving geometry and simultaneous contacts use the existing swept solver.
+Owner prediction and authority apply the final spring velocity and release on the command
+where the body reaches the authored break distance from the reachable target. The owner
+presents that command as the start of free flight while the release acknowledgement travels.
+
+For a rotation-locked box or cylinder with one non-bouncy shape, the grip preserves the
+authored CCD setting. Jolt permits a small overlap with the floor at rest. Owner replay
+resolves normal velocity, friction and penetration against up to two static bodies so the
+prop can slide and lift off on the same command as the server. An authored CCD body uses
+a sweep above Jolt's movement threshold. For a discrete body, the spring preserves the
+impact velocity when the end pose reaches the obstacle. A sweep limits a step that would
+pass through it. Moving, bouncy and more complex contacts use the swept fallback.
+
+A release from resting contact can leave the free sweep blocked in the initial overlap.
+The former owner's running private Jolt flight then supplies the pose from that step.
 
 Contact advances the owner's hull inside its private space. Manual rotation tests
 intermediate orientations. The owner's mesh uses the simulated body orientation and
@@ -1520,8 +1543,18 @@ The carry sampler consumes primary through button-up, including when a grant end
 and the previous weapon becomes available again. Commit validates the generation,
 applies the authored mass limits and stamina policy once and publishes an action
 result. A stale release cannot affect the next grant. Contact predicts the initial
-impulse and up to 12 ticks of flight. Public samples accumulate during that time,
-then resume driving the mesh. Death, seat entry, departure, disconnect and excess
+impulse and up to 12 ticks of flight. The release acknowledgement identifies the entity
+and the server tick. During predicted flight the joined holder seeds a layer-zero rigid
+body in its private contact space. It continues at the owner’s physics rate through the
+handover and impacts. Each new server sample reanchors free flight using fixed steps,
+gravity, drag and shape casts. Across a collision, the private physics engine supplies
+the bounce or roll. The display horizon is capped at 300 ms.
+
+The release clock retires its lead once the delayed interval also shows little linear
+or angular movement. After three seconds a continuously moving body advances at 98%
+of real time until the room clock catches up. A reliable rest pose
+returns the mesh to the room timeline immediately. Observers use
+the ordinary room clock throughout. Death, seat entry, departure, disconnect and excess
 distance also release the grant. The carried object's pickup action stays available.
 
 ### Seats, drivers and passengers (NS7, protocol 28)

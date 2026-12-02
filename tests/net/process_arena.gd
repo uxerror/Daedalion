@@ -819,6 +819,9 @@ func _execute(order: Dictionary) -> void:
 			event.action = "menu"
 			event.pressed = true
 			InputRouter.on_input.emit(event)
+		"strength_potion":
+			var actor := CogitoNet.player_world.avatar_for(order.target).actor
+			preload("res://addons/cogito/InventoryPD/Items/Cogito_StrengthPotion.tres").use(actor)
 		"physics_stage":
 			stage_physics(CogitoNet.player_world, order.place, order.first)
 		"prepare_seat":
@@ -931,14 +934,7 @@ func _execute(order: Dictionary) -> void:
 				_loss.muted = false
 			_driver.doorway_ticks = 40
 		"use":
-			var api := CogitoNet.player_world.interactions
-			var component := get_node(String(order.component)) as InteractionComponent
-			var request := api.make_request(component, order.get("action", "interact"))
-			if order.has("code"):
-				request.payload = order.code
-			api.dispatch(request)
-			if order.get("retry", false):
-				api.dispatch(request)
+			DemoPickups.use_component(self, order)
 
 
 ## Put the actors at the entrance to each fixture lane. Subsequent movement uses commands.
@@ -954,7 +950,7 @@ func stage_physics(players: Node, place: String, first: String) -> void:
 	center.y = 0.05
 	for record: Dictionary in players.get_parent().records():
 		var actor: CogitoPlayerAdvanced = players.avatar_for(record.player_id).actor
-		actor.player_attributes.strength.value_current = 6
+		actor.player_attributes.strength.value_current = 4 if place == "heavy" else 6
 		var leading: bool = first in [record.display_name, record.player_id]
 		var offset := -0.45 if leading else 0.65
 		actor.position = center + Vector3.RIGHT * offset
@@ -963,7 +959,7 @@ func stage_physics(players: Node, place: String, first: String) -> void:
 		actor.head.rotation = Vector3.ZERO
 		actor.velocity = Vector3.ZERO
 		players.mark_teleport(record.player_id)
-	if place in ["carry", "slot"]:
+	if place in ["carry", "heavy", "slot"]:
 		crate.freeze = true
 		crate.global_transform = Transform3D(Basis.IDENTITY, center + Vector3(0, 1.25, -1.4))
 		crate.linear_velocity = Vector3.ZERO

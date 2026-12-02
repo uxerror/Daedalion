@@ -27,6 +27,7 @@ var contact_space: ContactSpace
 var hit_history: History
 var clock: Clock
 var scripted := ScriptedRoom.new()
+var _authored_contacts: Dictionary[String, int] = {}
 var _ambiguous := {}
 var _animations: Array[ANIMATION] = []
 var _states := {}
@@ -270,7 +271,9 @@ func bind(root: Node, key: String) -> void:
 	var ids := entities.objects.keys()
 	ids.sort()
 	for i in ids.size():
-		_register_contact(ids[i], entities.objects[ids[i]], 2 + i)
+		var id: String = ids[i]
+		if multiplayer.is_server() or id.begins_with("runtime:"):
+			_register_contact(id, entities.objects[id], 2 + i)
 	set_physics_process(true)
 
 
@@ -289,6 +292,8 @@ func _register_contact(id: String, node: Node, handle: int) -> void:
 				if id.begins_with("runtime:"):
 					handle = 0x40000000 + id.trim_prefix("runtime:").to_int()
 				contact_space.register_body(self, node, handle)
+				if not id.begins_with("runtime:") and node.has_meta(&"cogito_contact"):
+					_authored_contacts[id] = handle
 				break
 
 
@@ -302,8 +307,8 @@ func _runtime_registered(id: String, node: Node) -> void:
 		contact_space.bind(node, id + "/")
 		if node is CogitoNPC and not multiplayer.is_server():
 			contact_space.actors.bind(node, contact_space.world.space)
-		if id.begins_with("runtime:"):
-			_register_contact(id, node, 0)
+		if id.begins_with("runtime:") or _authored_contacts.has(id):
+			_register_contact(id, node, _authored_contacts.get(id, 0))
 	if (node is RigidBody3D or node is NetNpcCorpse) and not node.has_meta(&"cogito_motion"):
 		get_parent().bodies.track(id, node)
 
@@ -364,6 +369,7 @@ func clear() -> void:
 		if node.has_signal(&"net_changed") and node.is_connected(&"net_changed", _changed.bind(id)):
 			node.disconnect(&"net_changed", _changed.bind(id))
 	supports.clear()
+	_authored_contacts.clear()
 	_ambiguous.clear()
 	set_physics_process(false)
 	support_tick = 0
@@ -426,6 +432,13 @@ func subscribe(peer: int, nonce: int) -> void:
 		players.avatar_for(players.get_parent().for_peer(peer).player_id).actor
 	)
 	var chunk := []
+	# Only the authority allocates authored handles. A restored room and a freshly
+	# loaded replica can have different sets of live IDs before the baseline arrives.
+	for id in _authored_contacts:
+		chunk.append([id, _authored_contacts[id]])
+		if chunk.size() == CHUNK_SIZE:
+			_baseline.rpc_id(peer, entities.level_key, entities.epoch, nonce, chunk, false)
+			chunk = []
 	for id: String in _states:
 		var node := entities.live_object(id)
 		var state: Dictionary = _states[id]
@@ -466,6 +479,12 @@ func _baseline(key: String, epoch: int, nonce: int, rows: Array, last: bool) -> 
 	if entities.epoch != 0 and entities.epoch != epoch:
 		return
 	for row: Array in rows:
+		if row.size() == 2:
+			_authored_contacts[row[0]] = row[1]
+			var node := entities.live_object(row[0])
+			if node:
+				_register_contact(row[0], node, row[1])
+			continue
 		apply_state(row[0], row[1], row[2], true)
 		if row.size() > 3:
 			holders[row[0]] = row[3]
@@ -585,6 +604,8 @@ func apply_state(id: String, revision: int, state: Dictionary, silent: bool) -> 
 		_states[id] = state
 		return false
 	if state.is_empty():
+		# A carry-only entity still needs its restored revision in join baselines.
+		_states[id] = state
 		revisions[id] = revision
 		return false
 	var tombstone: bool = state.size() == 1 and state.get("removed", false)

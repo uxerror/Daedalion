@@ -1,5 +1,7 @@
 extends "memory_session_suite.gd"
 
+const Timeline := preload("res://addons/cogito/Networking/net_body_timeline.gd")
+const ReleasePresentation := preload("res://addons/cogito/Networking/net_release_presentation.gd")
 const BODIES := preload("res://addons/cogito/Networking/net_bodies.gd")
 
 
@@ -88,3 +90,108 @@ func test_reentry_and_fluid_force_over_memory_transport() -> void:
 	await _ticks(8)
 	assert_float(body.linear_velocity.y).is_greater(0)
 	assert_vector(copy.fluid_interactor.float_force).is_equal(Vector3.ZERO)
+
+
+func test_fast_release_keeps_its_speed_when_a_wall_is_still_ahead() -> void:
+	var line := Timeline.new()
+	var view := ReleasePresentation.new()
+	var body := RigidBody3D.new()
+	body.freeze = true
+	body.gravity_scale = 0
+	body.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	var wall := StaticBody3D.new()
+	wall.position.x = 4
+	for obstacle: PhysicsBody3D in [body, wall]:
+		var hull := CollisionShape3D.new()
+		hull.shape = BoxShape3D.new()
+		obstacle.add_child(hull)
+		add_child(auto_free(obstacle))
+	await get_tree().physics_frame
+	var speed := Vector3.RIGHT * 12
+	var previous := Transform3D.IDENTITY
+	var samples: Array[Vector3] = []
+	view.last_private_tick = 60
+	for frame in 36:
+		# 180 Hz rendering, 60 Hz simulation. The last sample is still short of the wall.
+		var owner_tick := 60.0 + frame / 3.0
+		var stamp := floori(owner_tick) - 3
+		var origin := speed * ((stamp - 60) / 60.0)
+		line.push(
+			stamp,
+			["box", Transform3D(Basis.IDENTITY, origin), speed, Vector3.ZERO, false, 0, false]
+		)
+		previous = view.pose(
+			line, body, body.get_rid(), owner_tick, owner_tick - 12, 1.0 / 180, previous
+		)
+		samples.append(previous.origin)
+	var minimum := 1.0
+	for i in range(6, samples.size()):
+		var ratio := samples[i].distance_to(samples[i - 6]) / (speed.length() * 6.0 / 180)
+		minimum = minf(minimum, ratio)
+	assert_float(minimum).is_greater_equal(0.85)
+
+
+func test_continuously_rolling_body_retires_its_lead_at_nearly_full_speed() -> void:
+	var line := Timeline.new()
+	var view := ReleasePresentation.new()
+	var body := RigidBody3D.new()
+	auto_free(body)
+	body.gravity_scale = 0
+	body.linear_damp_mode = RigidBody3D.DAMP_MODE_REPLACE
+	view.last_private_tick = 60
+	var previous := Transform3D.IDENTITY
+	var minimum := 1.0
+	for step in 900:
+		var owner_tick := 60 + step
+		var render := owner_tick - 10
+		var stamp := owner_tick - 3
+		var speed := Vector3.RIGHT * 3
+		var origin := speed * ((stamp - 60) / 60.0)
+		line.push(
+			stamp,
+			["box", Transform3D(Basis.IDENTITY, origin), speed, Vector3.ZERO, false, 0, false]
+		)
+		var shown := view.pose(line, body, RID(), owner_tick, render, 1.0 / 60, previous)
+		if step > 0:
+			minimum = minf(minimum, (shown.origin.x - previous.origin.x) * 60 / speed.x)
+		if view.finished(render):
+			assert_float(minimum).is_greater(0.979)
+			return
+		previous = shown
+	fail("A continuously moving body did not return to the room timeline")
+
+
+func test_late_battery_samples_preserve_the_solved_floor_contact() -> void:
+	var floor_body := StaticBody3D.new()
+	var floor_shape := BoxShape3D.new()
+	floor_shape.size = Vector3(80, 1, 80)
+	var hull := CollisionShape3D.new()
+	hull.shape = floor_shape
+	floor_body.add_child(hull)
+	floor_body.position.y = -0.5
+	add_child(auto_free(floor_body))
+	var battery: RigidBody3D = (
+		preload("res://addons/cogito/PackedScenes/Pickups/pickup_battery.tscn").instantiate()
+	)
+	battery.freeze = true
+	add_child(auto_free(battery))
+	await get_tree().physics_frame
+	# Command +87 of throw_battery. The offset cylinder is tipping on its rim.
+	var observed := ReleasePresentation.Flight.Body.new()
+	observed.pose = Transform3D(
+		Basis(Quaternion(-0.1106463, -0.1384629, -0.00738235, 0.9841397)),
+		Vector3(13.138176, 0.132087, -0.164235)
+	)
+	observed.linear = Vector3(4.062171, -0.214218, 0.630463)
+	observed.angular = Vector3(5.191570, -5.755223, -24.879707)
+	var flight := ReleasePresentation.Flight.new(battery, battery.get_rid(), 87, observed)
+	var line := Timeline.new()
+	for tick in 5:
+		await get_tree().physics_frame
+	# The new packet confirms exactly the state used by Jolt five steps ago.
+	var solved: Transform3D = PhysicsServer3D.body_get_state(
+		flight._rid, PhysicsServer3D.BODY_STATE_TRANSFORM
+	)
+	line.push(87, ["battery", observed.pose, observed.linear, observed.angular, false, 0, false])
+	var shown: Transform3D = flight.sample(line, 92, 0, 87, 18)
+	assert_float(solved.origin.distance_to(shown.origin)).is_less(0.001)

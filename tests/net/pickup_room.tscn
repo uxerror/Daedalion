@@ -1,0 +1,26 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/player/movement_level.tscn" id="room"]
+[ext_resource type="Script" path="res://addons/cogito/SceneManagement/cogito_scene.gd" id="level"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/cogito_player_advanced.tscn" id="player"]
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/ElementStands/stand_water_shock.tscn" id="stand"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/metal_bar.tscn" id="bar"]
+
+[node name="PickupRoom" instance=ExtResource("room")]
+script = ExtResource("level")
+
+[node name="Player" parent="." instance=ExtResource("player")]
+position = Vector3(0, 0.801, 0)
+
+[node name="StandWaterShock" parent="." instance=ExtResource("stand")]
+transform = Transform3D(-1, 0, 0, 0, 1, 0, 0, 0, -1, 1.937, 0, -0.155)
+
+[node name="ChargedRod" parent="StandWaterShock" index="7"]
+position = Vector3(1.3, 0.03, 0.9)
+sleeping = true
+
+[node name="Metalbar" parent="." instance=ExtResource("bar")]
+position = Vector3(-1.1482, 0.0921, 6.7983)
+sleeping = true
+
+[editable path="StandWaterShock"]

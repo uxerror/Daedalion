@@ -30,6 +30,15 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Fixed
 
+- A joined player's throw keeps its speed as it approaches a surface and follows the impact through to rest.
+- Interacting with a box that requires more strength shows its pickup hint and leaves the box in place.
+
+- A player joining a reopened server world can pick up and move an object that was carried before the save.
+
+- A joined player's sideways barrel now lifts off a floor and wall together during pickup. A sharp turn releases it on the same physics command as solo play, including the final spring velocity.
+
+- A joined player's released rigid body continues on the owner's presentation clock through the end of predicted flight. This removes the backwards jump into older body samples after a throw or moving drop.
+
 - A connected player can flick the camera while carrying a barrel. The barrel follows the physical spring and keeps its grip through turns that succeed in solo play.
 
 - The multiplayer carry check now verifies that the server applies the same command sequence as the offline reference. A stalled test process could previously add or skip a movement step and produce a persistent grip error in the comparison. [Carry regression](testing.md#ns5-carry-release-and-handover).
@@ -46,6 +55,9 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 Bug fixes for NPC combat. No breaking changes; the save format is unchanged.
 
 ## Fixed
+
+- A joined player's throw keeps its speed as it approaches a surface and follows the impact through to rest.
+- Interacting with a box that requires more strength shows its pickup hint and leaves the box in place.
 
 - An NPC hit by a projectile was sent towards the level origin: projectiles fired by the pistol, the NPC blaster and throwables had no origin. Projectiles and thrown objects now record where they came from and who fired them (`CogitoObject.shooter`).
 - Hits were ignored while an NPC was Alerted, Investigating or Searching. A hostile NPC shot by the player now chases that player from any calm state (including Idle); other hits alert it again towards the attacker. Use `CogitoNPC.attacker_of()` to find who caused a hit.
@@ -81,6 +93,9 @@ Changes are relative to Cogito 1.2.0. Projects moving to this release should fol
 - **Included from Cogito after 1.2.0.** Quests use `CogitoQuestObjective` resources with reveal, completion and failure conditions. Flag groups, the flag Inspector and objective localization support more complex quest progress.
 
 ## Fixed
+
+- A joined player's throw keeps its speed as it approaches a surface and follows the impact through to rest.
+- Interacting with a box that requires more strength shows its pickup hint and leaves the box in place.
 
 - Overlapping saves and scene changes are guarded. A failed load leaves the current game available. Invalid slot names cannot corrupt history. Compatible legacy binary states convert during a successful save.
 - Restoring health updates displays without triggering damage, loot or death again. Equipped ammo, magazine charge, empty inventory positions and quest progress restore with their saved owners.

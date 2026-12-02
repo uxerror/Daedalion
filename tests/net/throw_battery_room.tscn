@@ -1,0 +1,16 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/player/movement_level.tscn" id="room"]
+[ext_resource type="Script" path="res://addons/cogito/SceneManagement/cogito_scene.gd" id="level"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/cogito_player_advanced.tscn" id="actor"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/Pickups/pickup_battery.tscn" id="battery"]
+
+[node name="ThrowRoom" instance=ExtResource("room")]
+script = ExtResource("level")
+
+[node name="Player" parent="." instance=ExtResource("actor")]
+position = Vector3(0, 0.801, 0)
+
+[node name="Crate" parent="." instance=ExtResource("battery")]
+position = Vector3(1.5, 1.0, 0)
+freeze = true

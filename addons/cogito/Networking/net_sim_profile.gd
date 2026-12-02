@@ -21,7 +21,8 @@ const CONTACT := 5
 const CONTACT_BYTES := 102
 const CONTACT_LIMIT := 4
 const CONTACT_RETAIN := 6
-const SCHEMA := 1
+# Schema 2 binds authored Contact handles by persistent ID in the room baseline.
+const SCHEMA := 2
 
 var capability: StringName
 var simulation: Simulation

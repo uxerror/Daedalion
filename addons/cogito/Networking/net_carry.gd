@@ -23,12 +23,15 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 	var peer: int = players.peer_for_actor(pic.player)
 	if pic.player.is_dead:
 		return {"ok": false, "reason": "Player is dead"}
-	if not multiplayer.is_server() or not peer or pic.player.is_sitting or pic.carrying.is_carrying:
+	if not multiplayer.is_server() or not peer:
 		return {"ok": false, "reason": "Actor busy"}
 	var body := component.get_parent()
 	var address: Dictionary = players.world.entities.address(component)
 	var entity: Node = players.world.entities.objects[address.entity_id]
-	if entity.has_meta(&"net_carrier") or component.is_being_carried or _grants.has(peer):
+	var refusal := pickup_refusal(component, pic, address.entity_id)
+	if refusal:
+		return {"ok": false, "reason": refusal}
+	if entity.has_meta(&"net_carrier") or _grants.has(peer):
 		return {"ok": false, "reason": "In use"}
 	var wield: Variant = pic.player.get_meta(&"net_wield")
 	var previous: InventorySlotPD
@@ -57,16 +60,16 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 	body.set_meta(&"net_damage_owner", wield.player_id)
 	if body.has_meta(&"net_snap_slot"):
 		body.get_meta(&"net_snap_slot").release_body(body)
-	if body is RigidBody3D:
-		_grants[peer].ccd = body.continuous_cd
-		body.continuous_cd = true
+	var spring: Grip
 	if body.has_meta(&"cogito_contact") and pic.player.authority_movement:
-		var spring := Grip.new(body.get_meta(&"cogito_contact").key, _serial, component)
-		spring.native_ccd = _grants[peer].get("ccd", false)
+		spring = Grip.new(body.get_meta(&"cogito_contact").key, _serial, component)
 		spring.eye_offset = pic.player.eyes.position
 		spring.cadence = pic.player.wiggle_index
 		spring.intensity = pic.player.wiggle_current_intensity
 		component.set_meta(&"net_contact_grip", spring)
+	if body is RigidBody3D and not (spring and spring.locked_contact):
+		_grants[peer].ccd = body.continuous_cd
+		body.continuous_cd = true
 	var token := _serial
 	component.carry_state_changed.connect(_changed.bind(peer))
 	players.world.publish_holder(address.entity_id, wield.player_id)
@@ -75,6 +78,17 @@ func grab(component: CogitoCarryableComponent, pic: PlayerInteractionComponent) 
 	if _grants.get(peer, {}).get("token") == token:
 		_notify(peer, token, address)
 	return {"ok": true}
+
+
+## State visible on both the authority and the owner before starting a pickup.
+func pickup_refusal(
+	component: CogitoCarryableComponent, pic: PlayerInteractionComponent, id: String
+) -> String:
+	if pic.player.is_sitting or pic.carrying.is_carrying:
+		return "Actor busy"
+	if component.is_being_carried or get_parent().world.holders.has(id):
+		return "In use"
+	return ""
 
 
 func _notify(peer: int, token: int, address: Dictionary) -> void:
@@ -111,6 +125,11 @@ func _owner(
 	if TRACE.enabled:
 		TRACE.focus(address.get("entity_id", ""))
 		TRACE.event("owner_grant", {"token": token, "id": address.get("entity_id", "")})
+	if token < 0:
+		var id: String = address.get("entity_id", "")
+		if id.is_empty() and is_instance_valid(pic.carrying.carried_object):
+			id = players.world.entities.id_for(pic.carrying.carried_object.get_parent())
+		players.bodies.released_owner(id, address.get("tick", -1))
 	if token <= 0 or _local_token:
 		clear_owner(pic)
 	if token > 0 and not pic.player.is_dead:
@@ -178,7 +197,7 @@ func _changed(held: bool, peer: int) -> void:
 			wield.stack = grant.stack
 		else:
 			wield.equip(grant.stack)
-	_notify(peer, -grant.token, {})
+	_notify(peer, -grant.token, {"tick": get_parent()._tick, "entity_id": grant.id})
 
 
 ## Release once on avatar removal, level exit, seat entry or death.
@@ -197,10 +216,13 @@ func rotate_input(motion: Vector2) -> void:
 ## The local attachment ends when the simulated release takes effect. Commit still owns the grant.
 func attachment_token(actor: CogitoPlayerAdvanced) -> int:
 	var prediction := actor.owner_prediction
-	if not _local_token or _release_sequence < 0 or not prediction or not prediction.active:
+	if not _local_token or not prediction or not prediction.active:
 		return _local_token
-	var grip := prediction.solver.room.contact_set.grip
-	return _local_token if grip and grip.token == _local_token and not grip.flight else 0
+	var contacts := prediction.solver.room.contact_set
+	var grip := contacts.grip if contacts else null
+	if grip and grip.token == _local_token and grip.flight:
+		return 0
+	return _local_token if _release_sequence < 0 or (grip and grip.token == _local_token) else 0
 
 
 ## Freeze the carry decision before movement history, wield prediction and transport.
@@ -216,6 +238,9 @@ func sample(command: CogitoPlayerCommand) -> void:
 		and is_instance_valid(actor.owner_prediction.solver.pending_grip)
 	)
 	var attached := attachment_token(actor)
+	if _local_token and not attached and _release_sequence < 0:
+		# A physical break may outlast private flight while the acknowledgement travels.
+		_release_sequence = command.sequence
 	if attached or preview:
 		if command.is_held(CogitoPlayerCommand.Action.PRIMARY):
 			_throw_held = true
@@ -399,19 +424,15 @@ func follow_authority(component: CogitoCarryableComponent) -> void:
 		actor.get_world_3d().direct_space_state,
 		exclude
 	)
-	if (
-		pic.player.is_dead
-		or pic.player.is_sitting
-		or (
-			component.carry_position.distance_to(component.parent_object.global_position)
-			>= component.drop_distance
-		)
-	):
+	if pic.player.is_dead or pic.player.is_sitting:
 		component.leave()
-	else:
-		component.parent_object.linear_velocity = spring.drive(
-			component.parent_object.global_transform, component.carry_position
-		)
+		return
+	component.parent_object.linear_velocity = spring.drive(
+		component.parent_object.global_transform, component.carry_position
+	)
+	var stretch := component.carry_position.distance_to(component.parent_object.global_position)
+	if stretch >= component.drop_distance:
+		component.leave()
 
 
 ## Server collision query also works for headless avatars with a disabled targeting ray.
