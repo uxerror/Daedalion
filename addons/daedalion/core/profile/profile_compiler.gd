@@ -52,8 +52,7 @@ func _resolve() -> ResolvedProfile:
 			_select(id, "profile " + _entry_sources[id], entry.version_constraint)
 		elif _catalog.has(id) and not _patches[id].is_empty():
 			ManifestValidation.new(_catalog[id], _result).settings(_patches[id])
-	for id: String in ProfileFormat.sorted_keys(_selected):
-		_visit(id, [])
+	var schedule := ProfileSchedule.new(_catalog, _selected, _result)
 	var services := ProfileServices.new(_result, _policy, _choices)
 	var digest_settings := {}
 	for id in _result.modules:
@@ -77,6 +76,7 @@ func _resolve() -> ResolvedProfile:
 			digest_settings[id] = [manifest.version, relevant]
 		services.collect(manifest)
 	services.bind(_catalog, _overrides, _request_role)
+	schedule.compile_phases()
 	_validate_archetypes()
 	if _result.is_valid():
 		_result.simulation_digest = services.digest(digest_settings)
@@ -108,6 +108,12 @@ func _layers(profile: GameProfile) -> Array[GameProfile]:
 
 
 func _merge(layer: GameProfile) -> void:
+	if layer.ticks_per_second < 0:
+		_result.reject(
+			"invalid_profile", "", "ticks_per_second", "Use a positive rate or zero to inherit."
+		)
+	elif layer.ticks_per_second > 0:
+		_result.ticks_per_second = layer.ticks_per_second
 	if not ProfileFormat.key(layer.id) or not ProfileFormat.semver(layer.version):
 		_result.reject(
 			"invalid_profile",
@@ -258,6 +264,32 @@ func _validate_archetypes() -> void:
 				break
 			visited.append(base)
 			base = _result.archetype_catalog[base].base
+		if base.is_empty():
+			_compile_archetype(id, visited)
+
+
+func _compile_archetype(id: String, lineage: PackedStringArray) -> void:
+	lineage.reverse()
+	var settings := {}
+	var requested := PackedStringArray()
+	for ancestor in lineage:
+		var entry := _result.archetype_catalog[ancestor]
+		settings.merge(entry.settings, true)
+		requested.append_array(entry.fragments)
+	var fragments := PackedStringArray()
+	for module in _result.modules:
+		if module not in requested:
+			continue
+		var attach := _catalog[module].attach
+		if (
+			not attach.is_empty()
+			and not Array(lineage).any(func(key: String) -> bool: return key in attach)
+		):
+			_result.reject(
+				"invalid_attachment", module, "attach", "Allow attachment to archetype " + id
+			)
+		fragments.append(module)
+	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings}
 
 
 func _select(id: String, reason: String, constraint: String) -> void:
@@ -292,24 +324,3 @@ func _select(id: String, reason: String, constraint: String) -> void:
 	_selected[id] = true
 	for dep: String in ProfileFormat.sorted_keys(manifest.depends):
 		_select(dep, "dependency of " + id, manifest.depends[dep])
-
-
-func _visit(id: String, stack: Array[String]) -> void:
-	if id in _result.modules:
-		return
-	if id in stack:
-		var cycle := stack.slice(stack.find(id))
-		cycle.append(id)
-		_result.reject(
-			"module_cycle", id, "depends/order", "Break the module cycle: " + " -> ".join(cycle)
-		)
-		return
-	stack.append(id)
-	var edges := _catalog[id].depends.keys()
-	edges.append_array(_catalog[id].order)
-	edges.sort()
-	for edge: String in edges:
-		if _selected.has(edge):
-			_visit(edge, stack)
-	stack.pop_back()
-	_result.modules.append(id)

@@ -5,6 +5,8 @@ extends Resource
 @export var id: String
 @export var version := "1.0.0"
 @export var base_profile: GameProfile
+## Zero inherits the base rate. A root profile defaults to 60 Hz.
+@export var ticks_per_second: int
 @export var modules: Array[ModuleEntry]
 @export var providers: Array[ProviderChoice]
 @export var archetypes: Array[ArchetypeEntry]

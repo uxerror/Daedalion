@@ -49,9 +49,23 @@ static func measure(nodes: Array[Node], online := false) -> Dictionary:
 	}
 	var connections := 0
 	var rpc_by_script := {}
+	var sessions := []
 	for callback: String in CALLBACKS:
 		processing[callback] = {"count": 0, "by_script": {}}
 	for node in nodes:
+		if node is SessionContext:
+			var counts: ContextCensus = node.census()
+			sessions.append(
+				{
+					"profile": node.profile.id,
+					"role": node.role,
+					"services": counts.services,
+					"fragments": counts.fragments,
+					"handlers": counts.handlers,
+					"timers": counts.timers,
+					"subscriptions": counts.subscriptions
+				}
+			)
 		var script := node.get_script() as Script
 		var path := script.resource_path if script else "<native>"
 		var native := node.get_class()
@@ -101,6 +115,8 @@ static func measure(nodes: Array[Node], online := false) -> Dictionary:
 	}
 	if online:
 		result["rpc_endpoints_by_script"] = rpc_by_script
+	if not sessions.is_empty():
+		result["sessions"] = sessions
 	return result
 
 

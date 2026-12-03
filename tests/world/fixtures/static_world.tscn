@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/world/world_context.gd" id="world"]
+[ext_resource type="PackedScene" path="res://tests/world/fixtures/placement.tscn" id="actor"]
+
+[node name="World" type="SubViewport"]
+script = ExtResource("world")
+
+[node name="Hall" type="Node3D" parent="."]
+
+[node name="West" parent="Hall" instance=ExtResource("actor")]
+position = Vector3(-2, 0, 0)
+placement_key = "hall.west"
+client_role = "predicting_owner"
+
+[node name="East" parent="Hall" instance=ExtResource("actor")]
+position = Vector3(2, 0, 0)
+placement_key = "hall.east"

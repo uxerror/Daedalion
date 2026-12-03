@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/world/fixtures/stub_view_indicator.gd" id="root"]
+
+[node name="Indicator" type="Timer"]
+script = ExtResource("root")

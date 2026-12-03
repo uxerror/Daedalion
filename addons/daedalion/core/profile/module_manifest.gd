@@ -21,6 +21,8 @@ const ONLINE_CLASSES := [
 @export var attach: PackedStringArray
 @export var roles: PackedStringArray
 @export var factories: Dictionary[String, PackedStringArray]
+## Path/UID -> scope when the factory scope differs from the provided capability scope.
+@export var factory_scopes: Dictionary[String, String]
 @export var phases: PackedStringArray
 @export var reads: PackedStringArray
 @export var writes: PackedStringArray

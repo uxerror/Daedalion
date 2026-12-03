@@ -1,0 +1,18 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Offer"]
+script = ExtResource("cap")
+id = "quest.journal.entries"
+scope = "session"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner", "observer")
+
+[resource]
+script = ExtResource("main")
+id = "quest.journal"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner", "observer")
+provides = [SubResource("Offer")]
+simulation = {"quest.journal.entries": "Scripted"}
+factories = {"offline_authority": PackedStringArray("res://tests/world/fixtures/stub_session_journal.gd"), "server": PackedStringArray("res://tests/world/fixtures/stub_session_journal.gd"), "predicting_owner": PackedStringArray("res://tests/world/fixtures/stub_session_journal.gd"), "observer": PackedStringArray("res://tests/world/fixtures/stub_session_journal.gd")}

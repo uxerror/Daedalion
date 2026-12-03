@@ -56,6 +56,8 @@ Run `tools/check.sh census` to write the baseline JSON files to `reports/census/
 
 Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. Compare the JSON from two output directories to check repeatability. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
 
+When a measured subtree contains a 2.0 session, its report also includes a `sessions` array with the role, profile ID and context census. The world tests measure the enabled presentation fixture and its disabled counterpart by module ID.
+
 ## Naming checks
 
 Regenerate the naming inventory after editing section 2 of `docs/dev/naming.md` with `python3 tools/generate_names_map.py`. Regenerate the native class list with Godot 4.7.2 using `godot --headless --path . --script tools/dump_godot_classes.gd`. Run `python3 tools/names.py` to check the new addon, global name collisions and inventory drift.
@@ -76,6 +78,14 @@ nice -n 19 timeout 1500 bash addons/gdUnit4/runtest.sh --headless --ignoreHeadle
 ```
 
 Check the overall summary and the runner's exit code. The HTML reports go under `reports/`. After the run, the temporary data directory can be removed.
+
+For M2 batch A, use the same headless environment and run the profile and world suites together.
+
+```sh
+bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests/world -a res://tests/profile
+```
+
+The teardown case queries a live physics body, stops the session and queries the retained space again. It checks the orphan-node monitor and weak references to the local shape and world. The suite also checks the fixed-rate physics callback and explicit clock steps.
 
 ## Network ragdolls
 
