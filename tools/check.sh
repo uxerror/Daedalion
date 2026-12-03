@@ -2,7 +2,7 @@
 # Run every check CI runs: gdlint/gdformat, Godot warnings, gdUnit4
 # tests and a smoke run of the demo scenes.
 #
-# Usage: tools/check.sh [--jobs N] [lint|warnings|profiles|tests|goldens|smoke|multiplayer|census ...]
+# Usage: tools/check.sh [--jobs N] [lint|warnings|profiles|tests|goldens|smoke|multiplayer|multiplayer-quick|mpq|census ...]
 # Env:   GODOT_BIN (default: godot), NICE (default: "nice -n 19"; set NICE= in CI),
 #        JOBS (default 1). With N > 1 gdUnit suites run in N shards (each with its own
 #        user data and report directory), smoke scenes run together and multiplayer
@@ -21,6 +21,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	-j | --jobs) JOBS="$2"; shift 2 ;;
 	-j* | --jobs=*) JOBS="${1#-j}"; JOBS="${JOBS#--jobs=}"; shift ;;
+	mpq) STEPS+=(multiplayer-quick); shift ;;
 	*) STEPS+=("$1"); shift ;;
 	esac
 done
@@ -182,12 +183,17 @@ step_census() {
 	NICE="$NICE" python3 tools/census.py
 }
 
+step_multiplayer_quick() {
+	echo "== multiplayer quick: headless ENet processes"
+	NICE="$NICE" python3 tools/check_multiplayer.py --quick --jobs "$JOBS"
+}
+
 step_multiplayer() {
 	echo "== multiplayer: headless ENet processes"
 	NICE="$NICE" python3 tools/check_multiplayer.py --jobs "$JOBS" || return $?
 	local extra=(
-		"env COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=0 python3 tools/check_multiplayer.py --file-transport --scenario prediction"
-		"env COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=1 python3 tools/check_multiplayer.py --file-transport --scenario prediction"
+		"env COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=0 python3 tools/check_multiplayer.py --file-transport --scenario prediction --jobs 1"
+		"env COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=1 python3 tools/check_multiplayer.py --file-transport --scenario prediction --jobs 1"
 		"python3 tools/check_multiplayer.py --file-transport --scenario latency"
 		"python3 tools/check_multiplayer.py --file-transport --scenario measure --seconds 4"
 	)
@@ -219,7 +225,7 @@ step_multiplayer() {
 
 step_import
 for s in "${STEPS[@]}"; do
-	if ! "step_$s"; then
+	if ! "step_${s//-/_}"; then
 		failed+=("$s")
 	fi
 done

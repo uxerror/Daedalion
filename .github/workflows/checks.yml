@@ -19,8 +19,6 @@ jobs:
       - run: pip install gdtoolkit==4.5.0
       - run: python tools/lint.py
 
-  # gdUnit + smoke and the multi-process multiplayer scenarios run as two parallel
-  # jobs: serially they took ~44 min and a slower runner hit the job timeout.
   godot:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -48,11 +46,13 @@ jobs:
         run: python3 tools/gd_warnings.py
         env:
           GODOT_BIN: /home/runner/godot/godot
-      - name: Tests and smoke
+      - name: Tests, goldens and smoke
         run: tools/check.sh tests goldens smoke
         env:
           GODOT_BIN: /home/runner/godot/godot
           NICE: ""
+          JOBS: "3"
+          GDUNIT_ARTIFACTS: reports/gdunit
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
@@ -63,7 +63,14 @@ jobs:
 
   multiplayer:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
+    env:
+      GODOT_BIN: /home/runner/godot/godot
+      NICE: ""
     steps:
       - uses: actions/checkout@v7
       - name: Cache Godot
@@ -84,14 +91,27 @@ jobs:
           ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
           ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
       - name: Multiplayer
-        run: tools/check.sh multiplayer
-        env:
-          GODOT_BIN: /home/runner/godot/godot
-          NICE: ""
+        run: python3 tools/check_multiplayer.py --shard ${{ matrix.shard }}/3 --jobs 2
+      - name: File-transport gates
+        run: |
+          case "${{ matrix.shard }}" in
+            1)
+              COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=0 \
+                python3 tools/check_multiplayer.py --file-transport --scenario prediction --jobs 2
+              ;;
+            2)
+              COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=1 \
+                python3 tools/check_multiplayer.py --file-transport --scenario prediction --jobs 2
+              ;;
+            3)
+              python3 tools/check_multiplayer.py --file-transport --scenario latency
+              python3 tools/check_multiplayer.py --file-transport --scenario measure --seconds 4
+              ;;
+          esac
       - name: Upload multiplayer reports
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: multiplayer-reports
+          name: multiplayer-reports-${{ matrix.shard }}
           path: reports/
           if-no-files-found: ignore
