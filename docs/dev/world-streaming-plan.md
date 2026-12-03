@@ -1,5 +1,7 @@
 # Daedalion seamless world implementation plan
 
+> **2026-12-03:** this plan is now phase **2.0b** and runs after the modularity phase 2.0a. Its stage order, the dropped WS6 (no 1.x migration), the added room/portal residency mode and the changes per WS stage are in [modularity-plan.md](modularity-plan.md) sections 0 and E; where they differ, that document wins.
+
 **Status:** Approved for **Daedalion 2.0** (2026-11-27); the recommended defaults in section 10 are accepted, and the connected demo gets an early offline "World (preview)" entry after WS3. Work starts after the 1.4 release, whose MP10 delivers independent per-player level travel; WS7 adapts that coordinator instead of replacing a missing MP10. Baseline is the MP9b snapshot. Stage sizes and performance targets below are estimates.
 
 ## 0. Direction and acceptance

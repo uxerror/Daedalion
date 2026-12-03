@@ -1,39 +1,20 @@
 # Daedalion
 
-> [!WARNING]
-> **The git history of this repository has been rewritten. It is NOT the same history as Cogito on Codeberg.**
->
-> Daedalion was created from [Cogito](https://codeberg.org/Phazorknight/Cogito) with
-> `git filter-repo --invert-paths --path .tmp.driveupload --path .godot`, which removed
-> about 1.5 GiB of accidentally committed upload and import-cache files (2023-2024) from
-> **every** commit. The repository shrank from ~1.6 GiB to ~54 MiB.
->
-> What this means for you:
->
-> - **Every commit hash differs** from the matching Cogito commit, from the very first commit on.
->   The file contents of each upstream commit are unchanged apart from the removed paths.
-> - You **cannot** merge or rebase between a Cogito clone and a Daedalion clone, and branches
->   cannot be pushed from one to the other. Clone this repository fresh instead of adding it as
->   a remote to an existing Cogito clone. Changes move between the two as patches
->   (see [Sending changes back to Cogito](#sending-changes-back-to-cogito)).
-> - Tags (`v1.0` ... `1.2.0`) were rewritten too and point to the filtered commits.
-> - Upstream changes are brought in with [`tools/sync_upstream.sh`](tools/sync_upstream.sh),
->   which runs the same filter on Cogito; the filter is deterministic, so the `upstream`
->   branch stays a linear continuation of the filtered Cogito history.
-
-Daedalion is a fork of **COGITO**, the first person immersive sim template for Godot 4 by
-[Philip Drobar](https://www.philipdrobar.com) and contributors. It started as current Cogito plus
-changes proposed upstream but not merged there yet, and is now developed as its own project:
-the goal is to move the template forward, not to stay mergeable with Cogito. Changes that fit
-Cogito are still offered upstream where practical (see
-[Sending changes back to Cogito](#sending-changes-back-to-cogito)), but that is optional.
+Daedalion is a first person immersive sim framework for Godot 4. It started as a fork of
+**COGITO** by [Philip Drobar](https://www.philipdrobar.com) and contributors and is developed as
+its own project: since 2.0 it makes no attempt to stay compatible or mergeable with Cogito
+(scenes, scripts and saves differ). Credits and licenses of the original work are kept in
+[docs/credits.md](docs/credits.md) and `addons/cogito/cogito_credit_list.txt`.
 
 [![Daedalion 1.4.0](https://img.shields.io/badge/Daedalion-1.4.0-0E887A)](docs/changelog.md) [![Based on COGITO](https://img.shields.io/badge/based_on-COGITO_1.2-35A1D7?labelColor=0E887A)](https://codeberg.org/Phazorknight/Cogito) [![GodotEngine](https://img.shields.io/badge/Godot_4.7.2_stable-blue?logo=godotengine&logoColor=white)](https://godotengine.org/)
 
-`main` targets **Godot 4.7.2**: its resources and `.import` files are saved in the 4.7 format.
-The `upstream`, `1.3.0-dev` and `pr/*` branches stay in Cogito's format (Godot 4.6), so that they
-remain applicable to Cogito. Opening them in 4.7 rewrites ~260 `.import` files and a few resources;
-do not commit those changes there (`git checkout -- .`).
+`main` targets **Godot 4.7.2** and is where 2.0 is developed (plan:
+[docs/dev/modularity-plan.md](docs/dev/modularity-plan.md)). The 1.4 release is tagged `v1.4.0`.
+
+> [!NOTE]
+> The git history was rewritten when the fork was created
+> (`git filter-repo --invert-paths --path .tmp.driveupload --path .godot` removed ~1.5 GiB of
+> accidentally committed files), so commit hashes differ from Cogito's from the first commit on.
 
 ## Multiplayer
 
@@ -42,76 +23,6 @@ do not commit those changes there (`git checkout -- .`).
 3. On a second machine, open **Multiplayer → Join**, enter a name and the host’s address and port.
 4. Open the pause menu for the roster. The listen host can save or kick a player.
 5. To run an unattended world, follow the [dedicated server guide](docs/dedicated-server.md).
-
-## What is different from Cogito
-
-See the [Daedalion 1.3 changelog](docs/changelog.md) and the [migration guide](docs/migration-1.2-to-1.3.md).
-
-- **Advanced is the only bundled player controller.** The Simple scene and its save state were removed. Old Simple saves appear as broken slots.
-- **1.3 refactor stack** (proposed in [issue #615](https://codeberg.org/Phazorknight/Cogito/issues/615),
-  first part in [PR #634](https://codeberg.org/Phazorknight/Cogito/pulls/634)):
-  PlayerInteractionComponent split into child nodes with an interaction contract and a public
-  interaction API, `CogitoPlayer` base contract (`is CogitoPlayer` instead of the `Player` group),
-  `CogitoHud` contract, saves by persistent id with in-place restoring, player node paths and setup,
-  component actions, `CogitoPlayer.drop_item()`.
-- **Quickslot sets** ([PR #631](https://codeberg.org/Phazorknight/Cogito/pulls/631)): generic slot sets,
-  data-driven input and custom views (bar, radial wheel). In `main` it is adapted to the 1.3
-  interaction split.
-- **Spinner input** ([PR #632](https://codeberg.org/Phazorknight/Cogito/pulls/632)): the spinner follows
-  the input instead of thresholded spin detection, with an on-screen input indicator.
-- **Fixes** ([PR #633](https://codeberg.org/Phazorknight/Cogito/pulls/633)): elemental property states
-  and an NPC alerted-state crash.
-- **Elements**: elemental damage and states (burning, cold, poison...) for properties and actors,
-  with demo stands and tests in `tests/elements/`.
-- **Damage arguments**: burn damage passes the full `damage_received` arguments; buttons, switches
-  and NPCs react to it correctly.
-- **Demo decoupling**: the addon works without `DemoScenes`; the demo uses its own settings file
-  (`cogito/settings/settings_file`).
-
-## Branches
-
-| Branch | Content |
-| --- | --- |
-| `main` | `upstream` + all branches below, merged |
-| `upstream` | filtered mirror of Cogito `main`; never commit here |
-| `1.3.0-dev` | the 1.3 refactor stack on top of `upstream` |
-| `pr/quickslot-sets` | PR #631 as sent (on `upstream`, without the 1.3 split) |
-| `pr/spinner-input` | PR #632 as sent |
-| `pr/fixes-batch` | PR #633 as sent |
-| `feat/elements` | elements system (on `1.3.0-dev`) |
-| `pr/damage-args` | burn damage arguments, not sent yet |
-| `pr/demo-decouple` | addon independent from the demo, not sent yet |
-
-`pr/*` and `1.3.0-dev` branch off `upstream`, so each one is exactly the change set proposed to Cogito.
-New features also go into their own branch off `upstream` first and are merged into `main` after that.
-
-## Sending changes back to Cogito
-
-Optional: done where a change fits Cogito and is practical to port. Because the hashes differ, branches are not pushed to Codeberg directly; the commits are carried
-over as patches, which keeps authorship, dates and messages:
-
-```sh
-# in Daedalion
-git format-patch upstream..pr/my-feature -o /tmp/my-feature
-# in a regular Cogito clone, on top of Cogito main
-git switch -c pr/my-feature origin/main
-git am /tmp/my-feature/*.patch
-```
-
-Then open the pull request on Codeberg as usual.
-
-## Keeping up with Cogito
-
-```sh
-tools/sync_upstream.sh          # updates the `upstream` branch from Codeberg
-git switch main && git merge upstream
-```
-
-Requires `git` and `uv` (`uvx git-filter-repo`) or `git-filter-repo`. The first run mirrors
-the full unfiltered Cogito history (~1.5 GiB) into `.git/cogito-upstream.git`; later runs only
-fetch new commits. The script refuses to
-update `upstream` if the filtered result does not continue the existing branch (for example
-after a history rewrite on the Cogito side).
 
 ## Checks
 
