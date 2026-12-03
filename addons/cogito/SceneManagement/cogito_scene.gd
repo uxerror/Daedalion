@@ -92,6 +92,11 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
 		# Every node of the level is ready now, so the Persist nodes placed in it get their ids before anything moves.
 		CogitoPersistentId.stamp_level(self)
+	elif what == NOTIFICATION_EXIT_TREE:
+		# A freed root must not stay registered: the next level, or a test that saves
+		# and restores the registration, would read a freed object.
+		if CogitoSceneManager._current_scene_root_node == self:
+			CogitoSceneManager._current_scene_root_node = null
 
 
 func save_temp() -> void:
