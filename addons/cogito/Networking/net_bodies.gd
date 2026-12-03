@@ -13,6 +13,8 @@ var _previous_poses := {}
 var _original := {}
 var _visuals := {}
 var _presented: Dictionary[String, Transform3D] = {}
+## Node-side first-mesh transform and process frame of each presented submission.
+var _presented_source: Dictionary[String, Array] = {}
 var _private_poses: Dictionary[String, Transform3D] = {}
 var _handover: Dictionary[String, Transform3D] = {}
 var _releases: Dictionary[String, ReleasePresentation] = {}
@@ -97,6 +99,7 @@ func _untrack(id: String) -> void:
 		_present_rigid(id, body.global_transform)
 		_visuals.erase(id)
 		_presented.erase(id)
+		_presented_source.erase(id)
 	if _original.has(id):
 		var rigid := body as RigidBody3D
 		var old: Array = _original[id]
@@ -596,6 +599,20 @@ func displayed_rigid_pose(id: String, attachment: Node3D = null) -> Transform3D:
 	return _presented[id] * (mesh.global_transform.affine_inverse() * point.global_transform)
 
 
+## [frame, world correction] from the collider to the mesh pose last submitted, or null.
+## A collider move since submission made Godot resubmit the node pose, so it voids the pair.
+func display_offset(id: String) -> Variant:
+	if not _presented_source.has(id) or not _visuals.has(id):
+		return null
+	var mesh: GeometryInstance3D = _visuals[id][0]
+	if not is_instance_valid(mesh) or not mesh.is_inside_tree():
+		return null
+	var source: Transform3D = _presented_source[id][0]
+	if not mesh.global_transform.is_equal_approx(source):
+		return null
+	return [_presented_source[id][1], _presented[id] * source.affine_inverse()]
+
+
 ## Observed spring offset in the remote holder's presented marker frame.
 ## A missing or local holder has no remote attachment in this room.
 func observed_grip(id: String, attachment: Node3D = null) -> Variant:
@@ -621,6 +638,7 @@ func _present_rigid(id: String, pose: Transform3D) -> void:
 			_submit_mesh(mesh, displayed)
 			if mesh == _visuals[id][0]:
 				_presented[id] = displayed
+				_presented_source[id] = [mesh.global_transform, Engine.get_process_frames()]
 
 
 func _submit_mesh(mesh: GeometryInstance3D, displayed: Transform3D) -> void:

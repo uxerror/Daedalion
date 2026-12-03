@@ -65,6 +65,7 @@ func test_only_granted_battery_meshes_follow_carry_and_throw() -> void:
 	var extra := [0, 0]
 	var displaced := [0.0, 0.0]
 	var bad_pose := false
+	var bad_offset := false
 	var flight_seen := false
 	var id := room.world.entities.id_for(target)
 	var other_id := room.world.entities.id_for(other)
@@ -75,6 +76,13 @@ func test_only_granted_battery_meshes_follow_carry_and_throw() -> void:
 		stream.present(room.world.clock.displayed)
 		var phase := int(not thrown.is_empty())
 		var pose := stream.displayed_rigid_pose(id)
+		# Screen prompts map collider points through this correction onto the drawn mesh.
+		var correction: Variant = stream.display_offset(id)
+		bad_offset = (
+			bad_offset
+			or correction == null
+			or (correction[1] * target.global_position).distance_to(pose.origin) > 0.0001
+		)
 		var bounds := AABB()
 		for part: MeshInstance3D in original:
 			var expected := pose * part.transform
@@ -96,6 +104,7 @@ func test_only_granted_battery_meshes_follow_carry_and_throw() -> void:
 	assert_array(thrown).has_size(1)
 	assert_array(extra).is_equal([0, 0])
 	assert_bool(bad_pose).is_false()
+	assert_bool(bad_offset).is_false()
 	assert_float(displaced[0]).is_less(0.0001)
 	assert_float(displaced[1]).is_less(0.0001)
 	assert_bool(flight_seen).is_true()

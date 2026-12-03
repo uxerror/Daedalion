@@ -24,7 +24,10 @@ var _initial_shape := {}
 var _applied_shape := {}
 var _original_mode: PhysicsServer3D.BodyMode
 var _first_mesh_pose: Transform3D
+var _first_mesh_source: Transform3D
 var _submitted := false
+var _submitted_frame := -1
+var _presented_frame := -1
 var _curves: Dictionary[int, Rotation] = {}
 var _segments: Array[Dictionary] = []
 var _meshes: Array[Node] = []
@@ -330,6 +333,7 @@ func follow_segment(live: bool) -> void:
 
 
 func present(visual: Transform3D, delta: float) -> void:
+	_presented_frame = Engine.get_process_frames()
 	if (
 		_resting
 		and not _visual_offset
@@ -356,7 +360,9 @@ func present(visual: Transform3D, delta: float) -> void:
 		RenderingServer.instance_set_transform(mesh.get_instance(), submitted)
 		if mesh == _meshes[0]:
 			_first_mesh_pose = submitted
+			_first_mesh_source = mesh.global_transform
 			_submitted = true
+			_submitted_frame = Engine.get_process_frames()
 
 
 ## Transform of an authored child in the submitted platform mesh's frame.
@@ -367,7 +373,24 @@ func displayed_attachment(marker: Node3D) -> Transform3D:
 	return _first_mesh_pose * (mesh.global_transform.affine_inverse() * marker.global_transform)
 
 
+## [frame, world correction] from node frames to the mesh pose last submitted, or null.
+## A node move since submission made Godot resubmit the node pose, so it voids the pair.
+## Without meshes the shown pose is the only presentation, so it stands in for them.
+func display_offset() -> Variant:
+	if _meshes.is_empty():
+		if _presented_frame < 0 or not target_node.is_inside_tree():
+			return null
+		return [_presented_frame, shown * target_node.global_transform.affine_inverse()]
+	if not _submitted or not is_instance_valid(_meshes[0]) or not _meshes[0].is_inside_tree():
+		return null
+	var source: Transform3D = (_meshes[0] as VisualInstance3D).global_transform
+	if not source.is_equal_approx(_first_mesh_source):
+		return null
+	return [_submitted_frame, _first_mesh_pose * source.affine_inverse()]
+
+
 func close() -> void:
+	_submitted = false
 	for mesh: VisualInstance3D in _meshes:
 		if is_instance_valid(mesh) and mesh.is_inside_tree():
 			RenderingServer.instance_set_transform(mesh.get_instance(), mesh.global_transform)

@@ -97,6 +97,7 @@ func test_lift_first_frames(_timeout := 60000) -> void:
 			var start := lift.position.y
 			var eye_height := _owner.actor.eyes.global_position.y - start
 			var eye_error := 0.0
+			var prompt_error := 0.0
 			var peaks := [0.0, 0.0, 0.0]
 			var reverse := [0.0, 0.0, 0.0]
 			if direction > 0:
@@ -111,6 +112,15 @@ func test_lift_first_frames(_timeout := 60000) -> void:
 					var tick: float = world.present_supports(1.0 / 60)
 					var visual: Transform3D = world.visual_pose(lift.net_support.key, tick)
 					values.append(visual.origin.y)
+					# Screen prompts map collider points through this correction.
+					var motion: RefCounted = world.supports[lift.net_support.key]
+					var correction: Variant = motion.display_offset()
+					var drawn: Vector3 = (
+						correction[1] * motion.target_node.global_position
+						if correction
+						else Vector3.INF
+					)
+					prompt_error = maxf(prompt_error, drawn.distance_to(visual.origin))
 					if branch == _client:
 						_owner.present(1.0 / 60, tick)
 						var height := _owner.actor.eyes.global_position.y - visual.origin.y
@@ -125,6 +135,7 @@ func test_lift_first_frames(_timeout := 60000) -> void:
 			for height: float in previous:
 				assert_float(direction * (height - start)).is_greater(0.25)
 			assert_float(eye_error).is_less(0.002)
+			assert_float(prompt_error).is_less(0.0001)
 			worst = maxf(worst, peaks.max())
 			backwards = minf(backwards, reverse.min())
 			for frame in 155:
