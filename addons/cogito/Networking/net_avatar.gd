@@ -116,7 +116,7 @@ func spawn(
 				as CogitoAttribute
 			)
 			# Internal stand-in: the offline prefab has no visibility meter on its HUD.
-			visibility.attribute_visibility = CogitoAttribute.AttributeVisibility.Hidden
+			visibility.attribute_visibility = CogitoAttribute.AttributeVisibility.HIDDEN
 			actor.add_child(visibility)
 			visibility.owner = actor
 			actor.set_meta(&"net_fallback_visibility", true)
@@ -282,7 +282,7 @@ func present(delta: float, render_tick: float) -> void:
 		var weight := 1.0 - exp(-22.0 * delta) if actor.is_local_presentation else 1.0
 		if prediction and prediction.following_authority:
 			var gap := actor.position.distance_to(frame.position)
-			var speed := maxf(actor.WALKING_SPEED, frame.velocity.length())
+			var speed := maxf(actor.walking_speed, frame.velocity.length())
 			if gap > 0:
 				weight = minf(weight, speed * delta / gap)
 		apply_pose(frame, weight, false)
@@ -333,7 +333,7 @@ func apply_pose(frame: Dictionary, weight: float, force_look: bool) -> void:
 	var tree := actor.get_node("PlayerAnimationTree")
 	if actor.is_in_crouching_state():
 		tree.crouch_down()
-	elif actor.current_moving_state in [MOVING.Jumping, MOVING.FreeFall]:
+	elif actor.current_moving_state in [MOVING.JUMPING, MOVING.FREE_FALL]:
 		tree.go_airborne()
 	else:
 		tree.standing_up()

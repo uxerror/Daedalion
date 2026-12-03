@@ -15,7 +15,8 @@ func _on_body_exited(body: Node3D) -> void:
 
 func set_gravity_on_player(_player: CogitoPlayer) -> void:
 	_player.override_gravity(gravity, gravity_direction)
-	
+
+
 func reset_gravity_on_player(_player: CogitoPlayer) -> void:
 	var default_gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
 	var default_gravity_vector = ProjectSettings.get_setting("physics/3d/default_gravity_vector")

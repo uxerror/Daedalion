@@ -4,20 +4,20 @@ extends Node
 const DEFAULT_COGITO_SETTINGS_FILEPATH := "res://addons/cogito/CogitoSettings.tres"
 const COGITO_SETTINGS_PROJECT_SETTING := "cogito/settings/settings_file"
 
-var cogito_settings : CogitoSettings
+var cogito_settings: CogitoSettings
 var cogito_settings_filepath := DEFAULT_COGITO_SETTINGS_FILEPATH
 
 ### Cached settings
-var is_logging : bool
-var player_state_prefix : String
-var scene_state_prefix : String
-var default_transition_duration : float = .4
-var screenshot_scale : float = 0.25
+var is_logging: bool
+var player_state_prefix: String
+var scene_state_prefix: String
+var default_transition_duration: float = .4
+var screenshot_scale: float = 0.25
 
 ### Debug shape variables
-var _debug_shape_pool : Array[MeshInstance3D]
+var _debug_shape_pool: Array[MeshInstance3D]
 var _box_pool := []
-var _box_mesh : Mesh = null
+var _box_mesh: Mesh = null
 
 
 func _enter_tree() -> void:
@@ -25,12 +25,18 @@ func _enter_tree() -> void:
 
 
 func load_cogito_project_settings() -> void:
-	cogito_settings_filepath = ProjectSettings.get_setting(COGITO_SETTINGS_PROJECT_SETTING, DEFAULT_COGITO_SETTINGS_FILEPATH)
-	
+	cogito_settings_filepath = ProjectSettings.get_setting(
+		COGITO_SETTINGS_PROJECT_SETTING, DEFAULT_COGITO_SETTINGS_FILEPATH
+	)
+
 	if not _load_cogito_settings(cogito_settings_filepath):
 		if cogito_settings_filepath != DEFAULT_COGITO_SETTINGS_FILEPATH:
-			print("COGITO: Project settings file not found: ", cogito_settings_filepath, ". Falling back to default settings.")
-		
+			print(
+				"COGITO: Project settings file not found: ",
+				cogito_settings_filepath,
+				". Falling back to default settings."
+			)
+
 			cogito_settings_filepath = DEFAULT_COGITO_SETTINGS_FILEPATH
 			_load_cogito_settings(cogito_settings_filepath)
 		else:
@@ -40,20 +46,20 @@ func load_cogito_project_settings() -> void:
 func _load_cogito_settings(filepath: String) -> bool:
 	if not ResourceLoader.exists(filepath):
 		return false
-	
+
 	cogito_settings = ResourceLoader.load(filepath, "", ResourceLoader.CACHE_MODE_IGNORE)
-	
+
 	if cogito_settings == null:
 		return false
-	
+
 	print("COGITO: cogito settings loaded: ", filepath)
-	
+
 	is_logging = cogito_settings.is_logging
 	player_state_prefix = cogito_settings.player_state_prefix
 	scene_state_prefix = cogito_settings.scene_state_prefix
 	default_transition_duration = cogito_settings.default_transition_duration
 	screenshot_scale = cogito_settings.screenshot_scale
-	
+
 	return true
 
 
@@ -63,7 +69,7 @@ func debug_log(log_this: bool, _class: String, _message: String) -> void:
 
 
 func get_debug_line_material() -> StandardMaterial3D:
-	var mat : StandardMaterial3D
+	var mat: StandardMaterial3D
 	mat = StandardMaterial3D.new()
 	mat.flags_unshaded = true
 	mat.vertex_color_use_as_albedo = true
@@ -72,7 +78,7 @@ func get_debug_line_material() -> StandardMaterial3D:
 
 
 func get_debug_box() -> MeshInstance3D:
-	var mi : MeshInstance3D
+	var mi: MeshInstance3D
 	if len(_box_pool) == 0:
 		mi = MeshInstance3D.new()
 		if _box_mesh == null:
@@ -91,7 +97,7 @@ func clear_debug_shape():
 			child.queue_free()
 
 
-func draw_box_aabb(aabb: AABB, color = Color.WHITE, linger_frames = 0):
+func draw_box_aabb(aabb: AABB, color = Color.WHITE, _linger_frames = 0):
 	for child in _debug_shape_pool:
 		if is_instance_valid(child):
 			child.queue_free()
@@ -107,36 +113,33 @@ func draw_box_aabb(aabb: AABB, color = Color.WHITE, linger_frames = 0):
 static func _create_wirecube_mesh(color := Color.WHITE) -> ArrayMesh:
 	var n = -0.5
 	var p = 0.5
-	var positions := PackedVector3Array([
-		Vector3(n, n, n),
-		Vector3(p, n, n),
-		Vector3(p, n, p),
-		Vector3(n, n, p),
-		Vector3(n, p, n),
-		Vector3(p, p, n),
-		Vector3(p, p, p),
-		Vector3(n, p, p)
-	])
-	var colors := PackedColorArray([
-		color, color, color, color,
-		color, color, color, color,
-	])
-	var indices := PackedInt32Array([
-		0, 1,
-		1, 2,
-		2, 3,
-		3, 0,
-
-		4, 5,
-		5, 6,
-		6, 7,
-		7, 4,
-
-		0, 4,
-		1, 5,
-		2, 6,
-		3, 7
-	])
+	var positions := PackedVector3Array(
+		[
+			Vector3(n, n, n),
+			Vector3(p, n, n),
+			Vector3(p, n, p),
+			Vector3(n, n, p),
+			Vector3(n, p, n),
+			Vector3(p, p, n),
+			Vector3(p, p, p),
+			Vector3(n, p, p)
+		]
+	)
+	var colors := PackedColorArray(
+		[
+			color,
+			color,
+			color,
+			color,
+			color,
+			color,
+			color,
+			color,
+		]
+	)
+	var indices := PackedInt32Array(
+		[0, 1, 1, 2, 2, 3, 3, 0, 4, 5, 5, 6, 6, 7, 7, 4, 0, 4, 1, 5, 2, 6, 3, 7]
+	)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = positions

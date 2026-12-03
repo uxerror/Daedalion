@@ -1,8 +1,9 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_AutoPickUpZone.svg")
 class_name AutoPickUpZone
+
 extends Area3D
 
-signal auto_picked_up_item()
+signal auto_picked_up_item
 
 # This is useful when you have pick up items that are frustrating, tedious, or required
 # and provides a smoother experience than only using the default raycasting + input interaction.
@@ -10,17 +11,22 @@ signal auto_picked_up_item()
 ## Items listed here will be picked up automatically when they enter the area
 @export var auto_pick_up_items: Array[InventoryItemPD] = []
 @export var _player_interaction_component: PlayerInteractionComponent
+
+# Variables used for pooling the pickup processing to smooth out processing large amounts of pickup
+# items.
+@export var defer_queue_processing: bool = false
+
 var player: CogitoPlayer
+
+var pickup_item_pool: Array[CogitoObject] = []
+var is_processing_queue: bool = false
+# Added as a workaround for items that use Local To Scene.
+var auto_pick_up_items_by_name: Array[String] = []
+
+var _last_index := -1
+
 @onready var standing_collider: CollisionShape3D = $StandingZone
 @onready var crouching_collider: CollisionShape3D = $CrouchingZone
-
-# Variables used for pooling the pickup processing to smooth out processing large amounts of pickup items.
-@export var defer_queue_processing : bool = false
-var _last_index := -1
-var pickup_item_pool : Array[CogitoObject] = []
-var is_processing_queue : bool = false
-# Added as a workaround for items that use Local To Scene.
-var auto_pick_up_items_by_name : Array[String] = []
 
 
 func _ready() -> void:
@@ -41,9 +47,8 @@ func _physics_process(_delta) -> void:
 	if is_processing_queue:
 		if defer_queue_processing:
 			process_pickup_queue.call_deferred()
-		else: 
+		else:
 			process_pickup_queue()
-		
 
 
 func process_pickup_queue() -> void:
@@ -61,11 +66,12 @@ func process_pickup_queue() -> void:
 			pickup_item_pool.remove_at(_last_index)
 	else:
 		is_processing_queue = false
-	pass
+
 
 func get_pickup_from_queue() -> CogitoObject:
 	_last_index = wrapi(_last_index + 1, 0, pickup_item_pool.size())
-	#print("get_pickup_from_queue results: _last_index=", _last_index, ". item found: ", pickup_item_pool[_last_index].name)
+	# print("get_pickup_from_queue results: _last_index=", _last_index, ". item found: ",
+	# pickup_item_pool[_last_index].name)
 	return pickup_item_pool[_last_index]
 
 
@@ -86,17 +92,20 @@ func _update_shape() -> void:
 func _attempt_pick_up(body: Node3D) -> void:
 	var child_count: int = body.get_child_count()
 	# search recursively as PickupComponents tend to be childed near the back
-	for i in range(child_count-1, -1, -1):
+	for i in range(child_count - 1, -1, -1):
 		if body.get_child(i) is not PickupComponent:
 			continue
-		
+
 		var pick_up_component = body.get_child(i) as PickupComponent
 		# This prevents cogito projectiles
 		if body is CogitoProjectile and !(body as CogitoProjectile).can_pick_up:
 			continue
-		
+
 		var inventory_item: InventoryItemPD = pick_up_component.slot_data.inventory_item
-		if auto_pick_up_items.has(inventory_item) or auto_pick_up_items_by_name.has(inventory_item.name):
+		if (
+			auto_pick_up_items.has(inventory_item)
+			or auto_pick_up_items_by_name.has(inventory_item.name)
+		):
 			if player.network_movement_only:
 				var service: Node = _player_interaction_component.network_interactions
 				if not service or not player.can_act() or player.is_dead:
@@ -115,20 +124,19 @@ func _attempt_pick_up(body: Node3D) -> void:
 		# Exit loop after detecting a pick up component (should only be one)
 		break
 
-
 # TODO: may require save functionality to properly implement altering the item list
 #func new_item_list(new_items: Array[InventoryItemPD]) -> void:
-	#auto_pick_up_items = new_items.duplicate()
-	#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Created a new auto pick up list")
+#auto_pick_up_items = new_items.duplicate()
+#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Created a new auto pick up list")
 #
 #
 #func add_item_to_list(item: InventoryItemPD) -> void:
-	#if !auto_pick_up_items.has(item):
-		#auto_pick_up_items.append(item)
-		#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Added %s to auto pick up list" % item.name)
+#if !auto_pick_up_items.has(item):
+#auto_pick_up_items.append(item)
+#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Added %s to auto pick up list" % item.name)
 #
 #
 #func remove_item_from_list(item: InventoryItemPD) -> void:
-	#if auto_pick_up_items.has(item):
-		#auto_pick_up_items.erase(item)
-		#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Removed %s from auto pick up list" % item.name)
+#if auto_pick_up_items.has(item):
+#auto_pick_up_items.erase(item)
+#CogitoGlobals.debug_log(true,"AutoPickUpZone.gd", "Removed %s from auto pick up list" % item.name)

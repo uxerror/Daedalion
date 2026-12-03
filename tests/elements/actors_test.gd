@@ -639,7 +639,7 @@ func test_burning_npc_panics_and_recovers() -> void:
 		. is_true()
 	)
 	(
-		assert_bool(npc.current_behaviour == CogitoNPC.BehaviourState.Idle)
+		assert_bool(npc.current_behaviour == CogitoNPC.BehaviourState.IDLE)
 		. override_failure_message("NPC starts idle")
 		. is_true()
 	)
@@ -678,7 +678,7 @@ func test_burning_npc_panics_and_recovers() -> void:
 	props.apply_element(E.WATER, 1.0)
 	await _physics_frames(2)
 	(
-		assert_bool(!props.is_on_fire and npc.current_behaviour == CogitoNPC.BehaviourState.Idle)
+		assert_bool(!props.is_on_fire and npc.current_behaviour == CogitoNPC.BehaviourState.IDLE)
 		. override_failure_message("fire out -> NPC back to idle")
 		. is_true()
 	)
@@ -764,7 +764,7 @@ func test_poison_ticks_leave_npc_idle() -> void:
 	props.apply_element(E.POISON, 1.0)
 	await _wait(1.2)
 	(
-		assert_bool(npc.current_behaviour == CogitoNPC.BehaviourState.Idle)
+		assert_bool(npc.current_behaviour == CogitoNPC.BehaviourState.IDLE)
 		. override_failure_message("poison ticks don't alert the NPC")
 		. is_true()
 	)

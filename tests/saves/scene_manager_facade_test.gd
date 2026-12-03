@@ -7,48 +7,48 @@ const FACADE_METHODS := [
 	"register_player",
 	"grab_screenshot",
 	"send_player_hint",
-	"player_file",
-	"scene_file",
-	"legacy_player_file",
-	"legacy_scene_file",
-	"get_existing_player_state",
-	"prepare_slot",
-	"slot_error",
+	"_player_file",
+	"_scene_file",
+	"_legacy_player_file",
+	"_legacy_scene_file",
+	"_get_existing_player_state",
+	"_prepare_slot",
+	"_slot_error",
 	"loading_saved_game",
-	"find_latest_loadable_slot",
+	"_find_latest_loadable_slot",
 	"restart_after_death",
-	"activate_saved_slot",
-	"apply_saved_game",
-	"load_player_state",
-	"write_state_resource",
-	"slot_screenshot",
+	"_activate_saved_slot",
+	"_apply_saved_game",
+	"_load_player_state",
+	"_write_state_resource",
+	"_slot_screenshot",
 	"load_scene_state",
 	"save_scene_state",
-	"get_element_state_key",
-	"find_element_state_node",
-	"register_destroyed_node",
-	"is_part_of_player",
+	"_get_element_state_key",
+	"_find_element_state_node",
+	"_register_destroyed_node",
+	"_is_part_of_player",
 	"load_next_scene",
 	"start_new_game",
-	"finish_transition",
+	"_finish_transition",
 	"transition_from_zone",
-	"activate_new_game",
-	"scene_load_failed",
+	"_activate_new_game",
+	"_scene_load_failed",
 	"delete_save",
-	"delete_temp_saves",
-	"find_object_from_uid",
-	"starting_a_new_game",
+	"_delete_temp_saves",
+	"_find_object_from_uid",
+	"_starting_a_new_game",
 	"save_game",
 	"save_temp_game",
-	"instantiate_fade_panel",
+	"_instantiate_fade_panel",
 	"fade_in",
 	"fade_out",
-	"save_last_saved_slot",
-	"delete_from_saved_slots",
+	"_save_last_saved_slot",
+	"_delete_from_saved_slots",
 	"get_last_saved_slot",
-	"is_saved_slots_empty",
-	"saved_slots_count",
-	"max_saved_slot_nubmer",
+	"_is_saved_slots_empty",
+	"_saved_slots_count",
+	"_max_saved_slot_nubmer",
 	"is_saved_slot_exist",
 ]
 
@@ -59,8 +59,8 @@ const FACADE_FIELDS := [
 	"_player_state",
 	"_screenshot_to_save",
 	"_current_sittable_node",
-	"_current_scene_name",
-	"_current_scene_path",
+	"current_scene_name",
+	"current_scene_path",
 	"_scene_state",
 	"_current_scene_root_node",
 	"storage",
@@ -114,33 +114,33 @@ func test_facade_api() -> void:
 
 
 func test_index_promotes_existing_slots_and_deletes_from_history() -> void:
-	assert_bool(manager.is_saved_slots_empty()).is_true()
+	assert_bool(manager._is_saved_slots_empty()).is_true()
 	assert_str(manager.get_last_saved_slot()).is_empty()
-	assert_int(manager.max_saved_slot_nubmer()).is_zero()
+	assert_int(manager._max_saved_slot_nubmer()).is_zero()
 	for slot: String in ["2", "10", "2"]:
-		assert_int(manager.save_last_saved_slot(slot)).is_equal(OK)
-	assert_int(manager.saved_slots_count()).is_equal(2)
+		assert_int(manager._save_last_saved_slot(slot)).is_equal(OK)
+	assert_int(manager._saved_slots_count()).is_equal(2)
 	assert_str(manager.get_last_saved_slot()).is_equal("2")
-	assert_int(manager.max_saved_slot_nubmer()).is_equal(10)
+	assert_int(manager._max_saved_slot_nubmer()).is_equal(10)
 	assert_bool(manager.is_saved_slot_exist("10")).is_true()
-	assert_int(manager.delete_from_saved_slots("10")).is_equal(OK)
+	assert_int(manager._delete_from_saved_slots("10")).is_equal(OK)
 	assert_bool(manager.is_saved_slot_exist("10")).is_false()
-	assert_int(manager.max_saved_slot_nubmer()).is_equal(2)
-	assert_int(manager.delete_from_saved_slots("2")).is_equal(OK)
-	assert_bool(manager.is_saved_slots_empty()).is_true()
+	assert_int(manager._max_saved_slot_nubmer()).is_equal(2)
+	assert_int(manager._delete_from_saved_slots("2")).is_equal(OK)
+	assert_bool(manager._is_saved_slots_empty()).is_true()
 
 
 func test_index_rejects_invalid_slot_names_and_stays_readable() -> void:
-	assert_int(manager.save_last_saved_slot("1")).is_equal(OK)
+	assert_int(manager._save_last_saved_slot("1")).is_equal(OK)
 	for slot: String in ["../invalid", "", ".hidden", "saves.data", "a/b"]:
-		assert_int(manager.save_last_saved_slot(slot)).override_failure_message(slot).is_equal(
+		assert_int(manager._save_last_saved_slot(slot)).override_failure_message(slot).is_equal(
 			ERR_INVALID_PARAMETER
 		)
-		assert_int(manager.delete_from_saved_slots(slot)).override_failure_message(slot).is_equal(
+		assert_int(manager._delete_from_saved_slots(slot)).override_failure_message(slot).is_equal(
 			ERR_INVALID_PARAMETER
 		)
 	assert_str(manager.get_last_saved_slot()).is_equal("1")
-	assert_int(manager.saved_slots_count()).is_equal(1)
+	assert_int(manager._saved_slots_count()).is_equal(1)
 
 
 func test_delete_temp_and_named_slot_preserves_other_slots_and_history() -> void:
@@ -150,15 +150,15 @@ func test_delete_temp_and_named_slot_preserves_other_slots_and_history() -> void
 	var filename := manager.cogito_player_state_prefix + "1.png"
 	var screenshot := manager.cogito_state_dir.path_join(filename)
 	write_text(screenshot, "legacy screenshot")
-	assert_int(manager.save_last_saved_slot("1")).is_equal(OK)
-	assert_int(manager.delete_temp_saves()).is_equal(OK)
+	assert_int(manager._save_last_saved_slot("1")).is_equal(OK)
+	assert_int(manager._delete_temp_saves()).is_equal(OK)
 	var temp_dir := manager.cogito_state_dir.path_join("temp")
 	assert_bool(DirAccess.dir_exists_absolute(temp_dir)).is_false()
-	assert_bool(FileAccess.file_exists(manager.legacy_player_file("1"))).is_true()
+	assert_bool(FileAccess.file_exists(manager._legacy_player_file("1"))).is_true()
 	assert_int(manager.delete_save("1")).is_equal(OK)
 	assert_bool(DirAccess.dir_exists_absolute(manager.cogito_state_dir.path_join("1"))).is_false()
 	assert_bool(FileAccess.file_exists(screenshot)).is_false()
-	assert_bool(FileAccess.file_exists(manager.legacy_player_file("2"))).is_true()
+	assert_bool(FileAccess.file_exists(manager._legacy_player_file("2"))).is_true()
 	assert_bool(manager.is_saved_slot_exist("1")).is_true()
 
 
@@ -169,9 +169,9 @@ func test_busy_guard_rejects_delete_and_scene_save() -> void:
 	assert_int(manager.save_scene_state("RunningLevel", "1")).is_equal(ERR_BUSY)
 	assert_str(manager.last_slot_message).is_equal("Level transition in progress.")
 	assert_bool(manager.is_currently_loading).is_true()
-	assert_bool(FileAccess.file_exists(manager.legacy_player_file("1"))).is_true()
-	assert_bool(FileAccess.file_exists(manager.scene_file("1", "RunningLevel"))).is_false()
-	manager.finish_transition()
+	assert_bool(FileAccess.file_exists(manager._legacy_player_file("1"))).is_true()
+	assert_bool(FileAccess.file_exists(manager._scene_file("1", "RunningLevel"))).is_false()
+	manager._finish_transition()
 	assert_bool(manager.is_currently_loading).is_false()
 
 
@@ -193,10 +193,10 @@ func test_legacy_uid_lookup_only_searches_persist_group() -> void:
 	var node := LegacyPersistNode.new()
 	node.uid = 375
 	get_tree().current_scene.add_child(node)
-	assert_object(manager.find_object_from_uid(375)).is_null()
+	assert_object(manager._find_object_from_uid(375)).is_null()
 	node.add_to_group("Persist")
-	assert_object(manager.find_object_from_uid(375)).is_same(node)
-	assert_object(manager.find_object_from_uid(376)).is_null()
+	assert_object(manager._find_object_from_uid(375)).is_same(node)
+	assert_object(manager._find_object_from_uid(376)).is_null()
 
 
 func test_destroyed_node_round_trip() -> void:
@@ -205,7 +205,7 @@ func test_destroyed_node_round_trip() -> void:
 	var node := Node3D.new()
 	node.name = "Breakable"
 	level.add_child(node)
-	manager.register_destroyed_node(node)
+	manager._register_destroyed_node(node)
 	var key := {"cogito_id": "Breakable", "path": "."}
 	assert_array(manager._get_destroyed_nodes()).contains_exactly([key])
 	assert_int(manager.save_scene_state(level.name, "roundtrip")).is_equal(OK)
@@ -221,7 +221,7 @@ func test_destroyed_node_round_trip() -> void:
 func test_slot_screenshot_returns_supplied_placeholder() -> void:
 	var placeholder := GradientTexture1D.new()
 	var state := CogitoPlayerAdvancedState.new()
-	assert_object(manager.slot_screenshot(null, placeholder)).is_same(placeholder)
-	assert_object(manager.slot_screenshot(state, placeholder)).is_same(placeholder)
+	assert_object(manager._slot_screenshot(null, placeholder)).is_same(placeholder)
+	assert_object(manager._slot_screenshot(state, placeholder)).is_same(placeholder)
 	state.player_state_screenshot_file = manager.cogito_state_dir.path_join("missing.png")
-	assert_object(manager.slot_screenshot(state, placeholder)).is_same(placeholder)
+	assert_object(manager._slot_screenshot(state, placeholder)).is_same(placeholder)

@@ -32,13 +32,13 @@ func test_zone_owns_fade_load_and_restore() -> void:
 	get_tree().node_added.connect(_observe_player)
 	zone.transition_to_next_scene()
 	assert_bool(manager.is_currently_loading).is_true()
-	var departed := FileAccess.get_sha256(manager.player_file("temp"))
+	var departed := FileAccess.get_sha256(manager._player_file("temp"))
 	assert_int(await zone.transition_to_next_scene()).is_equal(ERR_BUSY)
 	assert_int(await manager.loading_saved_game("1")).is_equal(ERR_BUSY)
 	assert_int(await manager.start_new_game(LEVEL)).is_equal(ERR_BUSY)
 	assert_int(manager.save_game("manual")).is_equal(ERR_BUSY)
 	assert_int(manager._save_autosave_state()).is_equal(ERR_BUSY)
-	assert_str(FileAccess.get_sha256(manager.player_file("temp"))).is_equal(departed)
+	assert_str(FileAccess.get_sha256(manager._player_file("temp"))).is_equal(departed)
 	var deadline := Time.get_ticks_msec() + 5000
 	while manager.is_currently_loading and Time.get_ticks_msec() < deadline:
 		await get_tree().process_frame
@@ -46,8 +46,8 @@ func test_zone_owns_fade_load_and_restore() -> void:
 	assert_bool(manager.is_currently_loading).is_false()
 	assert_int(_restores).is_equal(1)
 	assert_int(_save_during_apply).is_equal(ERR_BUSY)
-	assert_int(manager.prepare_slot("manual").status).is_equal(manager.SlotStatus.EMPTY)
-	var saved := manager.prepare_slot("temp")
+	assert_int(manager._prepare_slot("manual").status).is_equal(manager.SlotStatus.EMPTY)
+	var saved := manager._prepare_slot("temp")
 	assert_int(saved.status).is_equal(manager.SlotStatus.OK)
 	assert_str(saved.player.player_current_scene).is_equal("Destination")
 	assert_vector(saved.player.player_position).is_equal(Vector3(17, 12, -3))

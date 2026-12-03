@@ -1,62 +1,72 @@
-extends CharacterBody3D
 class_name CogitoNPC
 
+extends CharacterBody3D
+
 ## Emitted when received damage. Used with the HitboxComponent
-signal damage_received(damage_value:float)
-signal object_exits_tree()
+@warning_ignore("unused_signal")
+signal damage_received(damage_value: float)
 ## Durable online behaviour or health changed.
 signal net_changed(event: StringName)
+
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
+
+enum BehaviourState {
+	## Null state for state processor defaults or if you want a processor to handle multiple states
+	NONE,
+	## NPC is Idle, just chilling
+	IDLE,
+	## NPC is moving along a patrol path
+	PATROLLING,
+	## NPC is suspicious of a potential target either by sight or sound
+	INVESTIGATING,
+	## NPC is checking out a disturbance, either loud noise or being hit by something
+	ALERTED,
+	## NPC is chasing after the player
+	CHASING,
+	## NPC has caught up to the player and is attacking them
+	ATTACKING,
+	## NPC has lost the player in a chase, and is now searching for them
+	SEARCHING,
+	## NPC is on fire and runs around in panic
+	PANICKING,
+}
 
 const Perception := preload("../Networking/net_perception.gd")
 const NetworkState := preload("../Networking/net_npc_state.gd")
 
 #region Cogito Interaction variables needed
-@export var cogito_name : String = self.name
+@export var cogito_name: String = self.name
 ## Name that will displayed when interacting. Leave blank to hide
-@export var display_name : String
+@export var display_name: String
 
-enum PromptPositionMode{
-	ORIGIN, ## at the objects origin point. Recommended for smaller objects.
-	MARKER, ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER, ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact. 
-}
 ## This sets where interaction prompt gets displayed on the object.
-@export var prompt_pos_mode : PromptPositionMode = PromptPositionMode.ORIGIN
-@export var prompt_marker : Marker3D
+@export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
+@export var prompt_marker: Marker3D
 
 ## Overrides the session target selection policy for this NPC.
 @export var target_policy: CogitoNpcTargetPolicy
 @export var head: Node3D
-var interaction_nodes : Array[Node]
-var perception: Perception
-var network_state: NetworkState
-var cogito_properties : CogitoProperties = null
-## Element effects on movement and actions (chilled, frozen, stunned), or null. Found among the children.
-var actor_elements : CogitoActorElements = null
-var properties : int
+
 #endregion
 
-@export var patrol_path : CogitoPatrolPath
-
-## Should be a class that supports uid
-var attention_target : Node3D
-var last_reachable_path: Vector3
-
-var gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
+@export var patrol_path: CogitoPatrolPath
 
 @export_group("Movement")
-var move_speed : float = 2
-@export var walk_speed : float = 2
-@export var sprint_speed : float = 4
-@export var acceleration : float = 10.0
-@export var rotation_speed : float = 0.2
 
-var knockback_force: Vector3 = Vector3.ZERO
-var knockback_timer: float = 0.0
+@export var walk_speed: float = 2
+@export var sprint_speed: float = 4
+@export var acceleration: float = 10.0
+@export var rotation_speed: float = 0.2
+
 @export var knockback_duration: float = 0.5
 @export var knockback_strength: float = 10.0
-
-var last_direction
 
 @export_group("NPC Behaviour")
 @export_enum("Friendly", "Neutral", "Hostile") var response_to_player: String = "Neutral"
@@ -66,16 +76,16 @@ var last_direction
 @export var hearing_detection: HearingDetection
 @export var behaviour_compound_state: CompoundState
 ## Music state requested while this NPC is chasing, attacking or searching for the player.
-## Leave empty to use the scene's combat_music_state, e.g. set this only for a boss with its own theme.
+## Leave empty to use the scene's combat_music_state, e.g. set this only for a boss with its own
+## theme.
 @export var combat_music_state: CogitoMusicState
 @export var weapon: NpcWieldable
 
 @export_group("Head LookAt")
 @export var head_turner: LookAtModifier3D
 
-
 #FootstepPlayer variables
-@export_group ("Footstep Player")
+@export_group("Footstep Player")
 ##Determines if Footsteps are enabled for NPC
 @export var footsteps_enabled: bool = true
 ##Sets Walk volume in dB
@@ -83,13 +93,48 @@ var last_direction
 ##Sets Walk volume in dB
 @export var sprint_volume_db: float = -4
 ##Determines the footstep occurence frequency for Walking
-@export var WIGGLE_ON_WALKING_SPEED: float = 12.0
+@export var wiggle_on_walking_speed: float = 12.0
 ##Determines the footstep occurence frequency for Sprinting
-@export var WIGGLE_ON_SPRINTING_SPEED: float = 16.0
+@export var wiggle_on_sprinting_speed: float = 16.0
+
+var interaction_nodes: Array[Node]
+var perception: Perception
+var network_state: NetworkState
+var cogito_properties: CogitoProperties = null
+## Element effects on movement and actions (chilled, frozen, stunned), or null. Found among the
+## children.
+var actor_elements: CogitoActorElements = null
+var properties: int
+
+## Should be a class that supports uid
+var attention_target: Node3D
+var last_reachable_path: Vector3
+
+var gravity = ProjectSettings.get_setting("physics/3d/default_gravity")
+
+var move_speed: float = 2
+
+var knockback_force: Vector3 = Vector3.ZERO
+var knockback_timer: float = 0.0
+
+var last_direction
 
 var can_play_footstep: bool = true
-var wiggle_vector : Vector2 = Vector2.ZERO
-var wiggle_index : float = 0.0
+var wiggle_vector: Vector2 = Vector2.ZERO
+var wiggle_index: float = 0.0
+
+var serialized_state: SerializedStateChart
+var patrol_path_nodepath: NodePath
+var attention_target_uid: int
+# Persistent ids, saved instead of the node path and uid above. Saves made before ids only have
+# those.
+var patrol_path_id: String
+var attention_target_id: String
+
+var health: CogitoHealthAttribute
+
+var previous_behaviour: BehaviourState
+var current_behaviour: BehaviourState
 
 @onready var footstep_player = get_node_or_null("FootstepPlayer")
 @onready var nav_agent: NavigationAgent3D = $NavigationAgent3D
@@ -99,39 +144,8 @@ var wiggle_index : float = 0.0
 
 # NPC State related vars
 @onready var state_chart: StateChart = $StateChart
-var serialized_state : SerializedStateChart
-var patrol_path_nodepath : NodePath
-var attention_target_uid: int
-# Persistent ids, saved instead of the node path and uid above. Saves made before ids only have those.
-var patrol_path_id : String
-var attention_target_id : String
 
-var health: CogitoHealthAttribute
 @onready var _authored_process_mode := process_mode
-
-
-enum BehaviourState {
-	## Null state for state processor defaults or if you want a processor to handle multiple states
-	None,
-	## NPC is Idle, just chilling
-	Idle,
-	## NPC is moving along a patrol path
-	Patrolling,
-	## NPC is suspicious of a potential target either by sight or sound
-	Investigating,
-	## NPC is checking out a disturbance, either loud noise or being hit by something
-	Alerted,
-	## NPC is chasing after the player
-	Chasing,
-	## NPC has caught up to the player and is attacking them
-	Attacking,
-	## NPC has lost the player in a chase, and is now searching for them
-	Searching,
-	## NPC is on fire and runs around in panic
-	Panicking,
-}
-var previous_behaviour: BehaviourState
-var current_behaviour: BehaviourState
 
 
 func in_state(states: Array) -> bool:
@@ -145,15 +159,20 @@ func update_combat_music() -> void:
 		return
 	if is_inside_tree() and CogitoLevel.hosted_root(self):
 		return
-	var state: CogitoMusicState = combat_music_state if combat_music_state else CogitoAudio.get_scene_combat_music_state()
-	if state and in_state([BehaviourState.Chasing, BehaviourState.Attacking, BehaviourState.Searching]):
+	var state: CogitoMusicState = (
+		combat_music_state if combat_music_state else CogitoAudio.get_scene_combat_music_state()
+	)
+	if (
+		state
+		and in_state([BehaviourState.CHASING, BehaviourState.ATTACKING, BehaviourState.SEARCHING])
+	):
 		CogitoAudio.push_music_state(state, self)
 	else:
 		CogitoAudio.release_music_state(self)
 
 
 ## Gets the active state processor. Requires the state processor to be childed to the Atomic State.
-func get_active_state() -> StateProcessor:
+func _get_active_state() -> StateProcessor:
 	var active_state = behaviour_compound_state._active_state
 	if active_state:
 		var processor = active_state.find_children("", "StateProcessor", false)
@@ -162,19 +181,19 @@ func get_active_state() -> StateProcessor:
 	return null
 
 
-func try_end_investigation():
+func _try_end_investigation():
 	if hearing_detection.current_suspicion <= 0 and sight_detection.current_suspicion <= 0:
 		state_chart.send_event("patrol")
 
 
 func _ready():
 	self.add_to_group("interactable")
-	self.add_to_group("Persist") #Adding object to group for persistence
-	find_interaction_nodes()
+	self.add_to_group("Persist")  #Adding object to group for persistence
+	_find_interaction_nodes()
 	find_cogito_properties()
-	find_actor_elements()
-	connect_weapon_to_hand()
-	find_health_attribute()
+	_find_actor_elements()
+	_connect_weapon_to_hand()
+	_find_health_attribute()
 
 
 ## Capture the public state for late joins and live changes.
@@ -219,25 +238,28 @@ func net_unbind() -> void:
 	network_state = null
 
 
-func find_interaction_nodes():
-	interaction_nodes = find_children("","InteractionComponent",true) #Grabs all attached interaction components
+func _find_interaction_nodes():
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 
-func find_health_attribute():
-	health = find_children("","CogitoHealthAttribute", true).front()
+func _find_health_attribute():
+	health = find_children("", "CogitoHealthAttribute", true).front()
 
 
 func find_cogito_properties():
 	# A CogitoProperties directly on the NPC wins over ones further down (e.g. on a weapon).
-	var property_nodes = find_children("","CogitoProperties",false)
+	var property_nodes = find_children("", "CogitoProperties", false)
 	if !property_nodes:
-		property_nodes = find_children("","CogitoProperties",true) #Grabs all attached property components
+		# Grabs all attached property components
+		property_nodes = find_children("", "CogitoProperties", true)
 	if property_nodes:
 		cogito_properties = property_nodes[0]
 
 
-## Finds the CogitoActorElements child and hooks up fire panic. Without one, element states don't affect the NPC.
-func find_actor_elements():
+## Finds the CogitoActorElements child and hooks up fire panic. Without one, element states don't
+## affect the NPC.
+func _find_actor_elements():
 	var nodes := find_children("", "CogitoActorElements", false)
 	if !nodes:
 		return
@@ -256,13 +278,13 @@ func get_speed_multiplier() -> float:
 
 ## False while the NPC can't attack: stunned, frozen or panicking.
 func can_act() -> bool:
-	if is_dead() or current_behaviour == BehaviourState.Panicking:
+	if is_dead() or current_behaviour == BehaviourState.PANICKING:
 		return false
 	return actor_elements == null or actor_elements.can_act()
 
 
 func is_panicking() -> bool:
-	return current_behaviour == BehaviourState.Panicking
+	return current_behaviour == BehaviourState.PANICKING
 
 
 # A burning NPC panics (the "panic" event leads to the Panic state of the state chart).
@@ -276,8 +298,9 @@ func _on_extinguished() -> void:
 	state_chart.send_event("calm_down")
 
 
-func connect_weapon_to_hand():
-	# Look for a cogito wieldable childed to the NPC, then automatically connect it to the hand attachment if applicable
+func _connect_weapon_to_hand():
+	# Look for a cogito wieldable childed to the NPC, then automatically connect it to the hand
+	# attachment if applicable
 	if weapon:
 		weapon.reparent(hand_slot, false)
 		weapon.npc_wielding = true
@@ -312,52 +335,54 @@ func _physics_process(delta: float) -> void:
 		knockback_force = lerp(knockback_force, Vector3.ZERO, delta * 5)
 		move_and_slide()
 		return
-	
+
 	if not is_on_floor():
 		velocity.y -= gravity * delta
-	
+
 	if footsteps_enabled and (not network_state or network_state.players.local_actor):
-		npc_footsteps(delta)
-	
+		_npc_footsteps(delta)
+
 	#move_and_slide()
 
 
 func move_npc_to_next_position(_delta: float) -> void:
 	var next_position = nav_agent.get_next_path_position()
-	
+
 	if nav_agent.is_target_reachable():
 		last_reachable_path = next_position
-	
+
 	move_npc_towards(next_position, _delta)
 
 
 ## Moves the NPC straight towards a position at move_speed (scaled by element states).
 func move_npc_towards(next_position: Vector3, _delta: float) -> void:
 	var current_location = global_transform.origin
-	var speed : float = move_speed * get_speed_multiplier()
+	var speed: float = move_speed * get_speed_multiplier()
 	var new_velocity = (next_position - current_location).normalized() * speed
 	# Add the gravity.
 	if not is_on_floor():
 		new_velocity += get_gravity() * _delta
 
 	var direction = global_position.direction_to(next_position)
-	var face_direction := Vector3(global_position.x + velocity.x, global_position.y, global_position.z + velocity.z)
+	var facing_point := Vector3(
+		global_position.x + velocity.x, global_position.y, global_position.z + velocity.z
+	)
 
 	if direction:
-		face_direction(face_direction)
+		face_direction(facing_point)
 		velocity.x = velocity.move_toward(new_velocity, .25).x
 		velocity.z = velocity.move_toward(new_velocity, .25).z
 	else:
 		velocity.x = move_toward(velocity.x, 0, move_speed)
 		velocity.z = move_toward(velocity.z, 0, move_speed)
-	
+
 	move_and_slide()
 
 
-func face_direction(face_direction: Vector3) -> void:
+func face_direction(facing_point: Vector3) -> void:
 	if actor_elements and actor_elements.is_movement_locked():
-		return # Frozen or stunned NPCs can't turn.
-	var face_at_target = global_position.direction_to(face_direction)
+		return  # Frozen or stunned NPCs can't turn.
+	var face_at_target = global_position.direction_to(facing_point)
 	var face_at_target_xz := Vector3(face_at_target.x, 0, face_at_target.z)
 	if face_at_target_xz != Vector3.ZERO:
 		var target_basis = Basis.looking_at(face_at_target_xz, Vector3.UP, false)
@@ -365,34 +390,34 @@ func face_direction(face_direction: Vector3) -> void:
 
 
 # NPC Footstep system, adapted from players
-func npc_footsteps(delta):
+func _npc_footsteps(delta):
 	# Sprinting Case, so using defined number from Chase speed.
 	# rounded velocity.length used due to tiny speed fluctuations
-	
+
 	if round(velocity.length()) >= sprint_speed:
 		wiggle_vector.y = sin(wiggle_index)
-		wiggle_index += WIGGLE_ON_SPRINTING_SPEED * delta
-		
+		wiggle_index += wiggle_on_sprinting_speed * delta
+
 		if can_play_footstep and wiggle_vector.y > 0.9:
 			if footstep_player:
 				footstep_player.volume_db = sprint_volume_db
 				footstep_player._play_interaction("footstep", 1)
 			can_play_footstep = false
-		
+
 		if !can_play_footstep and wiggle_vector.y < 0.9:
 			can_play_footstep = true
-	
+
 	# Walking Case, so only checks if the NPC has any speed before playing sound
 	elif velocity.length() >= 0.2:
 		wiggle_vector.y = sin(wiggle_index)
-		wiggle_index += WIGGLE_ON_WALKING_SPEED * delta
-		
+		wiggle_index += wiggle_on_walking_speed * delta
+
 		if can_play_footstep and wiggle_vector.y > 0.9:
 			if footstep_player:
 				footstep_player.volume_db = walk_volume_db
 				footstep_player._play_interaction("footstep", 1)
 			can_play_footstep = false
-		
+
 		if !can_play_footstep and wiggle_vector.y < 0.9:
 			can_play_footstep = true
 
@@ -410,11 +435,11 @@ func set_state():
 		return
 	process_mode = _authored_process_mode
 	find_cogito_properties()
-	load_nodepaths()
-	load_state_chart()
-	load_attention_target()
+	_load_nodepaths()
+	_load_state_chart()
+	_load_attention_target()
 
-	
+
 # Function to handle persistence and saving
 func save():
 	if patrol_path:
@@ -426,40 +451,43 @@ func save():
 	attention_target_id = CogitoPersistentId.of(target) if target else ""
 	if perception and target is CogitoPlayer:
 		attention_target_id = "player:" + str(target.get_meta(&"net_player_id", ""))
-	
+
 	var node_data = {
-		"filename" : get_scene_file_path(),
-		"parent" : get_parent().get_path(),
-		"pos_x" : position.x,
-		"pos_y" : position.y,
-		"pos_z" : position.z,
-		"rot_x" : rotation.x,
-		"rot_y" : rotation.y,
-		"rot_z" : rotation.z,
-		"patrol_path_nodepath" : patrol_path_nodepath,
-		"serialized_state" : StateChartSerializer.serialize(state_chart),
+		"filename": get_scene_file_path(),
+		"parent": get_parent().get_path(),
+		"pos_x": position.x,
+		"pos_y": position.y,
+		"pos_z": position.z,
+		"rot_x": rotation.x,
+		"rot_y": rotation.y,
+		"rot_z": rotation.z,
+		"patrol_path_nodepath": patrol_path_nodepath,
+		"serialized_state": StateChartSerializer.serialize(state_chart),
 		"attention_target_uid": attention_target_uid,
-		"patrol_path_id" : patrol_path_id,
-		"attention_target_id" : attention_target_id,
+		"patrol_path_id": patrol_path_id,
+		"attention_target_id": attention_target_id,
 		"response_to_player": response_to_player
 	}
 	return node_data
 
 
-func load_nodepaths():
+func _load_nodepaths():
 	if !patrol_path_id.is_empty():
 		patrol_path = CogitoPersistentId.find_in_level(self, patrol_path_id)
 	elif patrol_path_nodepath:
-		CogitoGlobals.debug_log(true,"CogitoNPC","Loading patrol path: " + str(patrol_path_nodepath))
+		CogitoGlobals.debug_log(
+			true, "CogitoNPC", "Loading patrol path: " + str(patrol_path_nodepath)
+		)
 		patrol_path = CogitoPersistentId.resolve_path(self, patrol_path_nodepath, self)
 
 
-func load_state_chart():
+func _load_state_chart():
 	var errors = StateChartSerializer.deserialize(serialized_state, state_chart)
 	CogitoGlobals.debug_log(true, "CogitoNPC", "Deserialising state chart, errors: %s" % errors)
 	# Deserializing doesn't emit state_entered, so the state processors' enter_state() doesn't run.
 	_restore_current_behaviour()
-	# The element states of a scene state are restored after set_state() (CogitoSceneManager applies them deferred),
+	# The element states of a scene state are restored after set_state() (CogitoSceneManager applies
+	# them deferred),
 	# so the panic is checked against the fire once they are.
 	_end_panic_without_fire.call_deferred()
 
@@ -476,12 +504,12 @@ func _restore_current_behaviour() -> void:
 		if not (state is StateChartState and state.active):
 			continue
 		for child in state.get_children():
-			if child is StateProcessor and child.behaviour_state != BehaviourState.None:
+			if child is StateProcessor and child.behaviour_state != BehaviourState.NONE:
 				current_behaviour = child.behaviour_state
 	update_combat_music()
 
 
-func load_attention_target():
+func _load_attention_target():
 	if perception and attention_target_id.begins_with("player:"):
 		var id := attention_target_id.trim_prefix("player:")
 		attention_target = perception.eligible_actor(id)
@@ -493,7 +521,7 @@ func load_attention_target():
 		if player and attention_target_uid == player.uid:
 			attention_target = player
 		else:
-			attention_target = CogitoSceneManager.find_object_from_uid(attention_target_uid, self)
+			attention_target = CogitoSceneManager._find_object_from_uid(attention_target_uid, self)
 	else:
 		attention_target = null
 
@@ -502,7 +530,9 @@ func _on_hitbox_component_got_hit(object) -> void:
 	if network_state and (not multiplayer.is_server() or network_state.dead):
 		return
 	if object == null or object == self or object is CogitoElementArea:
-		return # Damage ticks of its own element states (burning, poison) or element areas give nothing to look at.
+		# Damage ticks of its own element states (burning, poison) or element areas give nothing to look
+		# at.
+		return
 	var attacker := attacker_of(object)
 	if attacker == self:
 		return
@@ -514,13 +544,15 @@ func _on_hitbox_component_got_hit(object) -> void:
 			attention_target = attacker
 		if (
 			not perception
-			and not in_state([BehaviourState.Chasing, BehaviourState.Attacking, BehaviourState.Panicking])
+			and not in_state(
+				[BehaviourState.CHASING, BehaviourState.ATTACKING, BehaviourState.PANICKING]
+			)
 		):
 			state_chart.send_event("chase")
 	else:
 		var source: Variant = _hit_source_position(object, attacker)
 		if source == null:
-			return # Nothing to look at, so no alert (alerted needs an attention target).
+			return  # Nothing to look at, so no alert (alerted needs an attention target).
 		if object is CogitoObject and not attacker and not object is CogitoProjectile:
 			look_at(source)
 			attention_target = object
@@ -528,7 +560,7 @@ func _on_hitbox_component_got_hit(object) -> void:
 			sight_detection.generate_attention_target(source)
 		state_chart.send_event("alerted")
 	if not network_state:
-		animation_tree.set("parameters/Transition/transition_request","hit")
+		animation_tree.set("parameters/Transition/transition_request", "hit")
 
 
 ## Who caused a hit: the shooter of a projectile or thrown object, the wielder of a weapon,

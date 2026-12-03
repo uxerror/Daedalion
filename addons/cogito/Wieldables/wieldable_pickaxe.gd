@@ -1,44 +1,44 @@
 extends CogitoWieldable
 
 @export_group("Pickaxe Settings")
-@export var damage_area : Area3D
-@export var uses_stamina : bool = false
-@export var stamina_cost : int = 4
-##Collision hit can be defined using Camera-Collider raycast, or Hitbox-Collider raycast. Camera-Collider is more reliable but less accurate, Hitbox-collider is more accurate but less reliable
-@export var use_camera_collision : bool
+@export var damage_area: Area3D
+@export var uses_stamina: bool = false
+@export var stamina_cost: int = 4
+## Collision hit can be defined using Camera-Collider raycast, or Hitbox-Collider raycast.
+## Camera-Collider is more reliable but less accurate, Hitbox-collider is more accurate but less
+## reliable
+@export var use_camera_collision: bool
 
 @export_group("Audio")
-@export var swing_sound : AudioStream
+@export var swing_sound: AudioStream
 
-var trigger_has_been_pressed : bool = false
-var player_stamina : CogitoAttribute = null
+var trigger_has_been_pressed: bool = false
+var player_stamina: CogitoAttribute = null
 
 
 func _ready():
 	super._ready()
 	if wieldable_mesh:
 		wieldable_mesh.hide()
-		
+
 	damage_area.body_entered.connect(_on_body_entered)
 
 	if uses_stamina:
 		player_stamina = grab_player_stamina_attribute()
-		
 
 
 func grab_player_stamina_attribute() -> CogitoAttribute:
 	if CogitoSceneManager.get_player().stamina_attribute:
 		return CogitoSceneManager.get_player().stamina_attribute
-	else:
-		CogitoGlobals.debug_log(true, "CogitoWieldable", "No player stamina attribute found.")
-		return null
+	CogitoGlobals.debug_log(true, "CogitoWieldable", "No player stamina attribute found.")
+	return null
 
 
 # Primary action called by the Player Interaction Component when flashlight is wielded.
-func action_primary(_passed_item_reference:InventoryItemPD, _is_released: bool):
+func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool):
 	if _is_released:
 		return
-	
+
 	# Not swinging if animation player is playing. This enforces swing rate.
 	if animation_player.is_playing():
 		return
@@ -48,11 +48,10 @@ func action_primary(_passed_item_reference:InventoryItemPD, _is_released: bool):
 		if player_stamina.value_current < stamina_cost:
 			CogitoGlobals.debug_log(true, "CogitoWieldable", "Not enough stamina!")
 			return
-		else:
-			player_stamina.subtract(stamina_cost)
-	
+		player_stamina.subtract(stamina_cost)
+
 	animation_player.play(anim_action_primary)
-	
+
 	if audio_stream_player_3d and swing_sound:
 		audio_stream_player_3d.stream = swing_sound
 		audio_stream_player_3d.play()
@@ -61,8 +60,8 @@ func action_primary(_passed_item_reference:InventoryItemPD, _is_released: bool):
 func _on_body_entered(collider):
 	if collider.has_signal("damage_received"):
 		var player = player_interaction_component.get_parent()
-		var hit_position : Vector3
-		var bullet_direction : Vector3
+		var hit_position: Vector3
+		var bullet_direction: Vector3
 
 		if use_camera_collision:
 			#Camera-Collider raycast
@@ -79,5 +78,7 @@ func _on_body_entered(collider):
 			if result.size() > 0:
 				hit_position = result.position
 				bullet_direction = (hit_position - hitbox_origin).normalized()
-		
-		collider.damage_received.emit(item_reference.wieldable_damage, self, bullet_direction, hit_position)
+
+		collider.damage_received.emit(
+			item_reference.wieldable_damage, self, bullet_direction, hit_position
+		)

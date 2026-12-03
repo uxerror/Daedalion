@@ -1,5 +1,5 @@
 # gdlint config (gdtoolkit 4.5). Defaults, with third-party addons excluded.
-# The CI check is tools/lint.py: it uses this file and a baseline for old code.
+# The CI check is tools/lint.py: it reports every finding using these rules.
 excluded_directories: !!set
   .git: null
   .godot: null

@@ -36,7 +36,7 @@ class StaminaBody:
 	var main_velocity: Vector3
 
 	func _get(property: StringName) -> Variant:
-		if property == &"WALKING_SPEED":
+		if property == &"walking_speed":
 			return walking_speed
 		return null
 

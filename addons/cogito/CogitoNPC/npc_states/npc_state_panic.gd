@@ -1,19 +1,23 @@
 extends StateProcessor
-## Panic: a burning NPC drops what it was doing and runs around at sprint speed until the fire is out.
+## Panic: a burning NPC drops what it was doing and runs around at sprint speed until the fire is
+## out.
 ## CogitoNPC sends "panic" when its CogitoProperties ignite and "calm_down" when the fire goes out.
-## The state has no transitions for detection events, so the NPC doesn't chase or attack while panicking.
+## The state has no transitions for detection events, so the NPC doesn't chase or attack while
+## panicking.
 
-## Radius in meters around the NPC in which run targets are picked.
-@export var panic_radius : float = 6.0
-## Seconds before a new run target is picked. A new one is also picked when the target is reached.
-@export var panic_repath_time : float = 1.5
-## Distance in meters at which a run target counts as reached.
-@export var arrive_distance : float = 0.6
 ## Tries to find a run target on the navigation mesh before taking the last one.
 const TARGET_TRIES := 4
 
-var target_position : Vector3 = Vector3.ZERO
-var _repath_left : float = 0.0
+## Radius in meters around the NPC in which run targets are picked.
+@export var panic_radius: float = 6.0
+## Seconds before a new run target is picked. A new one is also picked when the target is reached.
+@export var panic_repath_time: float = 1.5
+## Distance in meters at which a run target counts as reached.
+@export var arrive_distance: float = 0.6
+
+var target_position: Vector3 = Vector3.ZERO
+
+var _repath_left: float = 0.0
 
 
 func _on_panic_state_entered() -> void:
@@ -51,10 +55,15 @@ func pick_target() -> void:
 	var use_navigation := _has_navigation()
 	var candidate := origin
 	for i in TARGET_TRIES:
-		var rng: RandomNumberGenerator = npc.perception.players.spawner.rng if npc.perception else null
+		var rng: RandomNumberGenerator = (
+			npc.perception.players.spawner.rng if npc.perception else null
+		)
 		var angle := (rng.randf() if rng else randf()) * TAU
-		var distance := (rng.randf_range(0.4, 1.0) * panic_radius if rng
-			else randf_range(panic_radius * 0.4, panic_radius))
+		var distance := (
+			rng.randf_range(0.4, 1.0) * panic_radius
+			if rng
+			else randf_range(panic_radius * 0.4, panic_radius)
+		)
 		candidate = origin + Vector3(cos(angle), 0.0, sin(angle)) * distance
 		if use_navigation:
 			candidate = NavigationServer3D.map_get_closest_point(map, candidate)

@@ -113,15 +113,15 @@ class PredictionRoute:
 		elif not slide_jump:
 			cmd.move = Vector2.DOWN
 			cmd.held = 1 << ACTION.SPRINT
-			requested_slide = requested_slide or mode == MODE.Sprinting
+			requested_slide = requested_slide or mode == MODE.SPRINTING
 			if requested_slide:
 				cmd.held |= 1 << ACTION.CROUCH
-			if mode == MODE.Sliding and not sliding:
+			if mode == MODE.SLIDING and not sliding:
 				sliding = true
 				cmd.add_edge(ACTION.JUMP)
 			if sliding:
 				cmd.held |= 1 << ACTION.JUMP
-				slide_jump = mode == MODE.Jumping
+				slide_jump = mode == MODE.JUMPING
 		cmd.toggle_crouch = false
 		cmd.yaw = 0
 		cmd.pitch = 0
@@ -457,7 +457,7 @@ func _sample(travel: Node) -> void:
 		data.route = [_route.ticks, _route.rise, _route.returned, _route.sliding, _route.slide_jump]
 		data.route_rest = (
 			player != null
-			and player.current_moving_state == CogitoPlayerAdvanced.MovingState.Idle
+			and player.current_moving_state == CogitoPlayerAdvanced.MovingState.IDLE
 			and player.velocity.length() < 0.01
 		)
 	if _soak:

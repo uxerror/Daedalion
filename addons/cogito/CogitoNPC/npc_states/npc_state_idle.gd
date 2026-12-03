@@ -1,5 +1,6 @@
 extends StateProcessor
 
+
 func _on_idle_state_entered() -> void:
 	super.enter_state()
 	CogitoGlobals.debug_log(true, "npc_state_idle.gd", "Idle state entered")

@@ -91,6 +91,8 @@ func read(path: String, kind: String) -> Resource:
 				if index >= 0 and index < original.size():
 					entry.current_ammo_type = maxi(0, weapon.ammo_types.find(original[index]))
 		return state
+	# Reject malformed saves before decoding, then report invalid state without applying it.
+	# gdlint: ignore=max-returns
 	return null
 
 
@@ -149,29 +151,29 @@ func _supported(value: Variant, field: String) -> bool:
 
 func _encode(value: Variant, field: String) -> Variant:
 	if value is Resource:
-		if not value.is_built_in():
-			return _reference(value.resource_path)
-		return _local(value, field)
+		return _local(value, field) if value.is_built_in() else _reference(value.resource_path)
 	if value is Array:
 		return _encode_array(value, field)
 	if value is Dictionary:
 		return _encode_dict(value, field)
 	if value is String:
-		if value.begins_with("uid://"):
-			var id := ResourceUID.text_to_id(value)
-			var path := ResourceUID.get_id_path(id) if ResourceUID.has_id(id) else ""
-			return {"$file": {"$res": value, "path": path}}
-		# Scene and prefab filenames are paths in the runtime API. Resolve their
-		# names without loading the PackedScene on the menu thread.
-		if value.begins_with("res://") and not value.contains("::"):
-			return {"$file": _reference(value)}
-		return value
-	if value == null:
-		return null
-	if value is bool:
+		return _encode_string(value)
+	if value == null or value is bool:
 		return value
 	# Godot tags math, packed arrays, NodePath, StringName and 64-bit numbers.
 	return {"$variant": JSON.from_native(value)}
+
+
+func _encode_string(value: String) -> Variant:
+	if value.begins_with("uid://"):
+		var id := ResourceUID.text_to_id(value)
+		var path := ResourceUID.get_id_path(id) if ResourceUID.has_id(id) else ""
+		return {"$file": {"$res": value, "path": path}}
+	# Scene and prefab filenames are paths in the runtime API. Resolve their
+	# names without loading the PackedScene on the menu thread.
+	if value.begins_with("res://") and not value.contains("::"):
+		return {"$file": _reference(value)}
+	return value
 
 
 func _encode_array(value: Array, field: String) -> Variant:
@@ -355,6 +357,8 @@ func _decode(value: Variant, field: String) -> Variant:
 			if key.begins_with("$"):
 				return _invalid(field)
 			dict[key] = _decode(value[key], field + "." + key)
+	# Keep tag precedence and malformed-input exits explicit.
+	# gdlint: ignore=max-returns
 	return dict
 
 
@@ -417,6 +421,8 @@ func _restore(index: Variant, field: String) -> Resource:
 			_instances[i] = null
 	if (resource is InventorySlotPD or resource is LootDropEntry) and not resource.inventory_item:
 		_instances[i] = null
+	# Validate each resource record before creating or registering its instance.
+	# gdlint: ignore=max-returns
 	return _instances[i]
 
 

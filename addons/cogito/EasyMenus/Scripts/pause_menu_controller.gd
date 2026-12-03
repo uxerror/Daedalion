@@ -4,7 +4,6 @@ extends Control
 ## You can override this class to add buttons to your pause menu
 ## look at the function open_options_menu for an example of showing a submenu
 
-
 # Signals
 signal pause_menu_closed
 signal pause_menu_opened
@@ -13,12 +12,12 @@ const RosterPanel := preload("multiplayer_roster.gd")
 
 #region Variables
 @export var nodes_to_focus: Array[Control]
-@export var sound_hover : AudioStream
-@export var sound_click : AudioStream
-@export var empty_slot_texture : Texture
+@export var sound_hover: AudioStream
+@export var sound_click: AudioStream
+@export var empty_slot_texture: Texture
 
-var playback : AudioStreamPlaybackPolyphonic
-var temp_screenshot : Image
+var playback: AudioStreamPlaybackPolyphonic
+var temp_screenshot: Image
 var _pauses_world: bool
 
 @onready var resume_game_button: Button = %ResumeGameButton
@@ -34,7 +33,7 @@ var _pauses_world: bool
 func _enter_tree() -> void:
 	# Create an audio player
 	var player = AudioStreamPlayer.new()
-	player.bus = OptionsConstants.sfx_bus_name
+	player.bus = OptionsConstants.SFX_BUS_NAME
 	add_child(player)
 
 	# Create a polyphonic stream so we can play sounds directly from it
@@ -48,7 +47,7 @@ func _enter_tree() -> void:
 	get_tree().node_added.connect(_on_node_added)
 
 
-func _on_node_added(node:Node) -> void:
+func _on_node_added(node: Node) -> void:
 	if node is Button:
 		# If the added node is a button we connect to its mouse_entered and pressed signals
 		# and play a sound
@@ -73,14 +72,14 @@ func _ready() -> void:
 	if _pauses_world:
 		get_tree().paused = true
 	pause_menu_opened.emit()
-	
+
 	InputHelper.device_changed.connect(_on_input_device_changed)
-	
+
 	if CogitoSceneManager._player_state:
 		label_active_slot.text = tr("TXT_CURRENT_SLOT") + ": " + CogitoSceneManager._active_slot
 	else:
 		label_active_slot.visible = false
-		
+
 	temp_screenshot = CogitoSceneManager.grab_screenshot(CogitoGlobals.screenshot_scale)
 	options_tab_menu.hide()
 	update_load_related_gui()
@@ -97,17 +96,19 @@ func _ready() -> void:
 		nodes_to_focus[0].grab_focus.call_deferred()
 	else:
 		resume_game_button.grab_focus.call_deferred()
-	
+
 	InputRouter.push(on_input)
 	if InputHelper.device_index == -1:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+
 
 func _exit_tree() -> void:
 	InputRouter.remove(on_input)
 	InputHelper.device_changed.disconnect(_on_input_device_changed)
 
+
 func on_input(event):
-	if (event.is_action_pressed("ui_cancel") or event.is_action_pressed("menu")):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("menu"):
 		if options_tab_menu.visible:
 			accept_event()
 			options_tab_menu.hide()
@@ -118,7 +119,7 @@ func on_input(event):
 			game_menu.show()
 			update_load_related_gui()
 			resume_game_button.grab_focus.call_deferred()
-			
+
 		elif save_load_menu.visible:
 			accept_event()
 			save_load_menu.hide()
@@ -126,7 +127,7 @@ func on_input(event):
 			game_menu.show()
 			update_load_related_gui()
 			resume_game_button.grab_focus.call_deferred()
-			
+
 		else:
 			accept_event()
 			close_pause_menu()
@@ -141,15 +142,19 @@ func update_load_related_gui():
 		%Label_SaveTime.text = ""
 		%Label_Lastsave.visible = false
 		%Label_SaveTime.visible = false
-	
-	if CogitoSceneManager.is_loaded_from_start_new_game or CogitoSceneManager.is_saved_slots_empty() or CogitoSceneManager.is_saved_slot_exist(CogitoSceneManager._active_slot):
+
+	if (
+		CogitoSceneManager.is_loaded_from_start_new_game
+		or CogitoSceneManager._is_saved_slots_empty()
+		or CogitoSceneManager.is_saved_slot_exist(CogitoSceneManager._active_slot)
+	):
 		%QuickLoadButton.disabled = false
 	else:
 		%QuickLoadButton.disabled = true
-	
-	if not CogitoSceneManager.is_saved_slots_empty():
+
+	if not CogitoSceneManager._is_saved_slots_empty():
 		load_button.disabled = false
-		if load_current_slot_data(): # If slot save data found
+		if load_current_slot_data():  # If slot save data found
 			label_active_slot.visible = true
 		else:
 			label_active_slot.visible = false
@@ -190,9 +195,9 @@ func show_players(local_id: String, listen_host: bool) -> RosterPanel:
 
 func load_slot_data():
 	label_active_slot.text = tr("TXT_CURRENT_SLOT") + ": " + CogitoSceneManager._active_slot
-	
+
 	update_load_related_gui()
-	
+
 	resume_game_button.grab_focus.call_deferred()
 
 
@@ -201,33 +206,36 @@ func open_options_menu():
 	#options_tab_menu.load_options(true)
 	CogitoGameConfig.load_options()
 	options_tab_menu.have_options_changed = false
-	
+
 	var current_tab: int = options_tab_menu.tab_container.current_tab
 	if current_tab != options_tab_menu.tab_container.tab_index_of_bindings:
 		options_tab_menu.tab_container.nodes_to_focus[current_tab].grab_focus.call_deferred()
 	else:
 		var temp_button = options_tab_menu.tab_container.find_input_bind_focus_node()
 		if temp_button:
-			CogitoGlobals.debug_log(true, "pause_menu_controller.gd", "Grabbing focus on " + str(temp_button) + " with action " + temp_button.action)
+			CogitoGlobals.debug_log(
+				true,
+				"pause_menu_controller.gd",
+				"Grabbing focus on " + str(temp_button) + " with action " + temp_button.action
+			)
 			temp_button.grab_focus.call_deferred()
-	
+
 	game_menu.hide()
 
 
 func load_current_slot_data() -> bool:
-	var state := CogitoSceneManager.get_existing_player_state(CogitoSceneManager._active_slot)
-	%Screenshot_Spot.texture = CogitoSceneManager.slot_screenshot(state, empty_slot_texture)
+	var state := CogitoSceneManager._get_existing_player_state(CogitoSceneManager._active_slot)
+	%Screenshot_Spot.texture = CogitoSceneManager._slot_screenshot(state, empty_slot_texture)
 	var savetime := state.player_state_savetime if state else 0
 	if savetime == 0:
 		%Label_SaveTime.text = ""
 		return false
-	else:
-		var timeoffset = Time.get_time_zone_from_system().bias*60
-		var save_time_string = Time.get_datetime_string_from_unix_time(savetime+timeoffset,true)
-		%Label_Lastsave.visible = true
-		%Label_SaveTime.visible = true
-		%Label_SaveTime.text = save_time_string
-		return true
+	var timeoffset = Time.get_time_zone_from_system().bias * 60
+	var save_time_string = Time.get_datetime_string_from_unix_time(savetime + timeoffset, true)
+	%Label_Lastsave.visible = true
+	%Label_SaveTime.visible = true
+	%Label_SaveTime.text = save_time_string
+	return true
 
 
 func close_pause_menu():
@@ -252,7 +260,7 @@ func _on_quit_button_pressed():
 func _quit() -> void:
 	var tree := get_tree()
 	if _pauses_world:
-		CogitoSceneManager.delete_temp_saves()
+		CogitoSceneManager._delete_temp_saves()
 	CogitoNet.disconnect_session()
 	tree.quit()
 
@@ -284,7 +292,7 @@ func _world_save_finished(err: Error, _generation: int) -> void:
 
 
 func _on_load_button_pressed() -> void:
-	CogitoGlobals.debug_log(true,"pause_menu_controller.gd","LOAD button pressed.")
+	CogitoGlobals.debug_log(true, "pause_menu_controller.gd", "LOAD button pressed.")
 	save_load_menu.initialize()
 	save_load_menu.show()
 	save_load_menu.focus_slot_on_load()
@@ -297,11 +305,14 @@ func _on_load_button_pressed() -> void:
 
 
 func _on_quickload_button_pressed() -> void:
-	CogitoGlobals.debug_log(true,"pause_menu_controller.gd","QUICK LOAD button pressed.")
-	if CogitoSceneManager.is_loaded_from_start_new_game or CogitoSceneManager.is_saved_slots_empty():
+	CogitoGlobals.debug_log(true, "pause_menu_controller.gd", "QUICK LOAD button pressed.")
+	if (
+		CogitoSceneManager.is_loaded_from_start_new_game
+		or CogitoSceneManager._is_saved_slots_empty()
+	):
 		start_new_game()
 		return
-	
+
 	if await CogitoSceneManager.loading_saved_game(CogitoSceneManager._active_slot) != OK:
 		%QuickLoadButton.text = CogitoSceneManager.last_slot_message
 		return
@@ -327,11 +338,15 @@ func _on_back_to_main_menu_pressed() -> void:
 		menu.resource_path, "", "temp", CogitoSceneManager.CogitoSceneLoadMode.RESET
 	)
 	if error == OK:
-		CogitoSceneManager.delete_temp_saves()
+		CogitoSceneManager._delete_temp_saves()
 		InputRouter.remove(on_input)
 		if _pauses_world:
 			get_tree().paused = false
 
 
-func _on_input_device_changed(device: String, device_index: int) -> void:
-	Input.mouse_mode = Input.MouseMode.MOUSE_MODE_VISIBLE if device_index < 0 else Input.MouseMode.MOUSE_MODE_CAPTURED
+func _on_input_device_changed(_device: String, device_index: int) -> void:
+	Input.mouse_mode = (
+		Input.MouseMode.MOUSE_MODE_VISIBLE
+		if device_index < 0
+		else Input.MouseMode.MOUSE_MODE_CAPTURED
+	)

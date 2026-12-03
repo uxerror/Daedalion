@@ -59,7 +59,7 @@ func run() -> void:
 	quests = root.get_node("CogitoQuestManager")
 	node_added.connect(observe)
 	for number in range(1, 9):
-		var slot: RefCounted = manager.prepare_slot(str(number))
+		var slot: RefCounted = manager._prepare_slot(str(number))
 		if slot.status != manager.SlotStatus.OK:
 			printerr("slot ", number, " BROKEN ", slot.reason)
 			quit(1)

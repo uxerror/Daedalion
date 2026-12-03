@@ -69,17 +69,17 @@ func test_one_shot_update_recipients_and_property_setter() -> void:
 	trigger.update_quest(_server.local_player())
 	trigger.update_quest(_server.player_world.avatar_for(_owner.local_player_id()).actor)
 	assert_int(api.world.flags.TargetsShot).is_equal(1)
-	api.advance(TargetQuest, OP.Update, [_flag("TargetsShot", 4)])
+	api.advance(TargetQuest, OP.UPDATE, [_flag("TargetsShot", 4)])
 	_pump()
 	for received: Array in [events, other_events, host_events]:
 		assert_array(received).contains_exactly([&"start", &"update", &"complete"])
 	var row: Dictionary = _other.player_world.quests.journal().quests[TargetQuest.resource_path]
-	assert_int(row.state).is_equal(STATE.Completed)
+	assert_int(row.state).is_equal(STATE.COMPLETED)
 	assert_int(TargetQuest.quest_objectives[0].objective_state).is_equal(original)
 	for branch in [_owner, _server]:
 		var setter := CogitoWorldPropertySetter.new()
 		branch.player_world.active_level().add_child(setter)
-		setter.properties_to_set_ON = {"mp8_power": true}
+		setter.properties_to_set_on = {"mp8_power": true}
 		setter.on_void_signal()
 		setter.on_bool_signal(true)
 		if branch == _owner:
@@ -107,8 +107,8 @@ func test_owner_packets_takeover_respawn_and_silent_baselines() -> void:
 	var transport: MemoryPeer = _network[1]
 	transport.capture = true
 	var id := _owner.local_player_id()
-	api.advance(PersonalQuest, OP.Start, [], id)
-	api.advance(PersonalQuest, OP.Fail, [], id)
+	api.advance(PersonalQuest, OP.START, [], id)
+	api.advance(PersonalQuest, OP.FAIL, [], id)
 	_pump()
 	assert_array(owner_events).contains_exactly([&"start", &"fail"])
 	assert_array(host_events).is_empty()
@@ -132,7 +132,7 @@ func test_owner_packets_takeover_respawn_and_silent_baselines() -> void:
 	assert_array(cues).contains_exactly(
 		[settings.quest_start_sound, settings.quest_complete_sound, settings.quest_failed_sound]
 	)
-	assert_int(saved.quests[PersonalQuest.resource_path].state).is_equal(STATE.Failed)
+	assert_int(saved.quests[PersonalQuest.resource_path].state).is_equal(STATE.FAILED)
 	assert_dict(_owner.player_world.quests.journal(true).quests).is_equal(saved.quests)
 	assert_dict(_server.player_world.quests.journal(true).quests).is_empty()
 	assert_dict(_other.player_world.quests.journal(true).quests).is_empty()
@@ -177,16 +177,16 @@ func test_inventory_eligibility_latching_and_disconnected_uniqueness() -> void:
 		return false
 	assert_bool(api.evaluation_context(CogitoQuest.Scope.SHARED, id).holds(LaptopItem)).is_false()
 	api.party_inventory_policy = Callable()
-	api.advance(LaptopQuest, OP.Start)
-	api.advance(LaptopQuest, OP.Update, [], _other.local_player_id())
+	api.advance(LaptopQuest, OP.START)
+	api.advance(LaptopQuest, OP.UPDATE, [], _other.local_player_id())
 	var key := LaptopQuest.quest_objectives[0].resource_path
 	var row: Dictionary = api.world.quests[LaptopQuest.resource_path]
-	assert_int(row.objectives[key]).is_equal(OBJECTIVE.Completed)
+	assert_int(row.objectives[key]).is_equal(OBJECTIVE.COMPLETED)
 	var held := actor.inventory_data.find_slots(LaptopItem.name)[0]
 	Grid.spend(actor.inventory_data, held, 1)
-	api.advance(LaptopQuest, OP.Update)
+	api.advance(LaptopQuest, OP.UPDATE)
 	row = api.world.quests[LaptopQuest.resource_path]
-	assert_int(row.objectives[key]).is_equal(OBJECTIVE.Completed)
+	assert_int(row.objectives[key]).is_equal(OBJECTIVE.COMPLETED)
 	Grid.insert(actor.inventory_data, stack, 1, false)
 	_owner.disconnect_session()
 	_pump()
@@ -201,13 +201,13 @@ func test_inventory_eligibility_latching_and_disconnected_uniqueness() -> void:
 		pickup, _server.local_player().player_interaction_component, false
 	)
 	assert_bool(result.ok).is_false()
-	api.advance(LaptopQuest, OP.Update, [_flag("LaptopDelivered", true)])
+	api.advance(LaptopQuest, OP.UPDATE, [_flag("LaptopDelivered", true)])
 	_pump()
-	assert_int(api.world.quests[LaptopQuest.resource_path].state).is_equal(STATE.Completed)
+	assert_int(api.world.quests[LaptopQuest.resource_path].state).is_equal(STATE.COMPLETED)
 	var observed: Dictionary = _other.player_world.quests.journal().quests[
 		LaptopQuest.resource_path
 	]
-	assert_int(observed.state).is_equal(STATE.Completed)
+	assert_int(observed.state).is_equal(STATE.COMPLETED)
 
 
 func test_public_quest_loot_uses_world_progress() -> void:
@@ -220,7 +220,7 @@ func test_public_quest_loot_uses_world_progress() -> void:
 	entry.quest_definition = TargetQuest
 	table.drops = [entry]
 	assert_array(generator.generate(table, 1)).is_empty()
-	_server.player_world.quests.advance(TargetQuest, OP.Start)
+	_server.player_world.quests.advance(TargetQuest, OP.START)
 	var rolled := generator.generate(table, 2)
 	assert_int(rolled.size()).is_equal(1)
 	assert_object(rolled[0].inventory_item).is_same(LaptopItem)
@@ -276,7 +276,7 @@ func test_lobby_pickup_and_fridge_delivery(
 	_pump()
 	inventory.submit("close", [box.token, box.local.revision])
 	await _ticks(3)
-	var expected := STATE.Failed if fake else STATE.Completed
+	var expected := STATE.FAILED if fake else STATE.COMPLETED
 	assert_int(_server.player_world.quests.state_of(LaptopQuest)).is_equal(expected)
 	var last_event := &"fail" if fake else &"complete"
 	assert_array(events).contains_exactly([&"start", &"update", last_event])

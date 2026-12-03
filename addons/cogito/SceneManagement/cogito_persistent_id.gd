@@ -1,9 +1,12 @@
 class_name CogitoPersistentId
 extends RefCounted
 ## Identifies nodes in save data without depending on where the level sits in the scene tree.
-## Nodes placed in the level are identified by their path from the level root, which stays the same between runs.
-## Persist nodes placed in the level keep the id of where they were when the level loaded ("level:<path>"), even if they move later.
-## Persist nodes created during play get a generated id ("persist:<number>") that is saved with them and restored on load.
+## Nodes placed in the level are identified by their path from the level root, which stays the same
+## between runs.
+## Persist nodes placed in the level keep the id of where they were when the level loaded
+## ("level:<path>"), even if they move later.
+## Persist nodes created during play get a generated id ("persist:<number>") that is saved with them
+## and restored on load.
 
 const LEVEL_IDS_META := &"cogito_authored_persist_ids"
 const META_KEY := &"cogito_persistent_id"
@@ -24,7 +27,7 @@ static func of(node: Node) -> String:
 		return str(level_root.get_path_to(node))
 	if level_root == node:
 		return "."
-	return str(node.get_path()) # Outside the level, for example an autoload.
+	return str(node.get_path())  # Outside the level, for example an autoload.
 
 
 ## A child disappears with its queued ancestor, even during a same-frame save.
@@ -87,7 +90,8 @@ static func restore(node: Node, id: String) -> void:
 		node.set_meta(META_KEY, id)
 
 
-## Gives every Persist node placed in the level its "level:" id. CogitoScene calls this once the level is in the tree,
+## Gives every Persist node placed in the level its "level:" id. CogitoScene calls this once the
+## level is in the tree,
 ## so the ids match the level as it was loaded, before anything moves.
 static func stamp_level(level_root: Node) -> void:
 	if level_root.has_meta(LEVEL_IDS_META):
@@ -104,7 +108,8 @@ static func stamp_level(level_root: Node) -> void:
 
 
 ## True if the node comes from the level's scene files, false if it was added during play.
-## Nodes from the level (also inside sub-scenes placed in it) have an owner chain that leads to the level root.
+## Nodes from the level (also inside sub-scenes placed in it) have an owner chain that leads to the
+## level root.
 ## Nodes inside objects spawned during play stop at the spawned object, which has no owner.
 static func is_from_level(level_root: Node, node: Node) -> bool:
 	if level_root == null or not level_root.is_ancestor_of(node):
@@ -121,7 +126,8 @@ static func _level_id(level_root: Node, node: Node) -> String:
 	return ""
 
 
-## The root node of the current level. During a scene change the new level is set up before it becomes current_scene,
+## The root node of the current level. During a scene change the new level is set up before it
+## becomes current_scene,
 ## so the root that CogitoScene registers when it enters the tree comes first.
 static func get_level_root(tree: SceneTree) -> Node:
 	return CogitoLevel.current_root(tree)

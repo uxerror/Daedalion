@@ -1,15 +1,15 @@
-extends Control
 class_name CogitoDeathScreen
 
-signal back_to_main_pressed
+extends Control
 
 #region Variables
 @export var nodes_to_focus: Array[Control]
-@export var sound_hover : AudioStream
-@export var sound_click : AudioStream
-@export var empty_slot_texture : Texture
+@export var sound_hover: AudioStream
+@export var sound_click: AudioStream
+@export var empty_slot_texture: Texture
 
-var playback : AudioStreamPlaybackPolyphonic
+var playback: AudioStreamPlaybackPolyphonic
+
 var _pauses_world: bool
 var _actor: CogitoPlayerAdvanced
 var _request: Callable
@@ -25,7 +25,7 @@ var _unlock_msec := 0
 func _enter_tree() -> void:
 	# Create an audio player
 	var player = AudioStreamPlayer.new()
-	player.bus = OptionsConstants.sfx_bus_name
+	player.bus = OptionsConstants.SFX_BUS_NAME
 	add_child(player)
 
 	# Create a polyphonic stream so we can play sounds directly from it
@@ -39,7 +39,7 @@ func _enter_tree() -> void:
 	get_tree().node_added.connect(_on_node_added)
 
 
-func _on_node_added(node:Node) -> void:
+func _on_node_added(node: Node) -> void:
 	if node is Button:
 		# If the added node is a button we connect to its mouse_entered and pressed signals
 		# and play a sound
@@ -57,7 +57,7 @@ func _play_pressed() -> void:
 
 
 # Empty Input Event to take over inputs.
-func on_input(event : InputEvent) -> void:
+func on_input(event: InputEvent) -> void:
 	if _actor and (event.is_action_pressed("menu") or event.is_action_pressed("ui_cancel")):
 		_actor._handle_command_edge(CogitoPlayerCommand.Action.MENU, 0)
 
@@ -115,16 +115,18 @@ func open_death_screen() -> void:
 	if InputHelper.device_index == -1:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	var slot := CogitoSceneManager.find_latest_loadable_slot()
+	var slot := CogitoSceneManager._find_latest_loadable_slot()
 	var state := slot.player if slot else null
-	%Screenshot_Spot.texture = CogitoSceneManager.slot_screenshot(state, empty_slot_texture)
+	%Screenshot_Spot.texture = CogitoSceneManager._slot_screenshot(state, empty_slot_texture)
 	label_active_slot.visible = slot != null
 	%Label_SaveTime2.visible = slot != null
 	%Label_SaveTime.visible = slot != null
 	if slot:
 		label_active_slot.text = tr("TXT_SLOT") + " " + slot.slot
 		var offset: int = Time.get_time_zone_from_system().bias * 60
-		%Label_SaveTime.text = Time.get_datetime_string_from_unix_time(slot.save_time + offset, true)
+		%Label_SaveTime.text = Time.get_datetime_string_from_unix_time(
+			slot.save_time + offset, true
+		)
 	load_button.text = "BTN_Reload"
 	show()
 	nodes_to_focus[0].grab_focus.call_deferred()
@@ -155,9 +157,12 @@ func _on_back_to_main_menu_pressed() -> void:
 		CogitoNet.disconnect_session.call_deferred()
 		tree.change_scene_to_packed.call_deferred(menu)
 	elif menu:
-		if await CogitoSceneManager.load_next_scene(
-			menu.resource_path, "", "temp", CogitoSceneManager.CogitoSceneLoadMode.RESET
-		) != OK:
+		if (
+			await CogitoSceneManager.load_next_scene(
+				menu.resource_path, "", "temp", CogitoSceneManager.CogitoSceneLoadMode.RESET
+			)
+			!= OK
+		):
 			load_button.text = CogitoSceneManager.last_slot_message
 
 

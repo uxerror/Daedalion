@@ -4,19 +4,21 @@ const NET_GRIP := preload("res://addons/cogito/Networking/net_contact_grip.gd")
 
 ## Optional translated name for multiplayer travel messages.
 @export var level_display_name: String
-## List of connector nodes. These are used to place the Player in the correct position when they transition to this scene from a different scene. The Node name needs to match the passed string for this to work.
-@export var connectors : Array[Node3D]
+## List of connector nodes. These are used to place the Player in the correct position when they
+## transition to this scene from a different scene. The Node name needs to match the passed string
+## for this to work.
+@export var connectors: Array[Node3D]
 ## Saves scene and player temp states
-@export var save_temp_on_enter : bool = false
+@export var save_temp_on_enter: bool = false
 
 @export_category("Music Settings")
-## Music played while this scene is active. If the next scene uses the same layers, they keep playing.
+## Music played while this scene is active. If the next scene uses the same layers, they keep
+## playing.
 ## Leave empty for no music.
-@export var music_state : CogitoMusicState
+@export var music_state: CogitoMusicState
 ## Music requested by NPCs while they chase, attack or search for the player. NPCs with their own
 ## combat_music_state use that instead. Leave empty for no combat music.
-@export var combat_music_state : CogitoMusicState
-
+@export var combat_music_state: CogitoMusicState
 
 var _network_start := Transform3D.IDENTITY
 
@@ -57,15 +59,19 @@ func bind_network_players() -> void:
 		ready.connect(bind, CONNECT_DEFERRED | CONNECT_ONE_SHOT)
 
 
-func move_player_to_connector(connector_name:String):
+func move_player_to_connector(connector_name: String):
 	for node in connectors:
 		if node.get_name() == connector_name:
-			CogitoGlobals.debug_log(true, "CogitoScene.gd", "Connector found, moving player to " + node.get_name() )
+			CogitoGlobals.debug_log(
+				true, "CogitoScene.gd", "Connector found, moving player to " + node.get_name()
+			)
 			CogitoSceneManager.get_player().global_position = node.global_position
 			CogitoSceneManager.get_player().body.global_rotation = node.global_rotation
 			return
-	
-	CogitoGlobals.debug_log(true, "CogitoScene.gd",  "No connector with name " + connector_name + " found.")
+
+	CogitoGlobals.debug_log(
+		true, "CogitoScene.gd", "No connector with name " + connector_name + " found."
+	)
 
 
 func _enter_tree() -> void:
@@ -79,18 +85,24 @@ func _enter_tree() -> void:
 	if CogitoLevel.hosted_root(self):
 		return
 	CogitoSceneManager._current_scene_root_node = self
-	CogitoGlobals.debug_log(true, "CogitoScene.gd", "Current scene root node set to " + CogitoSceneManager._current_scene_root_node.name )
-	
+	CogitoGlobals.debug_log(
+		true,
+		"CogitoScene.gd",
+		"Current scene root node set to " + CogitoSceneManager._current_scene_root_node.name
+	)
+
 	CogitoAudio.set_scene_music_state(music_state, combat_music_state)
 	# Managed transitions take the snapshot after restore and connector placement.
 	if save_temp_on_enter and not CogitoSceneManager.is_currently_loading:
 		save_temp.call_deferred()
 
 
-# A notification instead of _ready(), so scenes that extend this script and override _ready() still get it.
+# A notification instead of _ready(), so scenes that extend this script and override _ready() still
+# get it.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
-		# Every node of the level is ready now, so the Persist nodes placed in it get their ids before anything moves.
+		# Every node of the level is ready now, so the Persist nodes placed in it get their ids before
+		# anything moves.
 		CogitoPersistentId.stamp_level(self)
 	elif what == NOTIFICATION_EXIT_TREE:
 		# A freed root must not stay registered: the next level, or a test that saves

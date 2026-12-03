@@ -3,4 +3,4 @@
 [ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/cogito_player_advanced.tscn" id="1"]
 
 [node name="CustomMovementPlayer" instance=ExtResource("1")]
-WALKING_SPEED = 3.0
+walking_speed = 3.0

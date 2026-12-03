@@ -1,4 +1,5 @@
-extends Resource
 class_name TranslationKeyDict
 
-@export var keylist : Array[String]
+extends Resource
+
+@export var keylist: Array[String]

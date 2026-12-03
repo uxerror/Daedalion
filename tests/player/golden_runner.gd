@@ -100,9 +100,9 @@ func _spawn(level: Node3D, lane: String) -> void:
 	actor.input_source = driver
 	actor.position = Driver.START[lane]
 	if lane == "high_jump":
-		actor.JUMP_VELOCITY = 8.0
+		actor.jump_velocity = 8.0
 	elif lane == "sprint_wall":
-		actor.CAN_CLIMB_LEDGE = false
+		actor.can_climb_ledge = false
 	elif lane == "tired":
 		actor.get_node("StaminaAttribute").value_start = 5.05
 	# Preserve the prefab's exported surface libraries when attaching the playback counter.
@@ -115,8 +115,8 @@ func _spawn(level: Node3D, lane: String) -> void:
 	for key: String in exports:
 		detector.set(key, exports[key])
 	level.add_child(actor)
-	actor.TOGGLE_CROUCH = lane == "roll"
-	actor.HEADBOBBLE = 1
+	actor.toggle_crouch = lane == "roll"
+	actor.headbobble = 1
 	states = actor.state_chart.find_children("*", "StateChartState", true, false)
 	seed(140)  # Advanced randomizes in _ready() on the offline path.
 	jumps = 0
@@ -167,7 +167,7 @@ func _record(lane: String) -> String:
 	save.player_uid = 1
 	save.player_state_savetime = 0
 	var path := "user://golden-player-%d.v2.json" % OS.get_process_id()
-	if CogitoSceneManager.write_state_resource(save, path) != OK:
+	if CogitoSceneManager._write_state_resource(save, path) != OK:
 		return ""
 	fingerprint = motion_hash.finish().hex_encode() + "," + FileAccess.get_sha256(path)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))

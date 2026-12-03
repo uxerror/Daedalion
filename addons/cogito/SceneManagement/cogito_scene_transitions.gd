@@ -27,10 +27,10 @@ func load_next_scene(
 func loading_saved_game(slot: String) -> Error:
 	if not _begin_transition():
 		return ERR_BUSY
-	var prepared := _manager.prepare_slot(slot)
+	var prepared := _manager._prepare_slot(slot)
 	if prepared.status != Manager.SlotStatus.OK:
 		finish_transition()
-		return _manager.slot_error(prepared.reason, slot, ERR_FILE_CANT_READ)
+		return _manager._slot_error(prepared.reason, slot, ERR_FILE_CANT_READ)
 	return await _load_prepared_slot(prepared)
 
 
@@ -39,7 +39,7 @@ func restart_after_death() -> Error:
 		return ERR_UNAVAILABLE
 	if not _begin_transition():
 		return ERR_BUSY
-	var latest := _manager.find_latest_loadable_slot()
+	var latest := _manager._find_latest_loadable_slot()
 	if latest:
 		return await _load_prepared_slot(latest)
 	var level := _manager.get_tree().current_scene
@@ -115,7 +115,7 @@ func _open_level(
 		screen.free()
 		if prepared:
 			finish_transition()
-			return _manager.slot_error("Cannot open saved level.", target, error)
+			return _manager._slot_error("Cannot open saved level.", target, error)
 		scene_load_failed(target, error)
 		return error
 	_manager.get_tree().root.add_child(screen)
@@ -148,7 +148,7 @@ func _load_prepared_slot(prepared: Manager.PreparedSlot) -> Error:
 func activate_new_game() -> Error:
 	var error := _manager.storage.replace("temp", "")
 	if error != OK:
-		return _manager.slot_error("Cannot reset working save.", "temp", error)
+		return _manager._slot_error("Cannot reset working save.", "temp", error)
 	CogitoQuestManager.reset_playthrough()
 	_manager._reset_playthrough_state()
 	return OK
@@ -156,7 +156,7 @@ func activate_new_game() -> Error:
 
 func scene_load_failed(target: String, error: Error, message := "Cannot open level.") -> void:
 	finish_transition()
-	_manager.slot_error(message, target, error)
+	_manager._slot_error(message, target, error)
 	_manager.fade_in()
 	var player := _manager.get_player()
 	if player and not _manager.get_tree().paused:

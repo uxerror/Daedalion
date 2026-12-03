@@ -2,34 +2,34 @@ extends Control
 
 @export var minimum_slots_count: int = 5
 @export var maximum_slots_count: int = 100
-@export var save_slot_container_scene : PackedScene
+@export var save_slot_container_scene: PackedScene
 
 
 func _ready() -> void:
 	load_all_save_slots()
 
 
-func load_all_save_slots(auto_scroll=true):
+func load_all_save_slots(auto_scroll = true):
 	if %VBoxContainer.get_children().size() == 0:
-		var max_slot_number = CogitoSceneManager.max_saved_slot_nubmer()
+		var max_slot_number = CogitoSceneManager._max_saved_slot_nubmer()
 		var slots_count = max(minimum_slots_count, max_slot_number)
 		for i in range(slots_count):
 			var save_slot_container = save_slot_container_scene.instantiate()
 			%VBoxContainer.add_child(save_slot_container)
 			var save_slot = save_slot_container.get_node("SaveSlot")
 			save_slot.save_slot_manager_node = %SaveSlotManager
-			save_slot.manual_save_slot_name = str(i+1)
+			save_slot.manual_save_slot_name = str(i + 1)
 			save_slot.refresh()
 	else:
 		var save_slots = %VBoxContainer.get_children()
-		
+
 		for i in range(save_slots.size()):
 			var save_slot = save_slots[i].get_node("SaveSlot")
 			save_slot.save_slot_manager_node = %SaveSlotManager
-			save_slot.manual_save_slot_name = str(i+1)
+			save_slot.manual_save_slot_name = str(i + 1)
 			save_slot.refresh()
-		
-		var max_slot_number = CogitoSceneManager.max_saved_slot_nubmer()
+
+		var max_slot_number = CogitoSceneManager._max_saved_slot_nubmer()
 		if save_slots.size() == max_slot_number and save_slots.size() < maximum_slots_count:
 			var save_slot_container = save_slot_container_scene.instantiate()
 			%VBoxContainer.add_child(save_slot_container)
@@ -38,11 +38,13 @@ func load_all_save_slots(auto_scroll=true):
 			save_slot.manual_save_slot_name = str(save_slots.size() + 1)
 			save_slot.refresh()
 		elif save_slots.size() > max_slot_number + 1 and save_slots.size() > minimum_slots_count:
-			var empty_slots_count = save_slots.size() - max(minimum_slots_count, max_slot_number + 1)
+			var empty_slots_count = (
+				save_slots.size() - max(minimum_slots_count, max_slot_number + 1)
+			)
 			for i in range(empty_slots_count):
 				var empty_slot = save_slots.pop_back()
 				empty_slot.queue_free()
-	
+
 	if auto_scroll:
 		await get_tree().process_frame
 		%ScrollContainer.scroll_vertical = %ScrollContainer.get_v_scroll_bar().max_value
@@ -54,7 +56,7 @@ func focus_slot_on_load():
 	if last_save_slot:
 		last_save_index = int(last_save_slot) - 1
 	var save_slots = %VBoxContainer.get_children()
-	
+
 	var slot = save_slots[last_save_index]
 	slot.get_node("SaveSlot").grab_focus.call_deferred()
 
@@ -67,10 +69,10 @@ func focus_slot_on_save():
 		if CogitoSceneManager.is_saved_slot_exist(str(i)):
 			last_save_slot_index = i
 			break
-	
+
 	if last_save_slot_index == maximum_slots_count:
 		last_save_slot_index -= 1
-	
+
 	var slot = save_slots[last_save_slot_index]
 	slot.get_node("SaveSlot").grab_focus.call_deferred()
 

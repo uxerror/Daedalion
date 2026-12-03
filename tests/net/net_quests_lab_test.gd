@@ -103,7 +103,7 @@ func test_client_rifle_completes_five_authored_targets(_timeout := 90000) -> voi
 	assert_int(_server.player_world.quests.world.flags.get("TargetsShot", 0)).is_equal(5)
 	var journal := observer.player_world.quests.journal()
 	var row: Dictionary = journal.quests[starter.quest_to_update.resource_path]
-	assert_int(row.state).is_equal(STATE.Completed)
+	assert_int(row.state).is_equal(STATE.COMPLETED)
 	assert_array(events).contains_exactly(
 		[&"start", &"update", &"update", &"update", &"update", &"complete"]
 	)

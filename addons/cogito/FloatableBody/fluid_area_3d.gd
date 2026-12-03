@@ -1,13 +1,17 @@
-extends CogitoElementArea
-## Water volume: makes floating bodies float, soaks and douses everything inside and conducts electricity.
+## Water volume: makes floating bodies float, soaks and douses everything inside and conducts
+## electricity.
 class_name FluidArea3D
+
+extends CogitoElementArea
 
 @export var density: float = 1.0
 @export var simulate_turbulence := true
 
+var surface_height: float = 0.0
+
 @onready var time := 0.0
 @onready var noise := FastNoiseLite.new()
-var surface_height: float = 0.0
+
 
 func _init() -> void:
 	element = CogitoProperties.Element.WATER
@@ -59,4 +63,4 @@ func body_exit(body: Node3D) -> void:
 
 
 func get_height(pos: Vector3) -> float:
-	return surface_height + 0.3 * noise.get_noise_3d(time * 2.0 + pos.x, pos.y, time * 5.0 + pos.z)	
+	return surface_height + 0.3 * noise.get_noise_3d(time * 2.0 + pos.x, pos.y, time * 5.0 + pos.z)

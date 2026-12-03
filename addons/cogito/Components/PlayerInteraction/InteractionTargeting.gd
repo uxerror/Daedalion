@@ -1,18 +1,19 @@
-extends Node3D
 class_name InteractionTargeting
-## Part of PlayerInteractionComponent: tracks the interactable the player is looking at and keeps the interaction prompts up to date.
+## Part of PlayerInteractionComponent: tracks the interactable the player is looking at and keeps
+## the interaction prompts up to date.
+
+extends Node3D
+
+var interactable:  # Updated via signals from InteractionRayCast
+	set = _set_interactable
 
 @onready var pic: PlayerInteractionComponent = get_parent()
-
-var interactable: # Updated via signals from InteractionRayCast
-	set = _set_interactable
 
 
 func is_interaction_raycast_colliding() -> bool:
 	if pic.interaction_raycast.is_colliding():
 		return true
-	else:
-		return false
+	return false
 
 
 ## Makes the target detection ignore this object, for example while it is carried.
@@ -38,12 +39,17 @@ func get_reach() -> float:
 ## Helper function to always get raycast destination point
 func get_interaction_raycast_tip(distance_offset: float) -> Vector3:
 	var interaction_raycast := pic.interaction_raycast
-	var destination_point = interaction_raycast.global_position + (interaction_raycast.target_position.z - distance_offset) * pic.player.get_aim_transform().basis.z
+	var destination_point = (
+		interaction_raycast.global_position
+		+ (
+			(interaction_raycast.target_position.z - distance_offset)
+			* pic.player.get_aim_transform().basis.z
+		)
+	)
 	if interaction_raycast.is_colliding():
 		#if destination_point == interaction_raycast.get_collision_point():
 		return interaction_raycast.get_collision_point()
-	else:
-		return destination_point
+	return destination_point
 
 
 # Function to get a normalised vector3 in direction the player is looking.
@@ -55,9 +61,9 @@ func rebuild_interaction_prompts() -> void:
 	# Ensure the drop prompt isn't cleared.
 	if pic.carrying.is_carrying:
 		return
-	pic.nothing_detected.emit() # Clears the prompts
+	pic.nothing_detected.emit()  # Clears the prompts
 	if interactable != null:
-		pic.interactive_object_detected.emit(interactable.interaction_nodes) # Builds the prompts
+		pic.interactive_object_detected.emit(interactable.interaction_nodes)  # Builds the prompts
 
 
 func _set_interactable(new_interactable) -> void:

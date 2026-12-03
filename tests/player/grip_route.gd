@@ -133,12 +133,12 @@ func flick_mouse(actor: CogitoPlayerAdvanced) -> void:
 		if ticks >= turn[0] and ticks < int(turn[0]) + int(turn[1]):
 			motion.x = -float(turn[2]) / int(turn[1])
 	if ticks >= 216 and ticks < 236:
-		motion.y = 4.0 if actor.INVERT_Y_AXIS else -4.0
+		motion.y = 4.0 if actor.invert_y_axis else -4.0
 	if route == "flick_release" and ticks >= 405 and ticks < 425:
-		motion.y = -4.0 if actor.INVERT_Y_AXIS else 4.0
+		motion.y = -4.0 if actor.invert_y_axis else 4.0
 	if motion != Vector2.ZERO:
 		var event := InputEventMouseMotion.new()
-		event.relative = motion / actor.MOUSE_SENS
+		event.relative = motion / actor.mouse_sens
 		_mouse.on_input(actor, event)
 
 
@@ -168,7 +168,7 @@ func replay_gui_frame(actor: CogitoPlayerAdvanced) -> void:
 	var pitch := float(look[1]) - rad_to_deg(actor.head.rotation.x)
 	if absf(yaw) + absf(pitch) > 0.01:
 		var event := InputEventMouseMotion.new()
-		event.relative = Vector2(-yaw, pitch if actor.INVERT_Y_AXIS else -pitch) / actor.MOUSE_SENS
+		event.relative = Vector2(-yaw, pitch if actor.invert_y_axis else -pitch) / actor.mouse_sens
 		_mouse.on_input(actor, event)
 
 

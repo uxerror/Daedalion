@@ -1,10 +1,12 @@
 ## An abstract container for flags. Used for BooleanFlag, NumericFlag and InventoryFlag
-@abstract @tool
-extends Resource
+@abstract
+@tool
+
 class_name CogitoFlag
 
-@abstract
-func check(flags: Dictionary) -> bool
+extends Resource
+
+@abstract func check(flags: Dictionary) -> bool
 
 
 ## Override for conditions that depend on the party or subject. Pure flag predicates can use check.

@@ -1,22 +1,23 @@
-extends Label3D
 ## Debug readout of an object's elemental state, shown as a billboard above it: active states
 ## (FIRE, WET, SHOCK, CHILL, FROZEN, POISON), element buildup levels and health.
 ## Also works on a CogitoElementArea (element, ON/OFF, ELECTRIC).
 ## Updates a few times per second with a Timer, so it costs nothing while the scene has none.
 class_name CogitoElementDebugLabel
 
+extends Label3D
+
 ## Node to watch: an object with CogitoProperties, a CogitoProperties node or a CogitoElementArea.
 ## Defaults to the parent.
-@export var target : Node
+@export var target: Node
 ## Shows non-zero element buildup levels below the states.
-@export var show_levels : bool = true
+@export var show_levels: bool = true
 ## Seconds between updates.
-@export var update_interval : float = 0.2
+@export var update_interval: float = 0.2
 
-var _properties : CogitoProperties
-var _area : CogitoElementArea
-var _health : CogitoHealthAttribute
-var _timer : Timer
+var _properties: CogitoProperties
+var _area: CogitoElementArea
+var _health: CogitoHealthAttribute
+var _timer: Timer
 
 
 func _init() -> void:
@@ -54,7 +55,7 @@ func _find_target() -> void:
 				if child is CogitoProperties:
 					_properties = child
 					break
-	var owner_node : Node = _properties.get_parent() if _properties else target
+	var owner_node: Node = _properties.get_parent() if _properties else target
 	if is_instance_valid(owner_node) and !(owner_node is CogitoElementArea):
 		for child in owner_node.get_children():
 			if child is CogitoHealthAttribute:
@@ -73,7 +74,7 @@ func update_text() -> void:
 
 
 func _area_text() -> String:
-	var element_name : String = CogitoProperties.Element.keys()[_area.element]
+	var element_name: String = CogitoProperties.Element.keys()[_area.element]
 	var line := element_name + " " + ("ON" if _area.enabled else "OFF")
 	if _area.is_electric:
 		line += " ELECTRIC"
@@ -82,24 +83,43 @@ func _area_text() -> String:
 
 func _properties_text() -> String:
 	var p := _properties
-	var states : PackedStringArray = []
-	if p.is_on_fire: states.append("FIRE")
-	if p.is_wet: states.append("WET")
-	if p.is_electric: states.append("SHOCK")
-	if p.is_chilled: states.append("CHILL")
-	if p.is_frozen: states.append("FROZEN")
-	if p.is_poisoned: states.append("POISON")
-	var lines : PackedStringArray = []
+	var states: PackedStringArray = []
+	if p.is_on_fire:
+		states.append("FIRE")
+	if p.is_wet:
+		states.append("WET")
+	if p.is_electric:
+		states.append("SHOCK")
+	if p.is_chilled:
+		states.append("CHILL")
+	if p.is_frozen:
+		states.append("FROZEN")
+	if p.is_poisoned:
+		states.append("POISON")
+	var lines: PackedStringArray = []
 	if !states.is_empty():
 		lines.append(" ".join(states))
 	if show_levels:
-		var levels : PackedStringArray = []
+		var levels: PackedStringArray = []
 		for element in p.element_levels:
-			var level : float = p.element_levels[element]
+			var level: float = p.element_levels[element]
 			if level > 0.0:
-				levels.append(CogitoProperties.Element.keys()[element].left(4) + " " + str(snappedf(level, 0.1)))
+				levels.append(
+					(
+						CogitoProperties.Element.keys()[element].left(4)
+						+ " "
+						+ str(snappedf(level, 0.1))
+					)
+				)
 		if !levels.is_empty():
 			lines.append(" ".join(levels))
 	if is_instance_valid(_health):
-		lines.append("HP " + str(snappedf(_health.value_current, 0.1)) + "/" + str(snappedf(_health.value_max, 0.1)))
+		lines.append(
+			(
+				"HP "
+				+ str(snappedf(_health.value_current, 0.1))
+				+ "/"
+				+ str(snappedf(_health.value_max, 0.1))
+			)
+		)
 	return "\n".join(lines)

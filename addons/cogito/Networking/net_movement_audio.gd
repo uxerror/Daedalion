@@ -90,7 +90,7 @@ func observe(
 func _landing(impact: float, position: Vector3) -> void:
 	if impact < _actor.landing_threshold:
 		_actor.set_landing_audio(impact)
-		_surface("landing", _actor.LERP_SPEED, position)
+		_surface("landing", _actor.lerp_speed, position)
 
 
 func observe_volumes(frame: Dictionary, submerged: bool) -> void:
@@ -118,16 +118,16 @@ func _cadence(mode: int, velocity: Vector3, dt: float, point: Vector3) -> void:
 	var volume: float
 	match mode:
 		MODE.LADDER_CLIMBING, MODE.WALKING:
-			rate = _actor.WIGGLE_ON_WALKING_SPEED
+			rate = _actor.wiggle_on_walking_speed
 			volume = _actor.walk_volume_db
 		MODE.SPRINTING:
-			rate = _actor.WIGGLE_ON_SPRINTING_SPEED
+			rate = _actor.wiggle_on_sprinting_speed
 			volume = _actor.sprint_volume_db
 		MODE.SNEAKING:
-			rate = _actor.WIGGLE_ON_CROUCHING_SPEED
+			rate = _actor.wiggle_on_crouching_speed
 			volume = _actor.crouch_volume_db
 		MODE.SWIMMING:
-			rate = _actor.WIGGLE_ON_SWIMMING_SPEED
+			rate = _actor.wiggle_on_swimming_speed
 		_:
 			return
 	var speed := (

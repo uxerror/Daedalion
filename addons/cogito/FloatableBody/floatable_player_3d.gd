@@ -1,10 +1,12 @@
-extends CharacterBody3D
 class_name FloatablePlayer3D
+
+extends CharacterBody3D
 
 @export var mass := 1.0
 @export var fluid_damp := 4.0
 @export var move_speed := 10.0
 @export var rotate_speed := 10.0
+
 @onready var fluid_interactor := FluidInteractor3D.new()
 
 
@@ -17,7 +19,7 @@ func _ready():
 
 func _physics_process(delta: float) -> void:
 	fluid_interactor.process(global_transform, mass)
-	
+
 	if not fluid_interactor.float_force.is_zero_approx():
 		# Bouyancy
 		velocity += fluid_interactor.float_force * delta
@@ -26,7 +28,7 @@ func _physics_process(delta: float) -> void:
 
 	# Gravity
 	velocity += Vector3(0.0, -9.8, 0.0) * delta
-	
+
 	var camera = get_viewport().get_camera_3d()
 	var move_direction := Vector3.ZERO
 	if Input.is_action_pressed("ui_left"):
@@ -39,12 +41,14 @@ func _physics_process(delta: float) -> void:
 		move_direction += camera.basis.z
 	if Input.is_action_just_pressed("ui_accept"):
 		velocity += Vector3.UP * 5
-	
+
 	if not move_direction.is_zero_approx():
 		move_direction.y = 0.0
 		move_direction = move_direction.normalized()
 		velocity += move_direction * move_speed * delta
-		quaternion = quaternion.slerp(Quaternion(Vector3.FORWARD, move_direction), rotate_speed * delta)
+		quaternion = quaternion.slerp(
+			Quaternion(Vector3.FORWARD, move_direction), rotate_speed * delta
+		)
 
 	move_and_slide()
 

@@ -27,8 +27,8 @@ func load_player_state(player: CogitoPlayer, slot: String) -> void:
 
 
 func _read_player(slot: String, report: Manager.PreparedSlot) -> CogitoPlayerState:
-	var path := _manager.player_file(slot)
-	var legacy := _manager.legacy_player_file(slot)
+	var path := _manager._player_file(slot)
+	var legacy := _manager._legacy_player_file(slot)
 	return _manager._slot_files.read_state(path, legacy, "player", report) as CogitoPlayerState
 
 

@@ -10,7 +10,8 @@ extends Resource
 ## Volume of this layer when its state is fully faded in.
 @export_range(-80.0, 24.0) var volume_db: float = 0.0
 ## Audio bus this layer plays on.
-@export var bus: String = OptionsConstants.music_bus_name
-## If checked, the layer starts at the playback position of an already playing layer of the same length,
+@export var bus: String = OptionsConstants.MUSIC_BUS_NAME
+## If checked, the layer starts at the playback position of an already playing layer of the same
+## length,
 ## so stems of one composition stay in sync. Uncheck for independent loops like ambience.
 @export var sync_playback: bool = true

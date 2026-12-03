@@ -1,62 +1,68 @@
-extends Area3D
-## A volume that keeps exposing everything inside it to an element: campfire, rain, poison gas, a puddle.
+## A volume that keeps exposing everything inside it to an element: campfire, rain, poison gas, a
+## puddle.
 ## Each tick, bodies and areas inside get element buildup through their CogitoProperties
 ## (or their own apply_element(), e.g. other element areas), and anything with a
 ## damage_received signal takes damage of the area's element.
 ## Set collision_mask to the layers that should be affected (e.g. Interactables, Player, NPC).
 class_name CogitoElementArea
 
+extends Area3D
+
 ## Emitted when the area gets switched on or off (interact(), douse, reignite).
 signal enabled_changed(is_enabled: bool)
-## Emitted on reactions with other elements: &"douse" (water put the fire out), &"ignite" (fire relit it).
+## Emitted on reactions with other elements: &"douse" (water put the fire out), &"ignite" (fire
+## relit it).
 signal reaction_triggered(reaction: StringName)
-signal has_become_electric()
-signal has_lost_electricity()
+signal has_become_electric
+signal has_lost_electricity
 
 ## Interval of element ticks, in seconds.
 const TICK := 0.25
 
 ## Element this area applies.
-@export var element : CogitoProperties.Element = CogitoProperties.Element.FIRE
+@export var element: CogitoProperties.Element = CogitoProperties.Element.FIRE
 ## If off, the area applies nothing (it can still conduct electricity and react).
-@export var enabled : bool = true : set = set_enabled
+@export var enabled: bool = true:
+	set = set_enabled
 ## Element buildup per second applied to everything inside (in buildup_threshold units).
 ## Has to be higher than the targets' buildup_decay_per_second to change their state.
-@export var amount_per_second : float = 2.0
+@export var amount_per_second: float = 2.0
 ## Damage per second of the area's element dealt to everything inside. 0 = buildup only.
-@export var damage_per_second : float = 0.0
+@export var damage_per_second: float = 0.0
 ## Nodes that are only visible while the area is enabled (flames, rain particles, ...).
-@export var visuals : Array[Node3D] = []
+@export var visuals: Array[Node3D] = []
 
 @export_group("Reactions")
 ## FIRE areas: WATER or COLD buildup that puts the area out. 0 = can't be doused.
-@export var douse_threshold : float = 1.0
+@export var douse_threshold: float = 1.0
 ## FIRE areas: FIRE buildup that lights a doused area again. 0 = stays out.
-@export var reignite_threshold : float = 1.0
+@export var reignite_threshold: float = 1.0
 ## Reaction buildup lost per second.
-@export var reaction_decay_per_second : float = 0.5
+@export var reaction_decay_per_second: float = 0.5
 ## Electricity spreads through the area (water, puddles): while an electric body is inside, or
 ## after a SHOCK hit, everything inside gets shocked.
-@export var conducts_shock : bool = false
+@export var conducts_shock: bool = false
 ## SHOCK buildup per second applied to everything inside while the area is electrified.
-@export var shock_amount_per_second : float = 2.0
+@export var shock_amount_per_second: float = 2.0
 ## SHOCK damage per second dealt to everything inside while the area is electrified.
-@export var shock_damage_per_second : float = 0.0
+@export var shock_damage_per_second: float = 0.0
 ## Seconds the area stays electrified after a SHOCK hit or after the last electric body left.
-@export var shock_hold_time : float = 1.0
+@export var shock_hold_time: float = 1.0
 
 @export_group("Debuging")
-@export var is_logging : bool = false
+@export var is_logging: bool = false
 
 var network_replica := false
-var is_electric : bool = false
+var is_electric: bool = false
+
 var _installing_replica := false
 var _authored_monitoring := true
-var _levels : Dictionary = {} # Element -> reaction buildup
-var _shock_time_left : float = 0.0
-## Properties electrified by this area. They don't count as sources, so the area can't keep itself charged.
-var _charged_by_me : Dictionary = {}
-var _timer : Timer
+var _levels: Dictionary = {}  # Element -> reaction buildup
+var _shock_time_left: float = 0.0
+## Properties electrified by this area. They don't count as sources, so the area can't keep itself
+## charged.
+var _charged_by_me: Dictionary = {}
+var _timer: Timer
 
 
 func _ready() -> void:
@@ -143,15 +149,16 @@ func apply_element(applied: CogitoProperties.Element, amount: float, _source: No
 	return 0.0
 
 
-## Returns the runtime state as a dictionary of plain values, see CogitoProperties.get_element_save_data().
+## Returns the runtime state as a dictionary of plain values, see
+## CogitoProperties.get_element_save_data().
 func get_element_save_data() -> Dictionary:
 	var levels := {}
 	for key in _levels:
 		levels[str(key)] = float(_levels[key])
-	var charged : Array = []
+	var charged: Array = []
 	for props in _charged_by_me:
 		if is_instance_valid(props) and props.is_inside_tree():
-			charged.append(CogitoSceneManager.get_element_state_key(props))
+			charged.append(CogitoSceneManager._get_element_state_key(props))
 	return {
 		"v": CogitoProperties.ELEMENT_SAVE_VERSION,
 		"enabled": enabled,
@@ -168,14 +175,14 @@ func apply_element_save_data(data: Dictionary) -> void:
 		return
 	set_enabled(bool(data.get("enabled", enabled)))
 	_levels.clear()
-	var levels : Dictionary = data.get("levels", {})
+	var levels: Dictionary = data.get("levels", {})
 	for key in levels:
 		_levels[int(key)] = float(levels[key])
 	is_electric = bool(data.get("electric", false))
 	_shock_time_left = float(data.get("shock_time_left", 0.0))
 	_charged_by_me.clear()
 	for key in data.get("charged", []):
-		var props := CogitoSceneManager.find_element_state_node(key, self) as CogitoProperties
+		var props := CogitoSceneManager._find_element_state_node(key, self) as CogitoProperties
 		if props:
 			_charged_by_me[props] = true
 	if is_inside_tree():
@@ -190,13 +197,13 @@ func _tick() -> void:
 		_levels[key] -= reaction_decay_per_second * delta
 		if _levels[key] <= 0.0:
 			_levels.erase(key)
-	
-	var targets : Array = []
+
+	var targets: Array = []
 	targets.append_array(get_overlapping_bodies())
 	for area in get_overlapping_areas():
 		if area != self and area.has_method("apply_element"):
 			targets.append(area)
-	
+
 	if enabled:
 		var amount := amount_per_second * delta
 		var damage := damage_per_second * delta
@@ -207,7 +214,7 @@ func _tick() -> void:
 				CogitoProperties.deal_elemental_damage(
 					target, damage, element, self, Vector3.ZERO, Vector3.ZERO, true
 				)
-	
+
 	if conducts_shock:
 		_tick_shock(targets, delta)
 
@@ -216,17 +223,17 @@ func _tick_shock(targets: Array, delta: float) -> void:
 	for props in _charged_by_me.keys():
 		if !is_instance_valid(props) or !props.is_electric:
 			_charged_by_me.erase(props)
-	
-	var bodies : Array = []
+
+	var bodies: Array = []
 	var has_source := false
 	for target in targets:
 		if !(target is PhysicsBody3D):
-			continue # Electricity doesn't jump between areas.
+			continue  # Electricity doesn't jump between areas.
 		bodies.append(target)
 		var props := CogitoProperties.get_properties_of(target)
 		if props and props.is_electric and !_charged_by_me.has(props):
 			has_source = true
-	
+
 	if has_source:
 		_shock_time_left = shock_hold_time
 	else:
@@ -234,20 +241,27 @@ func _tick_shock(targets: Array, delta: float) -> void:
 	_set_electric(_shock_time_left > 0.0)
 	if !is_electric:
 		return
-	
+
 	for body in bodies:
 		var props := CogitoProperties.get_properties_of(body)
 		if props:
 			if props.is_electric and !_charged_by_me.has(props):
-				continue # The source itself.
+				continue  # The source itself.
 			var was_electric := props.is_electric
-			props.apply_element(CogitoProperties.Element.SHOCK, shock_amount_per_second * delta, self)
+			props.apply_element(
+				CogitoProperties.Element.SHOCK, shock_amount_per_second * delta, self
+			)
 			if !was_electric and props.is_electric:
 				_charged_by_me[props] = true
 		if shock_damage_per_second > 0.0:
 			CogitoProperties.deal_elemental_damage(
-				body, shock_damage_per_second * delta, CogitoProperties.Element.SHOCK,
-				self, Vector3.ZERO, Vector3.ZERO, true
+				body,
+				shock_damage_per_second * delta,
+				CogitoProperties.Element.SHOCK,
+				self,
+				Vector3.ZERO,
+				Vector3.ZERO,
+				true
 			)
 
 

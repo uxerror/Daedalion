@@ -43,7 +43,7 @@ static func supported(node: Node, component: InteractionComponent) -> bool:
 				or _corpse_grip(node, component)
 			)
 		)
-		or (node is CogitoSittable and component == node.BasicInteraction)
+		or (node is CogitoSittable and component == node.basic_interaction)
 		or component is BackpackComponent
 		or (node is CogitoContainer and component.get_script() == BASIC)
 		or component is ReadableComponent
@@ -219,7 +219,7 @@ static func commit(
 	var pickup := component is PickupComponent or component is ExtendedPickupInteraction
 	if component is CogitoCarryableComponent:
 		reply = players.carry.grab(component, pic)
-	elif node is CogitoSittable and component == node.BasicInteraction:
+	elif node is CogitoSittable and component == node.basic_interaction:
 		reply = players.seats.use(node, pic, key)
 	elif pickup or component is BackpackComponent:
 		reply = players.spawner.collect(component, pic, action.action_id == &"hold", "wield/" + key)

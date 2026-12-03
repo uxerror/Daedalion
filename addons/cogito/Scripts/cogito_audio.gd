@@ -9,11 +9,30 @@ extends Node
 
 const SILENT_DB := -80.0
 
-#region One-shot sounds
+var _scene_music_state: CogitoMusicState
+var _scene_combat_music_state: CogitoMusicState
+## Requested states, oldest first. Each entry: { source: Object, state: CogitoMusicState, on_exit:
+## Callable }
+var _music_requests: Array[Dictionary] = []
+var _active_music_state: CogitoMusicState
+var _resolve_queued := false
 
+## Players of the active state's layers, by stream.
+var _layer_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
+## Players of layers that are fading out, by stream. Freed once the fade is done.
+var _fading_out_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
+var _fade_tweens: Dictionary[AudioStreamPlayer, Tween] = {}
+
+
+#region One-shot sounds
 ## Plays a non-positional sound (UI, 2D or player-centric sounds).
 ## These keep playing across scene changes and while the game is paused.
-func play_sound(stream: AudioStream, volume_db := 0.0, pitch_scale := 1.0, bus: String = OptionsConstants.sfx_bus_name) -> AudioStreamPlayer:
+func play_sound(
+	stream: AudioStream,
+	volume_db := 0.0,
+	pitch_scale := 1.0,
+	bus: String = OptionsConstants.SFX_BUS_NAME
+) -> AudioStreamPlayer:
 	if not stream or CogitoNet.is_dedicated():
 		return null
 	var player := AudioStreamPlayer.new()
@@ -28,20 +47,32 @@ func play_sound(stream: AudioStream, volume_db := 0.0, pitch_scale := 1.0, bus: 
 
 
 ## Plays a sound in the current offline scene. Game code should use play_sound_3d_in().
-func play_sound_3d(stream: AudioStream, position: Vector3, volume_db := 0.0, pitch_scale := 1.0, bus: String = OptionsConstants.sfx_bus_name) -> AudioStreamPlayer3D:
+func play_sound_3d(
+	stream: AudioStream,
+	position: Vector3,
+	volume_db := 0.0,
+	pitch_scale := 1.0,
+	bus: String = OptionsConstants.SFX_BUS_NAME
+) -> AudioStreamPlayer3D:
 	return play_sound_3d_in(self, stream, position, volume_db, pitch_scale, bus)
 
 
 ## Plays a positional one-shot in the world of the supplied emitter.
 func play_sound_3d_in(
-	context: Node, stream: AudioStream, position: Vector3, volume_db := 0.0,
-	pitch_scale := 1.0, bus: String = OptionsConstants.sfx_bus_name
+	context: Node,
+	stream: AudioStream,
+	position: Vector3,
+	volume_db := 0.0,
+	pitch_scale := 1.0,
+	bus: String = OptionsConstants.SFX_BUS_NAME
 ) -> AudioStreamPlayer3D:
 	if not stream or CogitoNet.is_dedicated():
 		return null
 	var scene := CogitoLevel.spawn_parent(context)
 	if not scene:
-		CogitoGlobals.debug_log(true, "cogito_audio.gd", "No current scene to play " + stream.resource_path + " in.")
+		CogitoGlobals.debug_log(
+			true, "cogito_audio.gd", "No current scene to play " + stream.resource_path + " in."
+		)
 		return null
 	var player := _create_player_3d(stream, volume_db, pitch_scale, bus)
 	scene.add_child(player)
@@ -52,7 +83,13 @@ func play_sound_3d_in(
 
 ## Plays a sound attached to a node, so it follows the node while playing.
 ## The sound stops if the node is freed.
-func play_sound_3d_attached(stream: AudioStream, node: Node3D, volume_db := 0.0, pitch_scale := 1.0, bus: String = OptionsConstants.sfx_bus_name) -> AudioStreamPlayer3D:
+func play_sound_3d_attached(
+	stream: AudioStream,
+	node: Node3D,
+	volume_db := 0.0,
+	pitch_scale := 1.0,
+	bus: String = OptionsConstants.SFX_BUS_NAME
+) -> AudioStreamPlayer3D:
 	if not stream or CogitoNet.is_dedicated() or not is_instance_valid(node):
 		return null
 	var player := _create_player_3d(stream, volume_db, pitch_scale, bus)
@@ -61,7 +98,9 @@ func play_sound_3d_attached(stream: AudioStream, node: Node3D, volume_db := 0.0,
 	return player
 
 
-func _create_player_3d(stream: AudioStream, volume_db: float, pitch_scale: float, bus: String) -> AudioStreamPlayer3D:
+func _create_player_3d(
+	stream: AudioStream, volume_db: float, pitch_scale: float, bus: String
+) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.stream = stream
 	player.volume_db = volume_db
@@ -70,25 +109,11 @@ func _create_player_3d(stream: AudioStream, volume_db: float, pitch_scale: float
 	player.finished.connect(player.queue_free)
 	return player
 
+
 #endregion
 
 
 #region Music
-
-var _scene_music_state: CogitoMusicState
-var _scene_combat_music_state: CogitoMusicState
-## Requested states, oldest first. Each entry: { source: Object, state: CogitoMusicState, on_exit: Callable }
-var _music_requests: Array[Dictionary] = []
-var _active_music_state: CogitoMusicState
-var _resolve_queued := false
-
-## Players of the active state's layers, by stream.
-var _layer_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
-## Players of layers that are fading out, by stream. Freed once the fade is done.
-var _fading_out_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
-var _fade_tweens: Dictionary[AudioStreamPlayer, Tween] = {}
-
-
 func _init() -> void:
 	# Music and non-positional one-shots keep playing while the game is paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -114,11 +139,14 @@ func get_scene_combat_music_state() -> CogitoMusicState:
 ## On equal priority the oldest request keeps playing.
 ## If source is a Node, its request is released when it leaves the tree.
 func push_music_state(state: CogitoMusicState, source: Object) -> void:
-	# Pushing the same state again keeps the request's place, so it doesn't win ties it didn't win before.
-	if _music_requests.any(func(request): return request.source == source and request.state == state):
+	# Pushing the same state again keeps the request's place, so it doesn't win ties it didn't win
+	# before.
+	if _music_requests.any(
+		func(existing): return existing.source == source and existing.state == state
+	):
 		return
 	_remove_music_request(source)
-	var request := { "source": source, "state": state, "on_exit": Callable() }
+	var request := {"source": source, "state": state, "on_exit": Callable()}
 	if source is Node:
 		request.on_exit = release_music_state.bind(source)
 		source.tree_exiting.connect(request.on_exit)
@@ -141,7 +169,11 @@ func _remove_music_request(source: Object) -> void:
 		var request := _music_requests[i]
 		if request.source != source:
 			continue
-		if is_instance_valid(source) and request.on_exit.is_valid() and source.tree_exiting.is_connected(request.on_exit):
+		if (
+			is_instance_valid(source)
+			and request.on_exit.is_valid()
+			and source.tree_exiting.is_connected(request.on_exit)
+		):
 			source.tree_exiting.disconnect(request.on_exit)
 		_music_requests.remove_at(i)
 
@@ -159,12 +191,17 @@ func _resolve_music_state() -> void:
 	_resolve_queued = false
 	if CogitoNet.is_dedicated():
 		return
-	_music_requests = _music_requests.filter(func(request): return is_instance_valid(request.source))
+	_music_requests = _music_requests.filter(
+		func(request): return is_instance_valid(request.source)
+	)
 
 	var target_state: CogitoMusicState = null
 	for request in _music_requests:
 		# > so the oldest request wins ties.
-		if request.state and (target_state == null or request.state.priority > target_state.priority):
+		if (
+			request.state
+			and (target_state == null or request.state.priority > target_state.priority)
+		):
 			target_state = request.state
 	if target_state == null:
 		target_state = _scene_music_state
@@ -176,7 +213,9 @@ func _resolve_music_state() -> void:
 func _apply_music_state(state: CogitoMusicState) -> void:
 	var previous_state := _active_music_state
 	_active_music_state = state
-	CogitoGlobals.debug_log(true, "cogito_audio.gd", "Music state: " + (state.resource_path if state else "<none>"))
+	CogitoGlobals.debug_log(
+		true, "cogito_audio.gd", "Music state: " + (state.resource_path if state else "<none>")
+	)
 
 	var fade_in_time := state.fade_in_time if state else 0.0
 	var fade_out_time := previous_state.fade_out_time if previous_state else 0.0
@@ -220,7 +259,8 @@ func _create_music_player(layer: CogitoMusicLayer) -> AudioStreamPlayer:
 	return player
 
 
-## Where a new layer should start so it stays in sync with an already playing layer of the same length.
+## Where a new layer should start so it stays in sync with an already playing layer of the same
+## length.
 func _get_layer_sync_position(layer: CogitoMusicLayer) -> float:
 	if not layer.sync_playback:
 		return 0.0
@@ -229,20 +269,28 @@ func _get_layer_sync_position(layer: CogitoMusicLayer) -> float:
 		return 0.0
 	for player in _layer_players.values() + _fading_out_players.values():
 		if player.playing and is_equal_approx(player.stream.get_length(), length):
-			return fmod(player.get_playback_position() + AudioServer.get_time_since_last_mix(), length)
+			return fmod(
+				player.get_playback_position() + AudioServer.get_time_since_last_mix(), length
+			)
 	return 0.0
 
 
 # Fades in linear amplitude, which sounds more even than fading in dB.
-func _fade_music_player(player: AudioStreamPlayer, target_db: float, duration: float, free_when_done: bool) -> void:
+func _fade_music_player(
+	player: AudioStreamPlayer, target_db: float, duration: float, free_when_done: bool
+) -> void:
 	if _fade_tweens.has(player):
 		_fade_tweens[player].kill()
 		_fade_tweens.erase(player)
 
 	var tween := create_tween()
 	_fade_tweens[player] = tween
-	tween.tween_method(func(amplitude: float): player.volume_db = linear_to_db(amplitude),
-		db_to_linear(player.volume_db), db_to_linear(target_db), maxf(duration, 0.0))
+	tween.tween_method(
+		func(amplitude: float): player.volume_db = linear_to_db(amplitude),
+		db_to_linear(player.volume_db),
+		db_to_linear(target_db),
+		maxf(duration, 0.0)
+	)
 	tween.tween_callback(func(): _on_music_fade_finished(player, free_when_done))
 
 

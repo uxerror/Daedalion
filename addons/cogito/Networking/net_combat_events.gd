@@ -213,7 +213,7 @@ func fire_npc(npc: CogitoNPC, point: Vector3) -> bool:
 	var weapon := npc.weapon
 	var start := weapon.bullet_point.global_position
 	var dir := start.direction_to(point)
-	if weapon.attack_type == NpcWieldable.AttackType.Projectile:
+	if weapon.attack_type == NpcWieldable.AttackType.PROJECTILE:
 		if not get_parent().projectiles.launch_npc(npc, start, dir):
 			return false
 	else:
@@ -268,7 +268,7 @@ func _npc_event(
 		_flash(npc, point)
 		weapon.animation_player.play(weapon.anim_action_primary)
 		CogitoAudio.play_sound_3d_in(npc, weapon.sound_primary_use, point)
-		if weapon.tracer and weapon.attack_type == NpcWieldable.AttackType.Hitscan:
+		if weapon.tracer and weapon.attack_type == NpcWieldable.AttackType.HITSCAN:
 			var tracer := weapon.tracer.instantiate()
 			tracer.draw_ray(point, end)
 			entities.root.add_child(tracer)

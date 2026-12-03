@@ -18,7 +18,7 @@ var _frames: Array[Dictionary] = []
 static func roll_phase(actor: CogitoPlayerAdvanced) -> float:
 	if (
 		not actor.authority_movement
-		or actor.current_moving_state != CogitoPlayerAdvanced.MovingState.Rolling
+		or actor.current_moving_state != CogitoPlayerAdvanced.MovingState.ROLLING
 	):
 		return -1.0
 	var duration := actor.authority_movement.profile.roll_duration_ticks

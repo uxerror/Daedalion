@@ -1,14 +1,16 @@
-extends Button
 class_name GamepadBindButton
+
+extends Button
 
 @export var action: String:
 	set(value):
 		action = value
 		update_icon()
 
+var is_remapping: bool = false
+
 @onready var gamepad_input_icon: Sprite2D = $MarginContainer/DynamicInputIcon
 
-var is_remapping: bool = false
 
 func _init():
 	toggle_mode = true
@@ -20,9 +22,9 @@ func _ready():
 	update_icon()
 
 
-func _toggled(button_pressed):
-	is_remapping = button_pressed
-	if button_pressed:
+func _toggled(remapping_requested):
+	is_remapping = remapping_requested
+	if remapping_requested:
 		text = "..."
 		gamepad_input_icon.visible = false
 		release_focus()
@@ -34,28 +36,28 @@ func _toggled(button_pressed):
 func _input(event):
 	if !is_remapping:
 		return
-	
+
 	# Allow cancelling remapping with the Escape key
 	if event is InputEventKey:
 		if event.pressed and event.keycode == KEY_ESCAPE:
 			end_remapping()
 			accept_event()
 			return
-	
+
 	# Allow cancelling remapping with a mouse click
 	if event is InputEventMouseButton:
 		if event.pressed:
 			end_remapping()
 			accept_event()
 			return
-	
+
 	if event is InputEventJoypadMotion:
-		if abs(event.axis_value) > .1: # Adding threshold for joystick axis input mapping
+		if abs(event.axis_value) > .1:  # Adding threshold for joystick axis input mapping
 			InputHelper.set_joypad_input_for_action(action, event, false)
 			end_remapping()
 			accept_event()
 			return
-	
+
 	if event is InputEventJoypadButton:
 		if event.pressed:
 			InputHelper.set_joypad_input_for_action(action, event, false)

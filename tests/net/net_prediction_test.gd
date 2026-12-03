@@ -476,7 +476,7 @@ func test_duplicate_and_reordered_poses_and_commands() -> void:
 	for i in 90:
 		await _ticks(1)
 		var mode := _authority.actor.current_moving_state
-		jumps += int(mode != previous_mode and mode == CogitoPlayerAdvanced.MovingState.Jumping)
+		jumps += int(mode != previous_mode and mode == CogitoPlayerAdvanced.MovingState.JUMPING)
 		previous_mode = mode
 		var block := _owner.latest_owner_baseline()
 		assert_int(block.tick).is_greater_equal(tick)

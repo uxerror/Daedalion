@@ -62,7 +62,7 @@ func test_roll_live_animation_and_mid_roll_replay_after_push(
 	_network[2].configure(1, 1, {"delay_ms": 65})
 	await _stage_volume(Vector3(0, 6, 0))
 	var clips: Array[StringName] = []
-	_owner.actor.animationPlayer.animation_started.connect(clips.append)
+	_owner.actor.animation_player.animation_started.connect(clips.append)
 	var started := -1
 	for i in 160:
 		var airborne := not _owner.prediction.state.on_floor
@@ -74,7 +74,7 @@ func test_roll_live_animation_and_mid_roll_replay_after_push(
 		if started < 0 and s.mode == MODE.ROLLING:
 			assert_bool(airborne and s.on_floor).is_true()
 			assert_int(s.roll_ticks).is_equal(60)
-			assert_str(_owner.actor.animationPlayer.current_animation).is_equal("roll")
+			assert_str(_owner.actor.animation_player.current_animation).is_equal("roll")
 			assert_bool(_owner.actor.is_in_interaction_state).is_false()
 			assert_bool(_owner.actor.is_in_unpausable_state).is_true()
 			started = _owner.prediction.newest
@@ -147,7 +147,7 @@ func test_static_ledge_starts_moving_during_rise(
 	assert_int(actor.authority_movement.solves - commits).is_equal(1)
 	assert_bool(_owner.prediction.active).is_true()
 	var delta := actor.position - start
-	assert_float(delta.y).is_equal_approx(actor.CLIMBING_SPEED / 60, actor.safe_margin)
+	assert_float(delta.y).is_equal_approx(actor.climbing_speed / 60, actor.safe_margin)
 	print("PR7 CROSS static->moving ledge ", delta)
 	for i in 30:
 		await _ticks(1)
@@ -166,7 +166,7 @@ func test_static_ledge_starts_moving_during_rise(
 	assert_int(actor.authority_movement.solves - commits).is_equal(1)
 	assert_int(actor._motion.ledge_stage).is_equal(STAGE.MIDDLE)
 	delta = actor.position - start
-	assert_float(delta.y).is_equal_approx(actor.CLIMBING_SPEED / 60, actor.safe_margin)
+	assert_float(delta.y).is_equal_approx(actor.climbing_speed / 60, actor.safe_margin)
 	print("PR7 CROSS moving->static ledge ", delta)
 	await _ticks(14)
 	assert_int(_owner.prediction.baseline.state.mode).is_equal(MODE.LEDGE_CLIMBING)
@@ -247,7 +247,7 @@ func test_owner_roll_clip_recovers_phase_on_next_live_tick() -> void:
 	for tick in 160:
 		await _ticks(1)
 		if prediction.state.mode == MODE.ROLLING and prediction.state.roll_ticks < 45:
-			var animator := _owner.actor.animationPlayer
+			var animator := _owner.actor.animation_player
 			animator.seek(0.0, true)
 			await _ticks(1)
 			var remaining := prediction.state.roll_ticks

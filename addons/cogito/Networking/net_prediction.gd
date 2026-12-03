@@ -778,8 +778,8 @@ func render(delta: float) -> void:
 	var decay := exp(-log(2.0) * delta / HALF_LIFE)
 	if _resuming:
 		var excess := maxf(render_offset.length(), _rig_offset.length()) - OFFSET_CAP
-		var interval := minf(delta, maxf(0, excess) / maxf(0.01, _actor.WALKING_SPEED * 0.5))
-		var distance := _actor.WALKING_SPEED * 0.5 * interval
+		var interval := minf(delta, maxf(0, excess) / maxf(0.01, _actor.walking_speed * 0.5))
+		var distance := _actor.walking_speed * 0.5 * interval
 		decay = pow(0.5, (delta - interval) / HALF_LIFE)
 		render_offset = (
 			render_offset.move_toward(render_offset.limit_length(OFFSET_CAP), distance) * decay

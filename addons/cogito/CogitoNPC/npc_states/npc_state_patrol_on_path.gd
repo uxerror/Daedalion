@@ -1,13 +1,14 @@
 extends StateProcessor
 
-@export var patrol_point_wait_time : float = 3.0
-@export var patrol_point_threshold : float = 0.4
+enum TravelStatus { SUCCESS, FAILURE, RUNNING, WAITING = 3 }
 
-enum TravelStatus{ SUCCESS, FAILURE, RUNNING, WAITING = 3 }
-var current_travel_status : TravelStatus = TravelStatus.WAITING
+@export var patrol_point_wait_time: float = 3.0
+@export var patrol_point_threshold: float = 0.4
 
-var patrol_wait_timer : Timer
-var patrol_point_index : int = 0
+var current_travel_status: TravelStatus = TravelStatus.WAITING
+
+var patrol_wait_timer: Timer
+var patrol_point_index: int = 0
 
 
 func _enter_tree() -> void:
@@ -22,19 +23,22 @@ func set_next_patrol_point_destination():
 	if npc.patrol_path:
 		var new_destination = npc.patrol_path.target_next_patrol_point().global_position
 		return new_destination
-	else:
-		return null
+	return null
 
 
 func _running(delta: float):
 	if not npc.nav_agent.is_target_reachable():
-		CogitoGlobals.debug_log(true,"NPC State Patrol on Path", "Patrol point at is not reachable. Going back to start.")
+		CogitoGlobals.debug_log(
+			true,
+			"NPC State Patrol on Path",
+			"Patrol point at is not reachable. Going back to start."
+		)
 		npc.nav_agent.target_position = npc.patrol_path.starting_patrol_point.global_position
-	
+
 	if npc.nav_agent.is_navigation_finished():
 		wait_at_patrol_point(delta)
 		return
-	
+
 	npc.move_npc_to_next_position(delta)
 
 
@@ -57,7 +61,9 @@ func _on_patrolling_state_entered() -> void:
 		npc.nav_agent.target_position = set_next_patrol_point_destination()
 		current_travel_status = TravelStatus.RUNNING
 	else:
-		CogitoGlobals.debug_log(true, "npc_state_patrol_on_path.gd", "No patrol path assigned to NPC")
+		CogitoGlobals.debug_log(
+			true, "npc_state_patrol_on_path.gd", "No patrol path assigned to NPC"
+		)
 
 
 func _on_patrolling_state_exited() -> void:
@@ -75,10 +81,10 @@ func _on_patrolling_state_physics_processing(delta: float) -> void:
 			npc.attention_target = collision.get_collider()
 			state_chart.send_event("ubody_raise_weapon")
 			state_chart.send_event("chase")
-	
+
 	if npc.patrol_path == null:
 		return
-	
+
 	match current_travel_status:
 		TravelStatus.WAITING:
 			# Lerping down the velocity
@@ -95,6 +101,3 @@ func _on_patrolling_state_physics_processing(delta: float) -> void:
 			if npc.patrol_path:
 				npc.nav_agent.target_position = set_next_patrol_point_destination()
 				current_travel_status = TravelStatus.RUNNING
-
-
-	var look_ahead := Vector3(npc.global_position.x + npc.velocity.x, npc.global_position.y, npc.global_position.z + npc.velocity.z)

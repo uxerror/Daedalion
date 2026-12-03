@@ -17765,16 +17765,16 @@ jump_sound = ExtResource("3_7ds3n")
 slide_sound = ExtResource("4_1i2kv")
 swim_movement_sound = ExtResource("6_g5iju")
 swim_under_water_sound = ExtResource("7_mnnc0")
-JUMP_VELOCITY = 4.0
-WALKING_SPEED = 4.0
-SPRINTING_SPEED = 7.0
-SLIDE_JUMP_MOD = 1.3
-BUNNY_HOP_ACCELERATION = 0.3
-HEADBOBBLE = 1
-STEP_HEIGHT_DEFAULT = Vector3(0, 0.35, 0)
-STEP_MAX_SLOPE_DEGREE = 1.0
-AUTO_STAND_AFTER_CLIMB = true
-AUTO_STAND_AFTER_SWIM = true
+jump_velocity = 4.0
+walking_speed = 4.0
+sprinting_speed = 7.0
+slide_jump_mod = 1.3
+bunny_hop_acceleration = 0.3
+headbobble = 1
+step_height_default = Vector3(0, 0.35, 0)
+step_max_slope_degree = 1.0
+auto_stand_after_climb = true
+auto_stand_after_swim = true
 
 [node name="CogtoTestCurrency" parent="." unique_id=1103055508 instance=ExtResource("5_opu5d")]
 

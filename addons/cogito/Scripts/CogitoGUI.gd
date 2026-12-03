@@ -6,6 +6,7 @@ var gui_margin = 0.0
 @onready var panel = $Panel
 @onready var arc = $Panel/AspectRatioContainer
 
+
 func _ready():
 	# The `resized` signal will be emitted when the window size changes, as the root Control node
 	# is resized whenever the window size changes. This is because the root Control node

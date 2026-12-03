@@ -1,7 +1,8 @@
 @tool
 extends EditorTranslationParserPlugin
 
-func _parse_file(path: String) -> Array[PackedStringArray]: 
+
+func _parse_file(path: String) -> Array[PackedStringArray]:
 	var res: Resource = load(path)
 	var ret: Array[PackedStringArray] = []
 
@@ -16,50 +17,101 @@ func _parse_file(path: String) -> Array[PackedStringArray]:
 
 		var msgtxt = ""
 		var msgid_plural = ""
-		
+
 		ret.append(PackedStringArray([inventory_item.name, msgtxt, msgid_plural, "item name"]))
-		ret.append(PackedStringArray([inventory_item.description, msgtxt, msgid_plural, "item description"]))
-		ret.append(PackedStringArray([inventory_item.hint_text_on_use, msgtxt, msgid_plural, "item hint on use"]))
-		
+		ret.append(
+			PackedStringArray(
+				[inventory_item.description, msgtxt, msgid_plural, "item description"]
+			)
+		)
+		ret.append(
+			PackedStringArray(
+				[inventory_item.hint_text_on_use, msgtxt, msgid_plural, "item hint on use"]
+			)
+		)
+
 		if inventory_item is WieldableItemPD:
-			ret.append(PackedStringArray([inventory_item.hint_on_empty, msgtxt, msgid_plural, "item hint on empty"]))
-			ret.append(PackedStringArray([inventory_item.get_current_ammo().name, msgtxt, msgid_plural, "item ammo item name"]))
+			ret.append(
+				PackedStringArray(
+					[inventory_item.hint_on_empty, msgtxt, msgid_plural, "item hint on empty"]
+				)
+			)
+			ret.append(
+				PackedStringArray(
+					[
+						inventory_item.get_current_ammo().name,
+						msgtxt,
+						msgid_plural,
+						"item ammo item name"
+					]
+				)
+			)
 
 #	Processing Quest Resources for Localization
 	if res is CogitoQuest:
 		print("Parsing file: ", path, ": File is CogitoQuest.")
 		var quest = res
-		
+
 		var msgtxt = ""
 		var msgid_plural = ""
-		
+
 		ret.append(PackedStringArray([quest.quest_title, msgtxt, msgid_plural, "quest title"]))
-		ret.append(PackedStringArray([quest.quest_description_active, msgtxt, msgid_plural, "quest description active"]))
-		ret.append(PackedStringArray([quest.quest_description_completed, msgtxt, msgid_plural, "quest description completed"]))
-		ret.append(PackedStringArray([quest.quest_description_failed, msgtxt, msgid_plural, "quest description failed"]))
-	
+		ret.append(
+			PackedStringArray(
+				[quest.quest_description_active, msgtxt, msgid_plural, "quest description active"]
+			)
+		)
+		ret.append(
+			PackedStringArray(
+				[
+					quest.quest_description_completed,
+					msgtxt,
+					msgid_plural,
+					"quest description completed"
+				]
+			)
+		)
+		ret.append(
+			PackedStringArray(
+				[quest.quest_description_failed, msgtxt, msgid_plural, "quest description failed"]
+			)
+		)
+
 	#	Processing Quest Objectives for Localization
 	if res is CogitoQuestObjective:
 		print("Parsing file: ", path, ": File is CogitoQuestObjective.")
 		var quest_objective = res
 		var msgtxt = ""
 		var msgid_plural = ""
-		
-		ret.append(PackedStringArray([quest_objective.objective_description, msgtxt, msgid_plural, "quest objective description"]))
-	
+
+		ret.append(
+			PackedStringArray(
+				[
+					quest_objective.objective_description,
+					msgtxt,
+					msgid_plural,
+					"quest objective description"
+				]
+			)
+		)
+
 #	Processing Translation Key Dictionaries for Localization
 	if res is TranslationKeyDict:
 		print("Parsing file: ", path, ": File is TranslationKeyDict.")
 		var translation_key_dict: TranslationKeyDict = res as TranslationKeyDict
-		
+
 		for key_dict_entry in translation_key_dict.keylist:
 			var msgtxt = ""
 			var msgid_plural = ""
-			
-			ret.append(PackedStringArray([key_dict_entry, msgtxt, msgid_plural, "translation_key_dict entry"]))
-	
+
+			ret.append(
+				PackedStringArray(
+					[key_dict_entry, msgtxt, msgid_plural, "translation_key_dict entry"]
+				)
+			)
+
 	return ret
-	
+
 
 func _get_recognized_extensions() -> PackedStringArray:
 	return ["tres"]

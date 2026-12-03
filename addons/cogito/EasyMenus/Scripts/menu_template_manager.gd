@@ -1,9 +1,8 @@
 extends Node
 
 const InputMapUpdater = preload("./input_map_updater.gd")
-const OptionsConstants = preload("./options_constants.gd")
 
-@onready var ControllerEchoInputGenerator = $ControllerEchoInputGenerator
+@onready var controller_echo_input_generator = $ControllerEchoInputGenerator
 @onready var startup_loader = $StartupLoader
 
 

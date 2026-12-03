@@ -65,13 +65,13 @@ static func instance(definition: CogitoQuest, row: Dictionary) -> CogitoQuest:
 			keys[i], CogitoQuestManager.initial_objective_state(definition.quest_objectives[i])
 		)
 		quest.quest_objectives[i] = objective
-	quest.quest_state = row.get("state", STATE.Active)
+	quest.quest_state = row.get("state", STATE.ACTIVE)
 	match quest.quest_state:
-		STATE.Active:
+		STATE.ACTIVE:
 			quest.quest_description = quest.quest_description_active
-		STATE.Completed:
+		STATE.COMPLETED:
 			quest.quest_description = quest.quest_description_completed
-		STATE.Failed:
+		STATE.FAILED:
 			quest.quest_description = quest.quest_description_failed
 	return quest
 

@@ -1,20 +1,18 @@
 extends Area3D
 
-@export var target_scale : Vector3
-@export var duration : float
-@export var damage_amount : float = 6.0
-@export var damage_force : float = 10.0
-@export var explode_on_spawn : bool = true
+@export var target_scale: Vector3
+@export var duration: float
+@export var damage_amount: float = 6.0
+@export var damage_force: float = 10.0
+@export var explode_on_spawn: bool = true
 
-var col_shape : Shape3D
-var is_exploding : bool = false
-var explosion_time : float = 0
+var col_shape: Shape3D
+var is_exploding: bool = false
+var explosion_time: float = 0
 var _affected := {}
 
 @onready var mesh_instance_3d: MeshInstance3D = $MeshInstance3D
 @onready var collision_shape_3d: CollisionShape3D = $CollisionShape3D
-
-
 
 #size starts at 1
 #in 1sec i want it to grow to 5
@@ -50,22 +48,26 @@ func _ready() -> void:
 func explode() -> void:
 	mesh_instance_3d.show()
 	is_exploding = true
-	
+
 	var explosion_tween = create_tween()
 
-	
 	var initial_scale = mesh_instance_3d.transform.basis.get_scale()
-	explosion_tween.tween_method(
-		_apply_scale.bind(mesh_instance_3d), 
-		initial_scale, 
-		target_scale, 
-		duration,
-		).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	
+	(
+		explosion_tween
+		. tween_method(
+			_apply_scale.bind(mesh_instance_3d),
+			initial_scale,
+			target_scale,
+			duration,
+		)
+		. set_trans(Tween.TRANS_CUBIC)
+		. set_ease(Tween.EASE_OUT)
+	)
+
 	if col_shape:
 		var growth := create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
 		growth.tween_property(col_shape, "radius", target_scale.x / 2, duration)
-	
+
 	await explosion_tween.finished
 	finish()
 
@@ -74,12 +76,12 @@ func finish():
 	self.queue_free()
 
 
-func _apply_scale(scale: Vector3, obj: Node3D):
-	var transform = obj.transform
-	transform.basis = transform.basis.scaled(scale / transform.basis.get_scale())
-	obj.transform = transform
-
-
+func _apply_scale(scale_value: Vector3, obj: Node3D):
+	var target_transform = obj.transform
+	target_transform.basis = target_transform.basis.scaled(
+		scale_value / target_transform.basis.get_scale()
+	)
+	obj.transform = target_transform
 
 
 func _on_body_entered(collider: Node3D) -> void:

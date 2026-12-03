@@ -326,8 +326,8 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 				prop,
 				hit.walls[prop],
 				s.requested_velocity,
-				actor.WALKING_SPEED,
-				actor.PLAYER_PUSH_FORCE
+				actor.walking_speed,
+				actor.player_push_force
 			)
 	var parent := actor.get_parent_node_3d()
 	var room_from_world := Transform3D.IDENTITY
@@ -453,7 +453,7 @@ func _effects(actor: CogitoPlayerAdvanced, tick: Tick, dt: float) -> void:
 	if tick.jump:
 		if actor.stamina_attribute:
 			actor.decrease_attribute("stamina", profile.jump_cost)
-		actor.animationPlayer.play("jump")
+		actor.animation_player.play("jump")
 		if actor.is_local_presentation:
 			CogitoAudio.play_sound(actor.jump_sound)
 	if tick.lethal_landing:
@@ -461,23 +461,23 @@ func _effects(actor: CogitoPlayerAdvanced, tick: Tick, dt: float) -> void:
 	elif tick.damage > 0:
 		actor.decrease_attribute("health", tick.damage)
 	if tick.landing == CogitoMovementStep.Landing.LAND:
-		actor.animationPlayer.play("landing")
+		actor.animation_player.play("landing")
 	if tick.ground_effects:
 		actor._ground_eye(dt)
 		actor._footstep_sounds_system()
 		match tick.cadence_mode:
 			MODE.WALKING:
 				actor.wiggle_current_intensity = (
-					actor.WIGGLE_ON_WALKING_INTENSITY * actor.HEADBOBBLE
+					actor.wiggle_on_walking_intensity * actor.headbobble
 				)
-				actor.wiggle_index += actor.WIGGLE_ON_WALKING_SPEED * dt
+				actor.wiggle_index += actor.wiggle_on_walking_speed * dt
 			MODE.SPRINTING:
 				actor.wiggle_current_intensity = (
-					actor.WIGGLE_ON_SPRINTING_INTENSITY * actor.HEADBOBBLE
+					actor.wiggle_on_sprinting_intensity * actor.headbobble
 				)
-				actor.wiggle_index += actor.WIGGLE_ON_SPRINTING_SPEED * dt
+				actor.wiggle_index += actor.wiggle_on_sprinting_speed * dt
 			MODE.SNEAKING:
-				actor.wiggle_index += actor.WIGGLE_ON_CROUCHING_SPEED * dt
+				actor.wiggle_index += actor.wiggle_on_crouching_speed * dt
 	elif actor.slide_audio_player:
 		actor.slide_audio_player.stop()
 	if _local_audio:

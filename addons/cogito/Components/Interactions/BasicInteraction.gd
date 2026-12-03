@@ -2,14 +2,16 @@ extends InteractionComponent
 
 signal basic_signal
 
-var player_interaction_component : PlayerInteractionComponent
+var player_interaction_component: PlayerInteractionComponent
 
-@onready var parent_node = get_parent() #Grabbing reference to parent
+@onready var parent_node = get_parent()  #Grabbing reference to parent
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	if parent_node.has_signal("object_state_updated"):
 		parent_node.object_state_updated.connect(_on_object_state_change)
+
 
 func interact(_player_interaction_component: PlayerInteractionComponent):
 	player_interaction_component = _player_interaction_component
@@ -17,15 +19,15 @@ func interact(_player_interaction_component: PlayerInteractionComponent):
 		if parent_node.has_method("interact"):
 			parent_node.interact(_player_interaction_component)
 
-		was_interacted_with.emit(interaction_text,input_map_action)
+		was_interacted_with.emit(interaction_text, input_map_action)
 		basic_signal.emit()
-		
+
 	else:
 		if check_attribute(_player_interaction_component):
 			if parent_node.has_method("interact"):
 				parent_node.interact(_player_interaction_component)
 
-			was_interacted_with.emit(interaction_text,input_map_action)
+			was_interacted_with.emit(interaction_text, input_map_action)
 
 
 func _on_object_state_change(_interaction_text: String):
@@ -43,10 +45,14 @@ func get_actions(actor: PlayerInteractionComponent) -> Array[CogitoInteractionAc
 		)
 		actions.append(submit)
 	if (
-		actor and actor.network_interactions and parent_node is CogitoButton
+		actor
+		and actor.network_interactions
+		and parent_node is CogitoButton
 		and parent_node.get_parent().has_method("net_trade")
 	):
-		actions.append(CogitoInteractionAction.new("Sell", self, interact, not is_disabled, &"sell"))
+		actions.append(
+			CogitoInteractionAction.new("Sell", self, interact, not is_disabled, &"sell")
+		)
 	return actions
 
 

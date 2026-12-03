@@ -1,16 +1,21 @@
-## Hearing detection system that transitions to an investigation state once a certain threshold is tripped.
-## This system does not start combat, it just influences npc pathing to make it easier to find the player.
+## Hearing detection system that transitions to an investigation state once a certain threshold is
+## tripped.
+## This system does not start combat, it just influences npc pathing to make it easier to find the
+## player.
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_HearingSystem.svg")
 @tool
-extends Node3D
+
 class_name HearingDetection
+
+extends Node3D
 
 @export_group("Nodepaths")
 ## Reference to the collision shape that defines the hearing radius
 @export var collision_shape: CollisionShape3D
 ## Reference to the parented NPC, easier visually than using get_parent()
 @export var npc: CogitoNPC
-## Texture for visually representing where the current attention target is, this will be a speaker since its hearing
+## Texture for visually representing where the current attention target is, this will be a speaker
+## since its hearing
 @export var attention_target_sprite_texture: Texture2D
 @export var show_attention_target: bool = true
 
@@ -24,8 +29,8 @@ class_name HearingDetection
 	set(new_value):
 		show_hearing_radius = new_value
 		_update_debug_state()
-		
-## Since footsteps will always propagate a sound, 
+
+## Since footsteps will always propagate a sound,
 ## this will make the NPC ignore any sounds that they hear under a certain magnitude (radius)
 @export var ignore_sounds_under_x_magnitude: float = 3
 ## When a player makes noise while being detected this will reduce time to full detection
@@ -42,13 +47,15 @@ class_name HearingDetection
 ## Curve for converting generated noise to suspicion buildup, default is linear
 @export var noise_suspicion_curve: Curve = _linear_curve()
 
-## Current noise suspicion of the player. Maxes out at the threshold 
+## Current noise suspicion of the player. Maxes out at the threshold
 var current_suspicion: float = 0
 ## Delay timer for controlling when the suspicion should start decaying
 var decay_timer: Timer
 var is_decaying: bool = false
 
-## A default linear curve used for the noise_suspicion_curve. Not recommended to be called externally,
+
+## A default linear curve used for the noise_suspicion_curve. Not recommended to be called
+## externally,
 ## instead use the Inspector to modify the existing default curve.
 func _linear_curve() -> Curve:
 	var curve = Curve.new()
@@ -56,19 +63,21 @@ func _linear_curve() -> Curve:
 	curve.min_domain = 0
 	curve.max_value = 10
 	curve.min_value = 0
-	curve.add_point(Vector2(0,0),0,1,0,Curve.TANGENT_LINEAR)
-	curve.add_point(Vector2(10,10),1,0,1,Curve.TANGENT_LINEAR)
+	curve.add_point(Vector2(0, 0), 0, 1, Curve.TANGENT_FREE, Curve.TANGENT_LINEAR)
+	curve.add_point(Vector2(10, 10), 1, 0, Curve.TANGENT_LINEAR, Curve.TANGENT_LINEAR)
 	return curve
-	
+
+
 ## Just updates the state in editor, its a bit buggy though
 func _update_debug_state() -> void:
 	# Clear any existing debug meshes
-	for mesh in find_children("","MeshInstance3D",false):
+	for mesh in find_children("", "MeshInstance3D", false):
 		mesh.free()
 	if show_hearing_radius:
 		generate_debug_mesh()
 	if collision_shape:
 		collision_shape.shape.radius = hearing_radius
+
 
 func _ready() -> void:
 	decay_timer = Timer.new()
@@ -77,34 +86,39 @@ func _ready() -> void:
 	decay_timer.one_shot = true
 	add_child(decay_timer)
 
+
 func generate_debug_mesh():
 	var mesh_instance = MeshInstance3D.new()
 	mesh_instance.name = "HearingRadiusMesh"
 	var sphere = SphereMesh.new()
 	sphere.radius = hearing_radius
-	sphere.height = hearing_radius*2
+	sphere.height = hearing_radius * 2
 	var material = StandardMaterial3D.new()
 	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	material.albedo_color = Color(0,0,1,0.1)
+	material.albedo_color = Color(0, 0, 1, 0.1)
 	sphere.material = material
 	mesh_instance.mesh = sphere
 	add_child(mesh_instance)
 	if Engine.is_editor_hint():
 		mesh_instance.owner = get_tree().edited_scene_root
 
+
 func _process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
-	
+
 	if noise_suspicion_indicator and current_suspicion > 0:
-		noise_suspicion_indicator.update(current_suspicion, suspicion_threshold_before_investigating)
-	
+		noise_suspicion_indicator.update(
+			current_suspicion, suspicion_threshold_before_investigating
+		)
+
 	if decay_timer.is_stopped() and not is_decaying:
 		decay_timer.start()
 	elif is_decaying and current_suspicion > 0:
 		current_suspicion -= delta
-	if current_suspicion <= 0 and npc.current_behaviour == CogitoNPC.BehaviourState.Investigating:
-		npc.try_end_investigation()
+	if current_suspicion <= 0 and npc.current_behaviour == CogitoNPC.BehaviourState.INVESTIGATING:
+		npc._try_end_investigation()
+
 
 func _on_hearing_radius_area_entered(area: Area3D) -> void:
 	if not multiplayer.is_server() or area is not ObjectNoise:
@@ -114,15 +128,18 @@ func _on_hearing_radius_area_entered(area: Area3D) -> void:
 	if npc.perception:
 		if not noise.source_id.is_empty():
 			npc.perception.hear(noise.source_id, noise.global_position, noise.magnitude)
-		if noise.noise_type == ObjectNoise.NoiseType.Impact and not npc.perception.target():
+		if noise.noise_type == ObjectNoise.NoiseType.IMPACT and not npc.perception.target():
 			npc.perception.attention_point(noise.global_position)
 			npc.state_chart.send_event("alerted")
 		return
-	if noise.noise_type == ObjectNoise.NoiseType.Impact:
+	if noise.noise_type == ObjectNoise.NoiseType.IMPACT:
 		generate_attention_target(noise.global_position)
 		npc.state_chart.send_event("alerted")
 	# Otherwise if its a footstep, build up suspicion or ignore if its not loud enough
-	elif noise.magnitude > ignore_sounds_under_x_magnitude and current_suspicion < suspicion_threshold_before_investigating + 0.5:
+	elif (
+		noise.magnitude > ignore_sounds_under_x_magnitude
+		and current_suspicion < suspicion_threshold_before_investigating + 0.5
+	):
 		decay_timer.stop()
 		current_suspicion += noise_suspicion_curve.sample(noise.magnitude)
 	if current_suspicion > suspicion_threshold_before_investigating:
@@ -135,8 +152,8 @@ func reset():
 	noise_suspicion_indicator.update(current_suspicion, suspicion_threshold_before_investigating)
 
 
-func generate_attention_target(position: Vector3):
+func generate_attention_target(target_position: Vector3):
 	var attention_point = CogitoPoint.new(attention_target_sprite_texture, show_attention_target)
 	CogitoLevel.spawn_parent(self).add_child(attention_point)
-	attention_point.global_position = position
+	attention_point.global_position = target_position
 	npc.attention_target = attention_point

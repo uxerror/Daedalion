@@ -51,7 +51,7 @@ func rename_item() -> void:
 func test_legacy_player_fails_after_item_rename() -> void:
 	var state := make_slot("legacy")
 	add_stack(state)
-	var path := manager.legacy_player_file("legacy")
+	var path := manager._legacy_player_file("legacy")
 	assert_int(ResourceSaver.save(state, path)).is_equal(OK)
 	assert_array(Array(ResourceLoader.get_dependencies(path))).contains([item_path])
 	state = null
@@ -68,7 +68,7 @@ func test_uid_wins_after_rename_even_if_old_path_reused() -> void:
 	var replacement := InventoryItemPD.new()
 	replacement.name = "Replacement"
 	assert_int(ResourceSaver.save(replacement, item_path)).is_equal(OK)
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	assert_array(prepared.warnings).is_empty()
 	var stack := prepared.player.player_inventory.inventory_slots[0]
@@ -84,7 +84,7 @@ func test_unknown_uid_uses_original_path() -> void:
 	assert_int(state.write_state("B")).is_equal(OK)
 	state = null
 	ResourceUID.remove_id(item_uid)
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	assert_array(prepared.warnings).is_empty()
 	assert_str(prepared.player.player_quickslots[0].inventory_item.resource_path).is_equal(
@@ -105,7 +105,7 @@ func test_deleted_item_and_quest_leave_other_entries_intact() -> void:
 	assert_int(state.write_state("B")).is_equal(OK)
 	assert_int(DirAccess.remove_absolute(item_path)).is_equal(OK)
 	assert_int(DirAccess.remove_absolute(quest_path)).is_equal(OK)
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	assert_array(prepared.player.player_active_quests).contains_exactly([QUESTS[0]])
 	assert_object(prepared.player.player_inventory.inventory_slots[0]).is_null()
@@ -144,9 +144,9 @@ func test_player_and_scene_data_round_trip() -> void:
 	state.player_currencies = {"coins": Vector2(47, 100)}
 	state.world_dictionary = {&"flag": true, 12: Color.TEAL, "$res": 9223372036854775806}
 	assert_int(state.write_state("B")).is_equal(OK)
-	var digest := FileAccess.get_sha256(manager.player_file("B"))
+	var digest := FileAccess.get_sha256(manager._player_file("B"))
 	assert_int(state.write_state("B")).is_equal(OK)
-	assert_str(FileAccess.get_sha256(manager.player_file("B"))).is_equal(digest)
+	assert_str(FileAccess.get_sha256(manager._player_file("B"))).is_equal(digest)
 
 	var scene := CogitoSceneState.new()
 	scene.saved_nodes = [{"cogito_id": "persist:1", "slot_data": stack, "loot": LOOT}]
@@ -155,7 +155,7 @@ func test_player_and_scene_data_round_trip() -> void:
 	scene.saved_destroyed_nodes = [{"cogito_id": "level:Door", "path": "."}]
 	assert_int(scene.write_state("B", state.player_current_scene)).is_equal(OK)
 
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	assert_array(prepared.warnings).is_empty()
 	var player := prepared.player as CogitoPlayerAdvancedState
@@ -189,13 +189,13 @@ func test_player_and_scene_data_round_trip() -> void:
 func test_legacy_slot_upgrades_all_visited_levels_on_next_save() -> void:
 	var old := make_slot("B")
 	add_stack(old)
-	assert_int(ResourceSaver.save(old, manager.legacy_player_file("B"))).is_equal(OK)
+	assert_int(ResourceSaver.save(old, manager._legacy_player_file("B"))).is_equal(OK)
 	var scene := CogitoSceneState.new()
-	assert_int(ResourceSaver.save(scene, manager.legacy_scene_file("B", "CogitoPlayer"))).is_equal(
+	assert_int(ResourceSaver.save(scene, manager._legacy_scene_file("B", "CogitoPlayer"))).is_equal(
 		OK
 	)
 	scene.saved_nodes = [{"cogito_id": "level:Chest", "inventory_data": old.player_inventory}]
-	assert_int(ResourceSaver.save(scene, manager.legacy_scene_file("B", "Visited"))).is_equal(OK)
+	assert_int(ResourceSaver.save(scene, manager._legacy_scene_file("B", "Visited"))).is_equal(OK)
 	assert_int(await manager.loading_saved_game("B")).is_equal(OK)
 	await get_tree().process_frame
 	assert_int(manager.save_game("B")).is_equal(OK)
@@ -210,11 +210,11 @@ func test_legacy_slot_upgrades_all_visited_levels_on_next_save() -> void:
 			]
 		)
 	)
-	var upgraded := manager.prepare_slot("B")
+	var upgraded := manager._prepare_slot("B")
 	assert_int(upgraded.status).is_equal(manager.SlotStatus.OK)
 	assert_dict(upgraded.player.world_dictionary).is_equal(old.world_dictionary)
 	assert_int(upgraded.player.player_quickslots[0].quantity).is_equal(7)
-	var path := manager.scene_file("B", "Visited")
+	var path := manager._scene_file("B", "Visited")
 	var visited: CogitoSceneState = manager.SaveCodec.new().read(path, "scene")
 	var chest: CogitoInventory = visited.saved_nodes[0].inventory_data
 	var original_item := old.player_quickslots[0].inventory_item
@@ -223,13 +223,13 @@ func test_legacy_slot_upgrades_all_visited_levels_on_next_save() -> void:
 
 func test_unreadable_v2_never_falls_back_to_stale_legacy() -> void:
 	make_slot("B")
-	var path := manager.player_file("B")
+	var path := manager._player_file("B")
 	write_text(path, '{"format":"daedalion-save","version":3,"engine":"4.7","kind":"player"}')
-	var newer := manager.prepare_slot("B")
+	var newer := manager._prepare_slot("B")
 	assert_int(newer.status).is_equal(manager.SlotStatus.BROKEN)
 	assert_str(newer.reason).is_equal("Save from a newer version.")
 	write_text(path, '{"format":')
-	assert_int(manager.prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
+	assert_int(manager._prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
 
 
 func test_missing_pickup_loads_level_and_emits_one_hint() -> void:
@@ -275,7 +275,7 @@ func test_local_resources_restore_storage_properties_and_external_flags() -> voi
 		"live_node": self,
 	}
 	assert_int(state.write_state("B")).is_equal(OK)
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	var restored := prepared.player.world_dictionary
 	assert_bool(restored.has("live_node")).is_false()
@@ -303,7 +303,7 @@ func test_deleted_ammo_in_local_weapon_keeps_surviving_ammo() -> void:
 	state.saved_wieldable_charges = [{"resource": weapon, "charge_current": 3}]
 	assert_int(state.write_state("B")).is_equal(OK)
 	assert_int(DirAccess.remove_absolute(ammo_path)).is_equal(OK)
-	var prepared := manager.prepare_slot("B")
+	var prepared := manager._prepare_slot("B")
 	assert_int(prepared.status).is_equal(manager.SlotStatus.OK)
 	assert_array(prepared.warnings).has_size(1)
 	var restored := prepared.player.player_quickslots[0].inventory_item as WieldableItemPD
@@ -314,8 +314,8 @@ func test_deleted_ammo_in_local_weapon_keeps_surviving_ammo() -> void:
 
 func test_invalid_and_future_scene_headers_mark_slot_broken() -> void:
 	var state := make_slot("B")
-	var path := manager.scene_file("B", state.player_current_scene)
+	var path := manager._scene_file("B", state.player_current_scene)
 	write_text(path, '{"format":"daedalion-save","kind":"scene","engine":"4.7","version":3}')
-	assert_str(manager.prepare_slot("B").reason).is_equal("Save from a newer version.")
+	assert_str(manager._prepare_slot("B").reason).is_equal("Save from a newer version.")
 	write_text(path, '{"format":"daedalion-save","kind":"scene","engine":"4.7","version":2}')
-	assert_int(manager.prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
+	assert_int(manager._prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)

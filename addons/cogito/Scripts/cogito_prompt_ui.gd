@@ -3,7 +3,7 @@ extends Control
 ## Some margin to keep the marker away from the screen's corners.
 const MARGIN = 8
 
-@export var use_spatial_prompt : bool = false
+@export var use_spatial_prompt: bool = false
 
 @onready var camera := get_viewport().get_camera_3d()
 @onready var parent := get_parent()
@@ -26,8 +26,7 @@ func _process(_delta: float) -> void:
 	if interactable == null:
 		visible = false
 		return
-	else:
-		visible = true
+	visible = true
 
 	if not "prompt_pos_mode" in interactable:
 		return
@@ -40,11 +39,11 @@ func _process(_delta: float) -> void:
 
 	var parent_position: Vector3
 	match interactable.prompt_pos_mode:
-		0: # Matching PromptPositionMode.ORIGIN
+		0:  # Matching PromptPositionMode.ORIGIN
 			parent_position = interactable.global_transform.origin
-		1: # Matching PromptPositionMode.MARKER
+		1:  # Matching PromptPositionMode.MARKER
 			parent_position = interactable.prompt_marker.global_transform.origin
-		2: # Matching PromptPositionMode.AABB
+		2:  # Matching PromptPositionMode.AABB
 			parent_position = _get_interactable_center(interactable)
 
 	position = _convert_3d_pos_to_2d_pos(_display_offset(interactable) * parent_position)
@@ -92,7 +91,6 @@ func _convert_3d_pos_to_2d_pos(parent_position: Vector3) -> Vector2:
 	if viewport is Window and viewport.content_scale_size > Vector2i.ZERO:
 		viewport_base_size = viewport.content_scale_size
 
-
 	# We need to handle the axes differently.
 	# For the screen's X axis, the projected position is useful to us,
 	# but we need to force it to the side if it's also behind.
@@ -108,33 +106,34 @@ func _convert_3d_pos_to_2d_pos(parent_position: Vector3) -> Vector2:
 	# the correct position using difference of the X axis Euler angles
 	# (up/down rotation) and the ratio of that with the camera's FOV.
 	# This will be slightly off from the theoretical "ideal" position.
-	if is_behind or unprojected_position.x < MARGIN or \
-			unprojected_position.x > viewport_base_size.x - MARGIN:
+	if (
+		is_behind
+		or unprojected_position.x < MARGIN
+		or unprojected_position.x > viewport_base_size.x - MARGIN
+	):
 		var look := camera_transform.looking_at(parent_position, Vector3.UP)
 		var diff := angle_difference(look.basis.get_euler().x, camera_transform.basis.get_euler().x)
 		unprojected_position.y = viewport_base_size.y * (0.5 + (diff / deg_to_rad(camera.fov)))
 
-	var _2d_pos = Vector2(
-			clamp(unprojected_position.x, MARGIN, viewport_base_size.x - MARGIN),
-			clamp(unprojected_position.y, MARGIN, viewport_base_size.y - MARGIN)
+	var screen_pos = Vector2(
+		clamp(unprojected_position.x, MARGIN, viewport_base_size.x - MARGIN),
+		clamp(unprojected_position.y, MARGIN, viewport_base_size.y - MARGIN)
 	)
-	return _2d_pos
+	return screen_pos
 
 
 func _get_interactable_center(node: Node) -> Vector3:
 	var aabb: AABB = _get_node_aabb(node)
 	if aabb != AABB():
 		return aabb.get_center()
-	else:
-		# Fallback: usa a origem se não houver geometria visual
-		return node.global_transform.origin
+	# Fallback: usa a origem se não houver geometria visual
+	return node.global_transform.origin
 
 
 func _get_node_aabb(node: Node) -> AABB:
 	if node is VisualInstance3D:
 		var local_aabb: AABB = node.get_aabb()
 		if local_aabb.size != Vector3.ZERO:
-
 			var transform: Transform3D = node.global_transform
 			var global_aabb: AABB = transform * local_aabb
 			return global_aabb

@@ -87,7 +87,7 @@ func _lane(lane: String) -> void:
 	var driver := Route.new()
 	driver.lane = lane
 	actor.input_source = driver
-	actor.CAN_CLIMB_LEDGE = false
+	actor.can_climb_ledge = false
 	if lane == "tired":
 		actor.stamina_attribute.value_current = 5.05
 	endpoint.npcs.set_script(NoiseRecorder)

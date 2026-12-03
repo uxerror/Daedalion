@@ -1,9 +1,12 @@
-## Sight detection system that transitions to an investigation state once a certain threshold is tripped,
+## Sight detection system that transitions to an investigation state once a certain threshold is
+## tripped,
 ## then combat state once the second threshold is tripped.
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_SightSystem.svg")
 @tool
-extends Node3D
+
 class_name SightDetection
+
+extends Node3D
 
 const DebugLineScript := preload("res://addons/cogito/Scripts/debug_line.gd")
 
@@ -13,7 +16,8 @@ const DebugLineScript := preload("res://addons/cogito/Scripts/debug_line.gd")
 @export var cone_collider: CollisionShape3D
 ## Reference to the parented NPC, easier visually than using get_parent()
 @export var npc: CogitoNPC
-## Texture for visually representing where the current attention target is, this will be an eye since its sight
+## Texture for visually representing where the current attention target is, this will be an eye
+## since its sight
 @export var attention_target_sprite_texture: Texture2D
 ## Shows relevant info about the current sight indicator state
 @export var show_debug_info: bool = false
@@ -21,7 +25,8 @@ const DebugLineScript := preload("res://addons/cogito/Scripts/debug_line.gd")
 @export_group("Suspicion Build-Up")
 ## Visual indicator for showing an NPCs sight suspicion buildup
 @export var sight_suspicion_indicator: DetectionIndicator
-## The threshold point at which an NPC starts investigating. Suspicion buildup becomes a lot faster in this state.
+## The threshold point at which an NPC starts investigating. Suspicion buildup becomes a lot faster
+## in this state.
 @export var investigation_threshold: float = 3
 ## The threshold point at which the NPC enters a combat state
 @export var aggro_threshold: float = 5
@@ -41,10 +46,12 @@ const DebugLineScript := preload("res://addons/cogito/Scripts/debug_line.gd")
 ## If the player does not use a visibility attribute, this value is ignored.
 @export_range(0, 100) var minimum_visibility: int = 30
 
-## The square sight range radius vector in metres per axis. Players in this collider will be detectable if they can be hit by the detection raycast.
+## The square sight range radius vector in metres per axis. Players in this collider will be
+## detectable if they can be hit by the detection raycast.
 @export var sight_range_cone: Vector3 = Vector3(10, 10, 15)
 ## Shows the raycast if the player is seen by the sight detection system
 @export var show_detection_line: bool = false
+
 var debug_line: DebugLineScript
 
 ## Current suspicion of the player
@@ -65,6 +72,7 @@ var nodes_inside_cone: Array = []
 
 var behaviour = CogitoNPC.BehaviourState
 
+
 ## A default linear curve used for the visiblity modifier. Not recommended to be called externally,
 ## instead use the Inspector to modify the existing default curve.
 static func _linear_curve() -> Curve:
@@ -73,9 +81,10 @@ static func _linear_curve() -> Curve:
 	curve.min_domain = 0
 	curve.max_value = 1
 	curve.min_value = 0
-	curve.add_point(Vector2(0,0),0,1,0,Curve.TANGENT_LINEAR)
-	curve.add_point(Vector2(100,1),1,0,1,Curve.TANGENT_LINEAR)
+	curve.add_point(Vector2(0, 0), 0, 1, Curve.TANGENT_FREE, Curve.TANGENT_LINEAR)
+	curve.add_point(Vector2(100, 1), 1, 0, Curve.TANGENT_LINEAR, Curve.TANGENT_LINEAR)
 	return curve
+
 
 func _ready() -> void:
 	if show_detection_line and not CogitoNet.is_online() and multiplayer.is_server():
@@ -94,40 +103,55 @@ func create_decay_timer():
 	add_child(decay_timer)
 
 
-## Generates a square cone based on the Sight Range Cone vector formed of a 5 point triangular shape along the axes
+## Generates a square cone based on the Sight Range Cone vector formed of a 5 point triangular shape
+## along the axes
 func generate_sight_range_collider():
 	var sight_cone = ConvexPolygonShape3D.new()
-	sight_cone.points.append(Vector3(0,0,0)) # Start point
-	sight_cone.points.append(Vector3(-sight_range_cone.x,sight_range_cone.y, sight_range_cone.z)) # Top Left
-	sight_cone.points.append(Vector3(sight_range_cone.x,sight_range_cone.y, sight_range_cone.z)) # Top Right
-	sight_cone.points.append(Vector3(sight_range_cone.x,-sight_range_cone.y, sight_range_cone.z)) # Bottom Right
-	sight_cone.points.append(Vector3(-sight_range_cone.x,-sight_range_cone.y, sight_range_cone.z)) # Bottom Left
+	sight_cone.points.append(Vector3(0, 0, 0))  # Start point
+	# Top Left
+	sight_cone.points.append(Vector3(-sight_range_cone.x, sight_range_cone.y, sight_range_cone.z))
+	# Top Right
+	sight_cone.points.append(Vector3(sight_range_cone.x, sight_range_cone.y, sight_range_cone.z))
+	# Bottom Right
+	sight_cone.points.append(Vector3(sight_range_cone.x, -sight_range_cone.y, sight_range_cone.z))
+	# Bottom Left
+	sight_cone.points.append(Vector3(-sight_range_cone.x, -sight_range_cone.y, sight_range_cone.z))
 	cone_collider.shape = sight_cone
+
 
 func _physics_process(delta: float) -> void:
 	if Engine.is_editor_hint():
 		return
-	
+
 	# Disable processing if the npc is currently in combat
-	if npc.in_state([behaviour.Chasing, behaviour.Attacking]):
+	if npc.in_state([behaviour.CHASING, behaviour.ATTACKING]):
 		return
-	
+
 	update_suspicion_indicator()
-	
-	for	node in nodes_inside_cone:
+
+	for node in nodes_inside_cone:
 		if node is CogitoPlayer and npc.response_to_player != "Hostile":
 			continue
 		if fire_raycast_at(node):
 			decay_timer.stop()
 			is_decaying = false
 			# Get the initial buildup amount based on current npc state
-			var initial_amount = (buildup_to_investigation_rate if npc.in_state([behaviour.Patrolling, behaviour.Idle]) else buildup_to_aggro_rate)
+			var initial_amount = (
+				buildup_to_investigation_rate
+				if npc.in_state([behaviour.PATROLLING, behaviour.IDLE])
+				else buildup_to_aggro_rate
+			)
 			# Get the final amount by factoring distance to the target as well as visibility * deltatime
-			var amount = initial_amount * get_distance_modifier_to(node) * get_visibility_modifier(node) * delta
+			var amount = (
+				initial_amount
+				* get_distance_modifier_to(node)
+				* get_visibility_modifier(node)
+				* delta
+			)
 			current_suspicion = clamp(current_suspicion + amount, 0, aggro_threshold + 0.5)
-	
+
 	decay_suspicion(delta)
-	
+
 	state_trigger_checks()
 
 
@@ -145,8 +169,8 @@ func decay_suspicion(delta):
 		decay_timer.start()
 	elif is_decaying and current_suspicion > 0:
 		current_suspicion -= (suspicion_decay_rate * delta)
-	if current_suspicion <= 0 and npc.in_state([behaviour.Investigating]):
-		npc.try_end_investigation()
+	if current_suspicion <= 0 and npc.in_state([behaviour.INVESTIGATING]):
+		npc._try_end_investigation()
 
 
 ## Updates the suspicion indicator if configured to this detection system
@@ -162,11 +186,19 @@ func update_suspicion_indicator():
 
 ## Check current suspicion against the thresholds and trigger state changes if they're hit
 func state_trigger_checks():
-	if current_suspicion >= aggro_threshold and ref_to_player and npc.in_state([behaviour.Investigating]):
+	if (
+		current_suspicion >= aggro_threshold
+		and ref_to_player
+		and npc.in_state([behaviour.INVESTIGATING])
+	):
 		current_suspicion = investigation_threshold
 		npc.attention_target = ref_to_player
 		npc.state_chart.send_event("chase")
-	elif current_suspicion >= investigation_threshold and ref_to_player and npc.in_state([behaviour.Idle, behaviour.Patrolling, behaviour.Alerted]):
+	elif (
+		current_suspicion >= investigation_threshold
+		and ref_to_player
+		and npc.in_state([behaviour.IDLE, behaviour.PATROLLING, behaviour.ALERTED])
+	):
 		generate_attention_target(ref_to_player.global_position)
 		npc.state_chart.send_event("investigate")
 
@@ -174,13 +206,13 @@ func state_trigger_checks():
 func get_distance_modifier_to(node: Node3D) -> float:
 	var cone_magnitude = sight_range_cone.length_squared()
 	var distance_to = npc.global_position.distance_squared_to(node.global_position)
-	return lerp(1.0, max_distance_multiplier, distance_to/cone_magnitude)
+	return lerp(1.0, max_distance_multiplier, distance_to / cone_magnitude)
 
 
 func get_visibility_modifier(node: Node3D) -> float:
 	if node is not CogitoPlayer:
 		return 1.0
-	elif node.visibility_attribute:
+	if node.visibility_attribute:
 		return visibility_modifier_curve.sample(node.visibility_attribute.value_current)
 	return 1.0
 
@@ -190,7 +222,10 @@ func get_visibility_modifier(node: Node3D) -> float:
 func fire_raycast_at(node: Node3D) -> bool:
 	# Get the space state of the world, construct a ray to fire from the npc to the spotted target
 	var space_state = get_world_3d().direct_space_state
-	var query = PhysicsRayQueryParameters3D.create(npc.head.global_position, node.head.global_position if node is CogitoPlayer else node.global_position)
+	var query = PhysicsRayQueryParameters3D.create(
+		npc.head.global_position,
+		node.head.global_position if node is CogitoPlayer else node.global_position
+	)
 	query.exclude = [self, detection_area.get_rid()]
 	var result = space_state.intersect_ray(query)
 	# If the raycast hits a player, check that they are visible via attribute
@@ -202,27 +237,29 @@ func fire_raycast_at(node: Node3D) -> bool:
 		var object: CogitoObject = last_raycasted_target as CogitoObject
 		if object:
 			for interaction_component: InteractionComponent in object.interaction_nodes:
-				if interaction_component is CogitoCarryableComponent and interaction_component.is_being_carried and interaction_component.carrier is CogitoPlayer:
-					var player: CogitoPlayer = interaction_component.carrier as CogitoPlayer
-					return _fire_raycast_at_player_result(player.global_position, player)
+				if (
+					interaction_component is CogitoCarryableComponent
+					and interaction_component.is_being_carried
+					and interaction_component.carrier is CogitoPlayer
+				):
+					var carrier := interaction_component.carrier as CogitoPlayer
+					return _fire_raycast_at_player_result(carrier.global_position, carrier)
 		player_sight_collision_point = Vector3.ZERO
 		return false
-	else:
-		var player: CogitoPlayer = last_raycasted_target as CogitoPlayer
-		return _fire_raycast_at_player_result(result["position"], player)
-	
-	return false
+	var player: CogitoPlayer = last_raycasted_target as CogitoPlayer
+	return _fire_raycast_at_player_result(result["position"], player)
 
 
-func _fire_raycast_at_player_result(position: Vector3, player: CogitoPlayer) -> bool:
-	player_sight_collision_point = position
+func _fire_raycast_at_player_result(hit_position: Vector3, player: CogitoPlayer) -> bool:
+	player_sight_collision_point = hit_position
 	if show_detection_line and debug_line:
-		debug_line.draw_3d_line(npc.head.global_position, player.global_position, Color(1,0,0), 0.1)
+		debug_line.draw_3d_line(
+			npc.head.global_position, player.global_position, Color(1, 0, 0), 0.1
+		)
 	ref_to_player = player
 	if ref_to_player.visibility_attribute:
 		return ref_to_player.visibility_attribute.value_current >= minimum_visibility
-	else:
-		return true
+	return true
 
 
 func reset():
@@ -247,8 +284,8 @@ func on_body_exited(body: Node3D):
 		nodes_inside_cone.erase(body)
 
 
-func generate_attention_target(position: Vector3):
+func generate_attention_target(target_position: Vector3):
 	var attention_point = CogitoPoint.new(attention_target_sprite_texture, show_debug_info)
 	CogitoLevel.spawn_parent(self).add_child(attention_point)
-	attention_point.global_position = position
+	attention_point.global_position = target_position
 	npc.attention_target = attention_point

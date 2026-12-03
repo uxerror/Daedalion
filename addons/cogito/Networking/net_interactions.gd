@@ -68,7 +68,7 @@ func forget(peer: int) -> void:
 
 func _seat_for(component: InteractionComponent) -> CogitoSittable:
 	var seat := component.get_parent() as CogitoSittable if component else null
-	return seat if seat and seat.BasicInteraction == component else null
+	return seat if seat and seat.basic_interaction == component else null
 
 
 ## Text for a local HUD. No attribute check here can spend effects or address a player.

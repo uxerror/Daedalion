@@ -46,7 +46,7 @@ func _physics_process(_delta: float) -> void:
 	if pending.is_empty():
 		return
 	var actor := probe.avatar.actor
-	if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.Idle:
+	if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.IDLE:
 		settled_ticks += 1
 	else:
 		settled_ticks = 0

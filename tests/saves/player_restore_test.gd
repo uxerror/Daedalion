@@ -28,7 +28,7 @@ func before_test() -> void:
 	_player = (load(LEVEL) as PackedScene).instantiate()
 	_player.inventory_data = _player.inventory_data.duplicate(true)
 	get_tree().current_scene.add_child(_player)
-	manager._current_scene_path = LEVEL
+	manager.current_scene_path = LEVEL
 	await get_tree().process_frame
 
 
@@ -69,7 +69,7 @@ func test_magazines_and_equipped_ammo_survive_load() -> void:
 	for gun in guns:
 		gun.charge_current = 0
 		gun.current_ammo_type = 1 - gun.current_ammo_type
-	manager.load_player_state(_player, "A")
+	manager._load_player_state(_player, "A")
 	await get_tree().process_frame
 	for i in 2:
 		assert_int(guns[i].current_ammo_type).is_equal(i)
@@ -96,7 +96,7 @@ func test_zero_health_refreshes_ui_without_damage_or_second_death() -> void:
 	var observed: Array[float] = []
 	_player.player_state_loaded.connect(func() -> void: observed.append(health.value_current))
 	for _repeat in 2:
-		manager.load_player_state(_player, "A")
+		manager._load_player_state(_player, "A")
 	assert_array(observed).contains_exactly([0.0, 0.0])
 	assert_float(health.value_max).is_equal(135.0)
 	assert_bool(_player.is_dead).is_true()
@@ -152,10 +152,10 @@ func test_quest_groups_and_flags_restore_without_audio_or_transitions() -> void:
 	assert_array(order.checked_groups).contains_exactly([1, 1, 1])
 	objective.completion_flags = [condition]
 	assert_array(CogitoQuestManager.active.quests).contains_exactly([quest])
-	assert_int(quest.quest_state).is_equal(CogitoQuest.QuestState.Active)
-	assert_int(completed.quest_state).is_equal(CogitoQuest.QuestState.Completed)
-	assert_int(failed.quest_state).is_equal(CogitoQuest.QuestState.Failed)
-	assert_int(objective.objective_state).is_equal(CogitoQuestObjective.ObjectiveState.Completed)
+	assert_int(quest.quest_state).is_equal(CogitoQuest.QuestState.ACTIVE)
+	assert_int(completed.quest_state).is_equal(CogitoQuest.QuestState.COMPLETED)
+	assert_int(failed.quest_state).is_equal(CogitoQuest.QuestState.FAILED)
+	assert_int(objective.objective_state).is_equal(CogitoQuestObjective.ObjectiveState.COMPLETED)
 	assert_dict(_player.saved_quest_progression).is_equal({"old_counter": 7})
 	# A v2 snapshot preserves sticky progress even after its flag changes.
 	manager._current_world_dict.door_open = false
@@ -163,12 +163,12 @@ func test_quest_groups_and_flags_restore_without_audio_or_transitions() -> void:
 	assert_int(saved.write_state("A")).is_equal(OK)
 	legacy.world_dictionary.clear()
 	manager._apply_player_state(_player, legacy)
-	assert_int(objective.objective_state).is_equal(CogitoQuestObjective.ObjectiveState.Active)
-	manager.load_player_state(_player, "A")
+	assert_int(objective.objective_state).is_equal(CogitoQuestObjective.ObjectiveState.ACTIVE)
+	manager._load_player_state(_player, "A")
 	var loaded := CogitoQuestManager.active.quests[0]
-	assert_int(loaded.quest_state).is_equal(CogitoQuest.QuestState.Active)
+	assert_int(loaded.quest_state).is_equal(CogitoQuest.QuestState.ACTIVE)
 	var progress := loaded.quest_objectives[0].objective_state
-	assert_int(progress).is_equal(CogitoQuestObjective.ObjectiveState.Completed)
+	assert_int(progress).is_equal(CogitoQuestObjective.ObjectiveState.COMPLETED)
 	assert_dict(manager._current_world_dict).is_equal({"door_open": false})
 	CogitoAudio.child_entered_tree.disconnect(observe_audio)
 	assert_array(sounds).is_empty()
@@ -185,7 +185,7 @@ func test_lost_ammo_before_selected_type_does_not_shift_magazine_again() -> void
 	var state := _snapshot()
 	assert_int(state.write_state("A")).is_equal(OK)
 	assert_int(DirAccess.remove_absolute(lost_path)).is_equal(OK)
-	manager.load_player_state(_player, "A")
+	manager._load_player_state(_player, "A")
 	var restored := _player.inventory_data.inventory_slots[0].inventory_item as WieldableItemPD
 	assert_object(restored.get_current_ammo()).is_same(PISTOL.ammo_types[0])
 	assert_int(restored.current_ammo_type).is_zero()

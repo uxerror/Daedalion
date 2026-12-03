@@ -1,18 +1,20 @@
 extends Area3D
 
 ### Level scene to transition to
-@export var target_scene : PackedScene = null
+@export var target_scene: PackedScene = null
 ## Level scene to transition to
-@export_file("*.tscn") var target_scene_path : String
-## Name of connector node the player should transition to in target scene. This node needs to exist in the target scene and has to be added to the connector array of the target scene cogito_scene script.
-@export var target_connector : String
+@export_file("*.tscn") var target_scene_path: String
+## Name of connector node the player should transition to in target scene. This node needs to exist
+## in the target scene and has to be added to the connector array of the target scene cogito_scene
+## script.
+@export var target_connector: String
 
 
 func _ready():
 	body_entered.connect(_on_body_entered)
 	body_exited.connect(_on_body_exited)
-	
-	
+
+
 func _on_body_entered(body: Node3D):
 	if body is CogitoPlayerAdvanced and body.network_movement_only:
 		var root := CogitoLevel.hosted_root(self)
@@ -21,10 +23,10 @@ func _on_body_entered(body: Node3D):
 		return
 	if body is not CogitoPlayer:
 		return
-	
+
 	transition_to_next_scene()
 
-	
+
 func _on_body_exited(body: Node3D):
 	if body.has_meta(&"travel_arrival_zones"):
 		var root := CogitoLevel.hosted_root(self)

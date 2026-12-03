@@ -182,7 +182,7 @@ func test_hidden_first_visible_second_search_and_reacquire() -> void:
 	assert_bool(memory.candidates.has(b)).is_false()
 	assert_str(memory.target_id).is_empty()
 	assert_vector(memory.last_known).is_equal_approx(last, Vector3.ONE * 0.05)
-	assert_int(_guard.current_behaviour).is_equal(BEHAVIOUR.Searching)
+	assert_int(_guard.current_behaviour).is_equal(BEHAVIOUR.SEARCHING)
 	_ada.position = _guard.position - _guard.global_basis.z * 3.5
 	await _ticks(30)
 	assert_str(memory.target_id).is_equal(a)
@@ -206,7 +206,7 @@ func test_one_authoritative_shot_one_mp5_hit_and_one_event_per_listener(
 ) -> void:
 	_stage()
 	if projectile:
-		_guard.weapon.attack_type = NpcWieldable.AttackType.Projectile
+		_guard.weapon.attack_type = NpcWieldable.AttackType.PROJECTILE
 	_guard.weapon.firing_cooldown = 100
 	await _ticks(25)
 	var health: CogitoHealthAttribute = _ben.player_attributes.health
@@ -274,7 +274,7 @@ func test_departed_target_last_known_and_listener_interest_reentry(
 	await _ticks(3)
 	assert_bool(_guard.perception.candidates.has(id)).is_false()
 	assert_vector(_guard.perception.last_known).is_equal_approx(last, Vector3.ONE * 0.05)
-	assert_int(_guard.current_behaviour).is_equal(BEHAVIOUR.Searching)
+	assert_int(_guard.current_behaviour).is_equal(BEHAVIOUR.SEARCHING)
 
 
 func _requested_music(npc: CogitoNPC) -> bool:

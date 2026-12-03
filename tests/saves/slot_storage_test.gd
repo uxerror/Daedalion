@@ -35,7 +35,7 @@ func seed_overwrite() -> void:
 	assert_int(manager.save_game("2")).is_equal(OK)
 	manager._current_world_dict["generation"] = "new"
 	manager._screenshot_to_save.fill(Color.RED)
-	assert_int(DirAccess.remove_absolute(manager.scene_file("temp", "B"))).is_equal(OK)
+	assert_int(DirAccess.remove_absolute(manager._scene_file("temp", "B"))).is_equal(OK)
 	write_scene("temp", "C", "new")
 
 
@@ -48,14 +48,14 @@ func test_overwrite_publishes_exact_set_and_new_preview() -> void:
 	seed_overwrite()
 	assert_int(manager.save_game(TARGET)).is_equal(OK)
 	restart_storage()
-	var slot := manager.prepare_slot(TARGET)
+	var slot := manager._prepare_slot(TARGET)
 	assert_int(slot.status).is_equal(manager.SlotStatus.OK)
 	assert_str(slot.player.world_dictionary["generation"]).is_equal("new")
 	assert_str(manager.get_last_saved_slot()).is_equal(TARGET)
 	assert_int(file_hashes(TARGET).size()).is_equal(4)
-	assert_bool(FileAccess.file_exists(manager.scene_file(TARGET, "B"))).is_false()
-	assert_str(FileAccess.get_sha256(manager.scene_file(TARGET, "C"))).is_equal(
-		FileAccess.get_sha256(manager.scene_file("temp", "C"))
+	assert_bool(FileAccess.file_exists(manager._scene_file(TARGET, "B"))).is_false()
+	assert_str(FileAccess.get_sha256(manager._scene_file(TARGET, "C"))).is_equal(
+		FileAccess.get_sha256(manager._scene_file("temp", "C"))
 	)
 	var image := Image.load_from_file(slot.player.player_state_screenshot_file)
 	assert_object(image).is_not_null()
@@ -89,7 +89,7 @@ func test_io_failure_preserves_generation_and_index(
 	assert_str(manager._active_slot).is_equal("2")
 	restart_storage()
 	assert_dict(file_hashes(TARGET)).is_equal(old_generation)
-	assert_int(manager.prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
+	assert_int(manager._prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
 	assert_str(FileAccess.get_sha256(manager.saves_data_file_path)).is_equal(index_hash)
 
 
@@ -106,7 +106,7 @@ func test_restart_retries_failed_rollback() -> void:
 	restart_storage()
 	assert_dict(file_hashes(TARGET)).is_equal(old_generation)
 	assert_str(manager.get_last_saved_slot()).is_equal("2")
-	assert_int(manager.prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
+	assert_int(manager._prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
 
 
 func test_crash_between_directory_and_index_commits() -> void:
@@ -115,12 +115,12 @@ func test_crash_between_directory_and_index_commits() -> void:
 		return operation in ["publish index", "withdraw publication"]
 	assert_int(manager.save_game(TARGET)).is_not_equal(OK)
 	restart_storage()
-	var slot := manager.prepare_slot(TARGET)
+	var slot := manager._prepare_slot(TARGET)
 	assert_int(slot.status).is_equal(manager.SlotStatus.OK)
 	assert_str(slot.player.world_dictionary["generation"]).is_equal("new")
 	assert_int(file_hashes(TARGET).size()).is_equal(4)
-	assert_bool(FileAccess.file_exists(manager.scene_file(TARGET, "B"))).is_false()
-	assert_bool(FileAccess.file_exists(manager.scene_file(TARGET, "C"))).is_true()
+	assert_bool(FileAccess.file_exists(manager._scene_file(TARGET, "B"))).is_false()
+	assert_bool(FileAccess.file_exists(manager._scene_file(TARGET, "C"))).is_true()
 	assert_str(manager.get_last_saved_slot()).is_equal("2")
 
 
@@ -129,7 +129,7 @@ func test_new_slot_recovers_only_sealed_staging() -> void:
 	var root := manager.cogito_state_dir
 	assert_int(DirAccess.rename_absolute(root + "draft", root + ".writing-1")).is_equal(OK)
 	restart_storage()
-	assert_int(manager.prepare_slot(TARGET).status).is_equal(manager.SlotStatus.EMPTY)
+	assert_int(manager._prepare_slot(TARGET).status).is_equal(manager.SlotStatus.EMPTY)
 	make_slot("sealed")
 	write_scene("sealed", "CogitoPlayer", "complete")
 	var sealed := file_hashes("sealed")
@@ -138,7 +138,7 @@ func test_new_slot_recovers_only_sealed_staging() -> void:
 	assert_int(manager.storage.recover_all()).is_not_equal(OK)
 	restart_storage()
 	assert_dict(file_hashes(TARGET)).is_equal(sealed)
-	assert_int(manager.prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
+	assert_int(manager._prepare_slot(TARGET).status).is_equal(manager.SlotStatus.OK)
 
 
 func test_invalid_index_aborts_overwrite() -> void:
@@ -148,7 +148,7 @@ func test_invalid_index_aborts_overwrite() -> void:
 	config.set_value("save", "slots", 42)
 	assert_int(config.save(manager.saves_data_file_path)).is_equal(OK)
 	var index_hash := FileAccess.get_sha256(manager.saves_data_file_path)
-	assert_bool(manager.is_saved_slots_empty()).is_false()
+	assert_bool(manager._is_saved_slots_empty()).is_false()
 	assert_int(manager.save_game(TARGET)).is_not_equal(OK)
 	restart_storage()
 	assert_dict(file_hashes(TARGET)).is_equal(old_generation)
@@ -159,14 +159,14 @@ func test_autosave_keeps_fresh_current_scene() -> void:
 	start_level()
 	write_scene("temp", "A", "stale")
 	write_scene("temp", "C", "visited")
-	var stale := FileAccess.get_sha256(manager.scene_file("temp", "A"))
+	var stale := FileAccess.get_sha256(manager._scene_file("temp", "A"))
 	assert_int(manager._save_autosave_state()).is_equal(OK)
 	var autosave := CogitoGlobals.cogito_settings.auto_save_name
-	var slot := manager.prepare_slot(autosave)
+	var slot := manager._prepare_slot(autosave)
 	assert_int(slot.status).is_equal(manager.SlotStatus.OK)
 	assert_array(slot.scene.saved_states).is_empty()
-	assert_str(FileAccess.get_sha256(manager.scene_file(autosave, "A"))).is_not_equal(stale)
-	assert_str(FileAccess.get_sha256(manager.scene_file(autosave, "C"))).is_equal(
-		FileAccess.get_sha256(manager.scene_file("temp", "C"))
+	assert_str(FileAccess.get_sha256(manager._scene_file(autosave, "A"))).is_not_equal(stale)
+	assert_str(FileAccess.get_sha256(manager._scene_file(autosave, "C"))).is_equal(
+		FileAccess.get_sha256(manager._scene_file("temp", "C"))
 	)
 	assert_str(manager.get_last_saved_slot()).is_empty()

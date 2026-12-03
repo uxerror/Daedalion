@@ -327,7 +327,7 @@ func _observe_ledge(
 		return
 	var swim := s.mode == MODE.SWIMMING
 	var takeoff := s.on_floor and s.mode in [MODE.IDLE, MODE.WALKING, MODE.SPRINTING]
-	if not swim and (not _actor.CAN_CLIMB_LEDGE or (s.mode != MODE.JUMPING and not takeoff)):
+	if not swim and (not _actor.can_climb_ledge or (s.mode != MODE.JUMPING and not takeoff)):
 		return
 	if not swim and s.posture == CogitoMovementState.Posture.CROUCHING:
 		return

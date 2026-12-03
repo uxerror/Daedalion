@@ -1,27 +1,31 @@
 extends CogitoWieldable
 
+const POOL_SIZE := 50
+
 @export_group("Pistol Settings")
 ## Path to the projectile prefab scene
-@export var projectile_prefab : Array[PackedScene]
+@export var projectile_prefab: Array[PackedScene]
 ## Speed the projectile spawns with
-@export var projectile_velocity : float
-## Node the projectile spawns at
-@onready var bullet_point = %Bullet_Point
+@export var projectile_velocity: float
 
 ## The Field Of View change when aiming down sight. In degrees.
 @export var ads_fov = 65
-@export var default_position : Vector3
+@export var default_position: Vector3
 
 @export_group("Audio")
-@export var sound_primary_use : AudioStream
-@export var sound_secondary_use : AudioStream
-@export var sound_reload : AudioStream
+@export var sound_primary_use: AudioStream
+@export var sound_secondary_use: AudioStream
+@export var sound_reload: AudioStream
 
-const POOL_SIZE := 50
 var projectile_pool := []
+
+var inventory_item_reference: WieldableItemPD
+
 var _last_index := -1
 
-var inventory_item_reference : WieldableItemPD
+## Node the projectile spawns at
+@onready var bullet_point = %Bullet_Point
+
 
 func _ready() -> void:
 	super._ready()
@@ -55,37 +59,44 @@ func get_projectile() -> CogitoProjectile:
 	return projectile_pool[_last_index]
 
 
-# This gets called by player interaction compoment when the wieldable is equipped and primary action is pressed
-func action_primary(_passed_item_reference : InventoryItemPD, _is_released: bool):
+# This gets called by player interaction compoment when the wieldable is equipped and primary action
+# is pressed
+func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool):
 	inventory_item_reference = _passed_item_reference
-	
+
 	if _is_released:
 		return
-	
+
 	# Not firing if animation player is playing. This enforces fire rate.
 	if animation_player.is_playing():
 		return
-	
-	if inventory_item_reference.charge_current <= 0: # Can't fire if empty + send hint.
+
+	if inventory_item_reference.charge_current <= 0:  # Can't fire if empty + send hint.
 		inventory_item_reference.send_empty_hint()
 		return
-	
+
 	# Sound and animation
 	animation_player.play(anim_action_primary)
 	if audio_stream_player_3d and sound_primary_use:
 		audio_stream_player_3d.stream = sound_primary_use
 		audio_stream_player_3d.play()
-	
-	_passed_item_reference.subtract(1) #Reducing ammo count
-	
+
+	_passed_item_reference.subtract(1)  #Reducing ammo count
+
 	# Gettting camera_collision pos from player interaction component:
-	var _camera_collision = player_interaction_component.wieldables.get_camera_collision()
-	var direction = (_camera_collision - bullet_point.get_global_transform().origin).normalized()
-	
+	var camera_collision = player_interaction_component.wieldables.get_camera_collision()
+	var direction = (camera_collision - bullet_point.get_global_transform().origin).normalized()
+
 	# Spawning projectile
 	var projectile = get_projectile()
 	bullet_point.add_child(projectile)
-	projectile.set_global_position(Vector3(bullet_point.global_position.x,bullet_point.global_position.y,bullet_point.global_position.z))
+	projectile.set_global_position(
+		Vector3(
+			bullet_point.global_position.x,
+			bullet_point.global_position.y,
+			bullet_point.global_position.z
+		)
+	)
 	projectile.global_transform.basis = bullet_point.global_transform.basis
 	projectile.damage_amount = _passed_item_reference.wieldable_damage
 	projectile.set_linear_velocity(direction * projectile_velocity)
@@ -95,49 +106,54 @@ func action_primary(_passed_item_reference : InventoryItemPD, _is_released: bool
 	projectile.reparent(CogitoLevel.spawn_parent(self))
 
 
-func action_secondary(is_released:bool):
+func action_secondary(is_released: bool):
 	if not player_interaction_component.player.is_local_presentation:
 		return
 	var camera = get_viewport().get_camera_3d()
 	if is_released:
 		# ADS Camera Zoom OUT
 		var tween_cam = get_tree().create_tween()
-		tween_cam.tween_property(camera,"fov", 75, .2)
+		tween_cam.tween_property(camera, "fov", 75, .2)
 		var tween_pistol = get_tree().create_tween()
-		tween_pistol.tween_property(self,"position", default_position, .2)
-		
+		tween_pistol.tween_property(self, "position", default_position, .2)
+
 		# Re-activating crosshair
 		player_interaction_component.update_crosshair.emit(true)
 	else:
 		# ADS Camera Zoom IN
 		var tween_cam = get_tree().create_tween()
-		tween_cam.tween_property(camera,"fov", ads_fov, .2)
+		tween_cam.tween_property(camera, "fov", ads_fov, .2)
 		var tween_pistol = get_tree().create_tween()
-		tween_pistol.tween_property(self,"position", Vector3(0,default_position.y,default_position.z), .2)
-		
+		tween_pistol.tween_property(
+			self, "position", Vector3(0, default_position.y, default_position.z), .2
+		)
+
 		# Deactivating crosshair
 		player_interaction_component.update_crosshair.emit(false)
 
 
 # Function called when wieldable reload is attempted
 func reload() -> bool:
-	if !super.reload(): return false
+	if !super.reload():
+		return false
 	animation_player.play(anim_reload)
 	if audio_stream_player_3d and sound_reload:
 		audio_stream_player_3d.stream = sound_reload
 		audio_stream_player_3d.play()
-		
+
 	return true
+
 
 func set_ammo_type(index: int) -> void:
 	current_ammo_type = index
 	build_projectile_pool()
+
 
 # Function called when wieldable change ammo is attempted
 func change_ammo() -> void:
 	if animation_player.is_playing():
 		player_interaction_component.send_hint(null, tr("HINT_ammo_change_blocked"))
 		return
-		
+
 	if item_reference.switch_to_next_ammo_type():
 		apply_current_ammo_type()

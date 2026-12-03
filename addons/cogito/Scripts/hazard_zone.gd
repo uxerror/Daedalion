@@ -1,20 +1,20 @@
 extends Area3D
 
 signal net_changed(event: StringName)
-signal apply_hazard_effect()
 
 ## Enter the player attribute that should get drained within the zone.
-@export var player_attribute : String
+@export var player_attribute: String
 ## The amount that gets drained each second. Higher -> faster.
-@export var drain_amount : float = 2
+@export var drain_amount: float = 2
 ## This flag sets the zone to be recovering instead of draining an attribute.
-@export var is_recovery_zone : bool = false
+@export var is_recovery_zone: bool = false
 ## Hint icon that appears when player enters the zone.
-@export var hint_icon : Texture2D
-## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to appear.
-@export var hint_message : String
+@export var hint_icon: Texture2D
+## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to
+## appear.
+@export var hint_message: String
 ## Used to activate / deactivate this zone on runtime.
-@export var is_active : bool = true
+@export var is_active: bool = true
 
 var _occupants := {}
 
@@ -24,7 +24,10 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node3D) -> void:
-	if not body is CogitoPlayer or (body.network_movement_only and not body.multiplayer.is_server()):
+	if (
+		not body is CogitoPlayer
+		or (body.network_movement_only and not body.multiplayer.is_server())
+	):
 		return
 	if _occupants.has(body):
 		return

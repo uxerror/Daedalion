@@ -5,14 +5,18 @@ extends Node
 signal fade_finished
 
 ## Emitted when GUI options change.
+@warning_ignore("unused_signal")
 signal update_gui
 
 ## Emitted once the first scene of a new game is loaded and the player has
 ## received the starter items.
 signal new_game_started
 
+@warning_ignore("unused_signal")
 signal sit_requested(Node)
+@warning_ignore("unused_signal")
 signal stand_requested
+@warning_ignore("unused_signal")
 signal seat_move_requested(Node)
 
 enum CogitoSceneLoadMode { TEMP, LOAD_SAVE, RESET }
@@ -51,10 +55,8 @@ const SAVE_ID_KEYS: Array[String] = ["cogito_id", "cogito_parent_id"]
 @export var _screenshot_to_save: Image
 @export var _current_sittable_node: Node
 # The loading screen and save slots write these two fields directly.
-@warning_ignore("unused_private_class_variable")
-@export var _current_scene_name: String
-@warning_ignore("unused_private_class_variable")
-@export var _current_scene_path: String
+@export var current_scene_name: String
+@export var current_scene_path: String
 @export var _scene_state: CogitoSceneState
 @export var _current_scene_root_node: Node
 @export var scene_load_mode: CogitoSceneLoadMode
@@ -94,8 +96,8 @@ func _ready() -> void:
 		return
 	if not _network_cli():
 		storage.recover_all()  # Individual failures are logged and retried before use.
-		delete_temp_saves()
-	instantiate_fade_panel()
+		_delete_temp_saves()
+	_instantiate_fade_panel()
 
 
 func _reset_playthrough_state() -> void:
@@ -126,7 +128,7 @@ func _network_cli() -> bool:
 
 func _exit_tree() -> void:
 	if not _network_cli():
-		delete_temp_saves()
+		_delete_temp_saves()
 
 
 ## Returns the registered player, or null before registration and after the player is freed.
@@ -165,11 +167,11 @@ func send_player_hint(hint_icon: Texture2D, hint_text: String):
 	get_player().player_interaction_component.send_hint(hint_icon, hint_text)
 
 
-func save_last_saved_slot(slot: String) -> Error:
+func _save_last_saved_slot(slot: String) -> Error:
 	return _save_index.save_last_saved_slot(slot)
 
 
-func delete_from_saved_slots(slot: String) -> Error:
+func _delete_from_saved_slots(slot: String) -> Error:
 	return _save_index.delete_from_saved_slots(slot)
 
 
@@ -177,7 +179,7 @@ func get_last_saved_slot() -> String:
 	return _save_index.get_last_saved_slot()
 
 
-func is_saved_slots_empty() -> bool:
+func _is_saved_slots_empty() -> bool:
 	return _save_index.is_saved_slots_empty()
 
 
@@ -186,11 +188,11 @@ func saved_slots() -> Array:
 	return _save_index.saved_slots()
 
 
-func saved_slots_count() -> int:
+func _saved_slots_count() -> int:
 	return _save_index.saved_slots_count()
 
 
-func max_saved_slot_nubmer() -> int:
+func _max_saved_slot_nubmer() -> int:
 	return _save_index.max_saved_slot_nubmer()
 
 
@@ -198,50 +200,50 @@ func is_saved_slot_exist(slot: String) -> bool:
 	return _save_index.is_saved_slot_exist(slot)
 
 
-func player_file(slot: String) -> String:
+func _player_file(slot: String) -> String:
 	return _slot_files.player_file(slot)
 
 
-func scene_file(slot: String, level_name: String) -> String:
+func _scene_file(slot: String, level_name: String) -> String:
 	return _slot_files.scene_file(slot, level_name)
 
 
-func legacy_player_file(slot: String) -> String:
+func _legacy_player_file(slot: String) -> String:
 	return _slot_files.legacy_player_file(slot)
 
 
-func legacy_scene_file(slot: String, level_name: String) -> String:
+func _legacy_scene_file(slot: String, level_name: String) -> String:
 	return _slot_files.legacy_scene_file(slot, level_name)
 
 
-func prepare_slot(slot: String) -> PreparedSlot:
+func _prepare_slot(slot: String) -> PreparedSlot:
 	return _slot_files.prepare_slot(slot)
 
 
-func write_state_resource(state: Resource, path: String) -> Error:
+func _write_state_resource(state: Resource, path: String) -> Error:
 	return _slot_files.write_state_resource(state, path)
 
 
-func slot_screenshot(state: CogitoPlayerState, placeholder: Texture2D) -> Texture2D:
+func _slot_screenshot(state: CogitoPlayerState, placeholder: Texture2D) -> Texture2D:
 	return _slot_files.slot_screenshot(state, placeholder)
 
 
-func slot_error(message: String, detail: String, error := FAILED) -> Error:
+func _slot_error(message: String, detail: String, error := FAILED) -> Error:
 	return _slots.slot_error(message, detail, error)
 
 
 ## Ties prefer the latest manual history entry, then a directory name, then autosave.
-func find_latest_loadable_slot() -> PreparedSlot:
+func _find_latest_loadable_slot() -> PreparedSlot:
 	return _slots.find_latest_loadable_slot()
 
 
 ## Called only after the threaded level was successfully instantiated. Until the
 ## temp generation is published both the current game and its menus remain live.
-func activate_saved_slot(prepared: PreparedSlot) -> Error:
+func _activate_saved_slot(prepared: PreparedSlot) -> Error:
 	return _slots.activate_saved_slot(prepared)
 
 
-func apply_saved_game(prepared: PreparedSlot) -> void:
+func _apply_saved_game(prepared: PreparedSlot) -> void:
 	_slots.apply_saved_game(prepared)
 
 
@@ -263,15 +265,15 @@ func delete_save(slot: String) -> Error:
 	return _slots.delete_save(slot)
 
 
-func delete_temp_saves() -> Error:
+func _delete_temp_saves() -> Error:
 	return _slots.delete_temp_saves()
 
 
-func get_existing_player_state(slot: String) -> CogitoPlayerState:
+func _get_existing_player_state(slot: String) -> CogitoPlayerState:
 	return _player_persistence.get_existing_player_state(slot)
 
 
-func load_player_state(player: CogitoPlayer, slot: String) -> void:
+func _load_player_state(player: CogitoPlayer, slot: String) -> void:
 	_player_persistence.load_player_state(player, slot)
 
 
@@ -291,18 +293,18 @@ func save_scene_state(level_name: String, slot: String, level_root: Node = null)
 
 ## Identifies an element by its nearest saveable Persist ancestor and a relative path.
 ## Elements outside a Persist node use their own persistent ID.
-func get_element_state_key(node: Node) -> Dictionary:
+func _get_element_state_key(node: Node) -> Dictionary:
 	return _scene_persistence.get_element_state_key(node)
 
 
-## Returns the node of a key made by get_element_state_key(), or null.
-func find_element_state_node(key: Dictionary, level_root: Node = null) -> Node:
+## Returns the node of a key made by _get_element_state_key(), or null.
+func _find_element_state_node(key: Dictionary, level_root: Node = null) -> Node:
 	return _scene_persistence.find_element_state_node(key, level_root)
 
 
 ## Records a destroyed level node so loading frees it again. The Persist snapshot
 ## already accounts for missing nodes with a save() method.
-func register_destroyed_node(node: Node) -> void:
+func _register_destroyed_node(node: Node) -> void:
 	if is_instance_valid(node) and node.has_meta(&"cogito_net_world"):
 		var world: Node = node.get_meta(&"cogito_net_world")
 		if world.multiplayer.is_server():
@@ -315,12 +317,12 @@ func _get_destroyed_nodes(level_root: Node = null) -> Array:
 	return _scene_persistence.destroyed_nodes(level_root)
 
 
-func is_part_of_player(node: Node) -> bool:
+func _is_part_of_player(node: Node) -> bool:
 	return _scene_persistence.is_part_of_player(node)
 
 
 ## @deprecated: Use [code]CogitoPersistentId.find()[/code] instead.
-func find_object_from_uid(uid: int, level_root: Node = null) -> Node3D:
+func _find_object_from_uid(uid: int, level_root: Node = null) -> Node3D:
 	return _scene_persistence.find_object_from_uid(uid, level_root)
 
 
@@ -343,7 +345,7 @@ func start_new_game(level_path := "") -> Error:
 	return await _transitions.start_new_game(level_path)
 
 
-func finish_transition() -> void:
+func _finish_transition() -> void:
 	_transitions.finish_transition()
 
 
@@ -357,20 +359,20 @@ func _new_loading_screen() -> CanvasLayer:
 
 
 ## Commit the reset only once the replacement level has been instantiated.
-func activate_new_game() -> Error:
+func _activate_new_game() -> Error:
 	return _transitions.activate_new_game()
 
 
-func scene_load_failed(target: String, error: Error, message := "Cannot open level.") -> void:
+func _scene_load_failed(target: String, error: Error, message := "Cannot open level.") -> void:
 	_transitions.scene_load_failed(target, error, message)
 
 
-func starting_a_new_game() -> void:
+func _starting_a_new_game() -> void:
 	_transitions.starting_a_new_game()
 	new_game_started.emit()
 
 
-func instantiate_fade_panel() -> void:
+func _instantiate_fade_panel() -> void:
 	_fade.instantiate_fade_panel()
 
 

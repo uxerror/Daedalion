@@ -1,7 +1,7 @@
 extends StateProcessor
 
 ## Which state to move back to once they finish attacking
-@export var state_after_attack : String
+@export var state_after_attack: String
 ## If the NPC has a ranged weapon can they can immediately attack once in range?
 @export var can_attack_while_moving: bool = false
 
@@ -9,19 +9,21 @@ extends StateProcessor
 ## The collider that checks for the player or is checked by the player
 @export var attack_impact_zone: ImpactZone
 ## How long this attack takes.
-@export var attack_duration : float = 1
-@export var attack_sound : AudioStream
+@export var attack_duration: float = 1
+@export var attack_sound: AudioStream
 
-var target : Node3D = null
-var count_down : float = 0
+var target: Node3D = null
+var count_down: float = 0
 
 
 func _on_attacking_state_entered() -> void:
 	super.enter_state()
 	target = npc.attention_target
-	
+
 	if !target:
-		CogitoGlobals.debug_log(true,"NPC State Attack","Target was null, going to previous state...")
+		CogitoGlobals.debug_log(
+			true, "NPC State Attack", "Target was null, going to previous state..."
+		)
 		state_chart.send_event(state_after_attack)
 	else:
 		count_down = attack_duration
@@ -46,9 +48,9 @@ func _on_attacking_state_physics_processing(delta: float) -> void:
 	npc.velocity.z = move_toward(npc.velocity.z, 0, delta * npc.move_speed)
 	npc.face_direction(target.global_position)
 	npc.move_and_slide()
-	
+
 	if count_down <= 0 and attack_while_moving():
-		if npc.can_act(): # Stunned or frozen NPCs can't attack.
+		if npc.can_act():  # Stunned or frozen NPCs can't attack.
 			attempt_attack()
 		state_chart.send_event(state_after_attack)
 	else:
@@ -78,13 +80,12 @@ func attempt_attack():
 		npc.weapon.npc_do_attack(npc)
 
 
-func punch_attack(target: Node3D):
+func punch_attack(victim: Node3D):
 	if npc.perception:
-		if target == npc.perception.target():
-			target.decrease_attribute("health", attack_impact_zone.get_damage(), npc)
+		if victim == npc.perception.target():
+			victim.decrease_attribute("health", attack_impact_zone.get_damage(), npc)
 		return
-	var dir = npc.global_position.direction_to(target.global_position)
 	CogitoAudio.play_sound_3d_in(self, attack_sound, npc.global_position)
-	
+
 	# Activate the collider for the attack
 	attack_impact_zone.set_collision(true)

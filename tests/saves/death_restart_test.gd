@@ -9,7 +9,7 @@ func _write_slot(slot: String, time: int) -> void:
 	var state := make_slot(slot)
 	state.player_state_savetime = time
 	state.player_state_screenshot_file = manager.cogito_state_dir.path_join("missing.png")
-	assert_int(ResourceSaver.save(state, manager.legacy_player_file(slot))).is_equal(OK)
+	assert_int(ResourceSaver.save(state, manager._legacy_player_file(slot))).is_equal(OK)
 
 
 func _open_screen() -> CogitoDeathScreen:
@@ -34,11 +34,11 @@ func test_reload_button_loads_newest_valid_save_without_screenshot(
 	_write_slot("8", 80)
 	_write_slot(auto_slot, 90 if newest_is_auto else 70)
 	_write_slot("9", 99)
-	write_text(manager.scene_file("9", "CogitoPlayer"), "corrupt")
+	write_text(manager._scene_file("9", "CogitoPlayer"), "corrupt")
 	_write_slot("temp", 999)
 	# Index can be missing or can point to a broken slot.
 	if newest_is_auto:
-		assert_int(manager.save_last_saved_slot("9")).is_equal(OK)
+		assert_int(manager._save_last_saved_slot("9")).is_equal(OK)
 	manager.is_loaded_from_start_new_game = true
 	var expected := auto_slot if newest_is_auto else "8"
 	var screen := _open_screen()
@@ -61,18 +61,18 @@ func test_ties_use_manual_history_then_directory_order() -> void:
 	var auto_slot := CogitoGlobals.cogito_settings.auto_save_name
 	for slot: String in ["8", auto_slot, "1"]:
 		_write_slot(slot, 100)
-	assert_str(manager.find_latest_loadable_slot().slot).is_equal("1")
-	assert_int(manager.save_last_saved_slot("1")).is_equal(OK)
-	assert_int(manager.save_last_saved_slot("8")).is_equal(OK)
-	assert_str(manager.find_latest_loadable_slot().slot).is_equal("8")
+	assert_str(manager._find_latest_loadable_slot().slot).is_equal("1")
+	assert_int(manager._save_last_saved_slot("1")).is_equal(OK)
+	assert_int(manager._save_last_saved_slot("8")).is_equal(OK)
+	assert_str(manager._find_latest_loadable_slot().slot).is_equal("8")
 
 
 func test_untimed_legacy_slot_uses_player_file_mtime() -> void:
 	_write_slot("old", 0)
 	_write_slot("1", 1)
-	var latest := manager.find_latest_loadable_slot()
+	var latest := manager._find_latest_loadable_slot()
 	assert_str(latest.slot).is_equal("old")
-	var modified := FileAccess.get_modified_time(manager.legacy_player_file("old"))
+	var modified := FileAccess.get_modified_time(manager._legacy_player_file("old"))
 	assert_int(latest.save_time).is_equal(modified)
 
 
@@ -80,7 +80,7 @@ func test_failed_copy_keeps_death_input_and_level() -> void:
 	_write_slot("1", 50)
 	_write_slot("temp", 40)
 	var previous := get_tree().current_scene
-	var hash_before := FileAccess.get_sha256(manager.legacy_player_file("temp"))
+	var hash_before := FileAccess.get_sha256(manager._legacy_player_file("temp"))
 	var screen := _open_screen()
 	manager.storage.fail_before = func(step: String) -> bool: return step.begins_with("copy ")
 	screen.load_button.pressed.emit()
@@ -90,7 +90,7 @@ func test_failed_copy_keeps_death_input_and_level() -> void:
 	assert_bool(InputRouter.is_input_active(screen)).is_true()
 	assert_str(screen.load_button.text).is_equal("Cannot prepare saved files.")
 	assert_str(manager._active_slot).is_equal("A")
-	assert_str(FileAccess.get_sha256(manager.legacy_player_file("temp"))).is_equal(hash_before)
+	assert_str(FileAccess.get_sha256(manager._legacy_player_file("temp"))).is_equal(hash_before)
 	manager.storage.fail_before = Callable()
 	screen.load_button.pressed.emit()
 	await _wait_for_transition()

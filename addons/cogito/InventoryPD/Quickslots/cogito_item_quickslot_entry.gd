@@ -1,13 +1,15 @@
-extends CogitoQuickslotEntry
 class_name CogitoItemQuickslotEntry
 
 ## Quickslot entry for an inventory item stack (InventorySlotPD).
 ## Activating it uses the item from the inventory, it shows the stack amount
-## and it expires once the stack runs out. Its submenu is the item's own set (InventoryItemPD.get_quickslot_set()),
+## and it expires once the stack runs out. Its submenu is the item's own set
+## (InventoryItemPD.get_quickslot_set()),
 ## for example the ammo types of a toy pistol, whether the item is equipped or not.
 
+extends CogitoQuickslotEntry
+
 ## The inventory slot this entry points to.
-var slot_data : InventorySlotPD:
+var slot_data: InventorySlotPD:
 	set(value):
 		if slot_data and slot_data.stack_has_changed.is_connected(emit_changed):
 			slot_data.stack_has_changed.disconnect(emit_changed)
@@ -17,10 +19,12 @@ var slot_data : InventorySlotPD:
 		emit_changed()
 
 ## The inventory that is used when this entry gets activated.
-var inventory : CogitoInventory
+var inventory: CogitoInventory
 
 
-func _init(passed_slot_data: InventorySlotPD = null, passed_inventory: CogitoInventory = null) -> void:
+func _init(
+	passed_slot_data: InventorySlotPD = null, passed_inventory: CogitoInventory = null
+) -> void:
 	inventory = passed_inventory
 	slot_data = passed_slot_data
 
@@ -69,7 +73,8 @@ func activate(_context: Object) -> bool:
 	return true
 
 
-# The inventory belongs to the player (CogitoInventory.owner), items need its interaction component for their sets.
+# The inventory belongs to the player (CogitoInventory.owner), items need its interaction component
+# for their sets.
 func _get_player_interaction_component() -> PlayerInteractionComponent:
 	if !inventory or !is_instance_valid(inventory.owner):
 		return null

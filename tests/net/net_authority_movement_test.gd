@@ -122,7 +122,7 @@ func test_ladder_and_external_impulse_crossings() -> void:
 	ladder.force_update_transform()
 	var climb := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.LADDER_CLIMBING)
-	assert_float(climb.y).is_equal_approx(_actor.LADDER_SPEED / 60.0, 0.001)
+	assert_float(climb.y).is_equal_approx(_actor.ladder_speed / 60.0, 0.001)
 	ladder.position.x = -10
 	ladder.force_update_transform()
 	var departure := await _one_move(true)
@@ -263,7 +263,7 @@ func test_ladder_jump_off_displaces_once_on_departure() -> void:
 	_driver.held = 1 << ACTION.JUMP
 	var departure := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.JUMPING)
-	assert_float(departure.y).is_equal_approx(_actor.JUMP_VELOCITY * 0.5 / 60, 0.001)
+	assert_float(departure.y).is_equal_approx(_actor.jump_velocity * 0.5 / 60, 0.001)
 
 
 func test_unmatched_prefab_keeps_legacy_writer() -> void:
@@ -282,7 +282,7 @@ func test_ledge_climb_and_return_to_ground(
 	auto_stand: bool, roof: bool, _test_parameters := [[true, false], [false, false], [true, true]]
 ) -> void:
 	await _stage()
-	_actor.AUTO_STAND_AFTER_CLIMB = auto_stand
+	_actor.auto_stand_after_climb = auto_stand
 	_actor.authority_movement.profile.auto_stand_after_climb = auto_stand
 	if roof:
 		_add_roof(Vector3(16, 2.96, -3.0), Vector3(2, 0.1, 2.5))
@@ -306,7 +306,7 @@ func test_ledge_climb_and_return_to_ground(
 				shadows.append(Shadow.new(_actor, tick))
 			stages[stage] = true
 			if not active:
-				assert_float(delta.y).is_equal_approx(_actor.CLIMBING_SPEED / 60, 0.0001)
+				assert_float(delta.y).is_equal_approx(_actor.climbing_speed / 60, 0.0001)
 				print("PR7 CROSS air->ledge ", delta)
 		elif active:
 			assert_int(stages.size()).is_equal(3)
@@ -370,7 +370,7 @@ func test_hard_landing_roll_and_return_to_ground(
 			assert_bool(_actor.was_standing).is_equal(not crouched)
 			entered = i
 			print("PR7 CROSS air->roll ", delta)
-			_actor.animationPlayer.stop()
+			_actor.animation_player.stop()
 			if ceiling:
 				_add_roof(_actor.position + Vector3.UP * 0.49, Vector3(2, 0.1, 2))
 		elif entered >= 0 and _actor.current_moving_state != MODE.ROLLING:
@@ -521,7 +521,7 @@ func test_swim_ledge_captures_after_one_solve_and_resumes() -> void:
 		if mode == MODE.LEDGE_CLIMBING and mode != _actor.current_moving_state:
 			assert_int(moves).is_equal(1)
 			var delta := _actor.position - origin
-			assert_float(delta.length()).is_equal_approx(_actor.CLIMBING_SPEED / 60, 0.001)
+			assert_float(delta.length()).is_equal_approx(_actor.climbing_speed / 60, 0.001)
 			print("PR6 CROSS ledge->ground ", delta)
 			resumed = true
 			break
