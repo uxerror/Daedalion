@@ -74,6 +74,7 @@ func _resolve() -> ResolvedProfile:
 				if manifest.settings_schema.get(key) == "simulation":
 					relevant[key] = values[key]
 			digest_settings[id] = [manifest.version, relevant]
+			_result.simulation_settings[id] = relevant
 		services.collect(manifest)
 	services.bind(_catalog, _overrides, _request_role)
 	schedule.compile_phases()

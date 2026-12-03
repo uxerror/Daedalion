@@ -9,6 +9,16 @@ const WEST := "hall.west"
 const EAST := "hall.east"
 
 
+class PhysicsStop:
+	extends Node
+	var context: SessionContext
+	var observations: Array[bool]
+
+	func _physics_process(_delta: float) -> void:
+		Framework.stop_session(context)
+		observations.append(is_instance_valid(context) and context.is_queued_for_deletion())
+
+
 func after_test() -> void:
 	while Framework.session() != null:
 		Framework.stop_session(Framework.session())
@@ -334,3 +344,48 @@ func test_clock_rate_inherits_and_participates_in_digest() -> void:
 	var issues: Array[ProfileDiagnostic]
 	assert_object(Framework.start_session(child, "server", issues)).is_null()
 	assert_str(issues[0].field).is_equal("ticks_per_second")
+
+
+func test_stop_inside_manual_step_defers_until_handlers_return() -> void:
+	var session := Framework.start_session(_profile(), "server")
+	var world := _world(session)
+	var observed: Array[bool] = []
+	var handler := func(_tick: int, _delta: float) -> void:
+		Framework.stop_session(session)
+		observed.append(is_instance_valid(session) and session.is_queued_for_deletion())
+	world.clock.bind_handler(0, "movement.sampler", handler)
+	world.clock.step()
+	assert_array(observed).contains_exactly([true])
+	assert_int(_ledger(world).commits).is_equal(2)
+	await session.tree_exited
+	await get_tree().process_frame
+	assert_bool(is_instance_valid(world)).is_false()
+	var other := Framework.start_session(_profile(), "server")
+	Framework.stop_session(other)
+	assert_bool(is_instance_valid(other)).is_false()
+
+
+func test_stop_from_world_physics_callback_defers() -> void:
+	var session := Framework.start_session(_profile(), "server")
+	var world := _world(session)
+	var probe := PhysicsStop.new()
+	var observations: Array[bool] = []
+	probe.context = session
+	probe.observations = observations
+	world.add_child(probe)
+	await session.tree_exited
+	assert_array(observations).contains_exactly([true])
+
+
+func test_census_attributes_connections_to_the_module_receiver() -> void:
+	var session := Framework.start_session(_profile(), "listen")
+	var world := _world(session)
+	var journal := session.service(JOURNAL, "server") as StubSessionJournal
+	assert_int(journal.tree_exiting.get_connections().size()).is_equal(1)
+	assert_int(session.census("quest.journal").subscriptions).is_zero()
+	var ledger := _ledger(world)
+	ledger.entry_committed.connect(journal.commit_entry)
+	assert_int(session.census("quest.journal").subscriptions).is_equal(1)
+	ledger.entry_committed.disconnect(journal.commit_entry)
+	assert_int(session.census("quest.journal").subscriptions).is_zero()
+	assert_int(session.census(VIEW).subscriptions).is_equal(3)

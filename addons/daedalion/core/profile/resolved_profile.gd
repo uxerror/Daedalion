@@ -12,6 +12,8 @@ var scoped_factories: Dictionary[String, Array]
 ## Dependency order, with module ID as the independent tie breaker.
 var modules: PackedStringArray
 var simulation_modules: PackedStringArray
+var simulation_settings: Dictionary[String, Dictionary]
+var admitted_authority_only_capabilities: PackedStringArray
 var versions: Dictionary[String, String]
 var reasons: Dictionary[String, PackedStringArray]
 var resolved_settings: Dictionary[String, Dictionary]

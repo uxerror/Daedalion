@@ -36,3 +36,30 @@ func is_candidate(path: String, inspect_anonymous := false) -> bool:
 		if _matches.get(script_path, false):
 			return true
 	return false
+
+
+## Metadata catalogs may overlap (for example a profile next to its world).
+func resources_in(roots: PackedStringArray) -> PackedStringArray:
+	var found := PackedStringArray()
+	var pending := roots.duplicate()
+	var visited := {}
+	while not pending.is_empty():
+		var folder := pending[-1].simplify_path()
+		pending.resize(pending.size() - 1)
+		if folder != "res://":
+			folder = folder.trim_suffix("/")
+		if (
+			visited.has(folder)
+			or not folder.begins_with("res://")
+			or not DirAccess.dir_exists_absolute(folder)
+		):
+			continue
+		visited[folder] = true
+		for entry in ResourceLoader.list_directory(folder):
+			var path := folder.path_join(entry)
+			if entry.ends_with("/"):
+				pending.append(path)
+			elif entry.get_extension() in ["res", "tres"] and is_candidate(path, true):
+				found.append(path)
+	found.sort()
+	return found

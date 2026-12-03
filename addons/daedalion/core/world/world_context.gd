@@ -2,6 +2,7 @@ class_name WorldContext
 extends SubViewport
 
 var session: SessionContext
+var entry_point: Node3D
 var clock: SimulationClock
 var high_water_mark: int:
 	get:

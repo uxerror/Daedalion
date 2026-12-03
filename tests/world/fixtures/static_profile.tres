@@ -40,6 +40,8 @@ settings_patch = {"strength": 2}
 [resource]
 script = ExtResource("profile")
 id = "static_world"
+content_revision = "hall_1"
+world_defaults = {"world_definition_id": "hall", "entry_id": "west"}
 module_roots = PackedStringArray("res://tests/world/fixtures/modules/")
 modules = [SubResource("M0"), SubResource("M1"), SubResource("M2"), SubResource("M3"), SubResource("M4")]
 archetypes = [SubResource("BaseActor"), SubResource("Actor")]

@@ -89,6 +89,14 @@ var _previous_relay: bool
 
 
 func _enter_tree() -> void:
+	if (
+		"--game-profile" in OS.get_cmdline_user_args()
+		or GameBoot.SCENE in OS.get_cmdline_args()
+		or ProjectSettings.get_setting("application/run/main_scene") == GameBoot.SCENE
+	):
+		# Suppress the legacy menu and save bootstrap while Framework selects its scene.
+		dedicated_boot = true
+		return
 	dedicated_boot = (
 		OS.has_feature("dedicated_server")
 		or "--server" in OS.get_cmdline_user_args()
@@ -303,6 +311,7 @@ func _attach(
 	_previous_relay = api.server_relay
 	_mode = role
 	_session = Session.new()
+	_session.game_profile = Framework.resolved_profile().snapshot()
 	_session.name = "Session"
 	_session.process_mode = Node.PROCESS_MODE_ALWAYS
 	_session.identity = provider

@@ -7,6 +7,9 @@ var ticks_per_second: int:
 var tick: int:
 	get:
 		return _tick
+var is_stepping: bool:
+	get:
+		return _stepping
 
 var _tick := 0
 var _rate: int

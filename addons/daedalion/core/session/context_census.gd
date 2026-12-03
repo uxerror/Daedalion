@@ -24,7 +24,14 @@ func include(other: ContextCensus) -> void:
 
 
 func inspect_node(root: Node) -> void:
-	subscriptions += root.get_incoming_connections().size()
+	# Attribute subscriptions to the receiver. Framework lifecycle callbacks target
+	# ContextAssembly outside this subtree, including when the emitter is root.
+	for link in root.get_incoming_connections():
+		var receiver: Callable = link.callable
+		# Native method-pointer connections (e.g. BoxMesh.changed -> MeshInstance3D)
+		# have a qualified C++ method name. They are engine bookkeeping.
+		if not receiver.is_custom() or not "::" in String(receiver.get_method()):
+			subscriptions += 1
 	if root is Timer:
 		timers += 1
 	for child in root.get_children(true):
