@@ -11,7 +11,7 @@ GODOT_BIN=/usr/bin/godot tools/check.sh tests smoke
 
 [tools/check.sh](../tools/check.sh) imports the project if the import cache is missing and runs Godot at lower CPU priority by default.
 
-`--jobs N` (or `JOBS=N`) parallelises the slow steps. gdUnit suites are balanced by case count over N shards, and each shard has its own user data and report directory. The smoke scenes run together. Multiplayer scenarios run N at a time (`tools/check_multiplayer.py --jobs N`), and each one starts 2–4 Godot processes. On a 16-core machine `--jobs 6` cuts tests and smoke to about 2.5 minutes. `--jobs 3` runs the full multiplayer set in about 5 minutes. A failing scenario prints its full log after the run.
+`--jobs N` (or `JOBS=N`) parallelises the slow steps. gdUnit suites are balanced by case count over N shards, and each shard has its own user data and report directory. The smoke scenes run together. Multiplayer scenarios run N at a time, starting with the longest estimates. Each launches its own Godot processes and prints its log on completion.
 
 ```sh
 GODOT_BIN=/usr/bin/godot tools/check.sh --jobs 6 tests smoke
@@ -28,6 +28,27 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 | census | Optional composition reports for the demo scenes, player fixtures and a one-client dedicated Laboratory. |
 | smoke | The main menu, Lobby and Laboratory run headless for 400 frames each. The wrapper checks their output for script, parse and engine errors, with exceptions for known shutdown leak messages. |
 | multiplayer | Dedicated and listen scenarios use default prediction. File-transport gates also exercise both opt-outs, a prediction client against an opted-out server, impairment and a one-owner measurement. |
+| multiplayer-quick (mpq) | A fixed ENet subset for iteration on network behaviour. |
+
+## Multiplayer runs
+
+Use the quick run while iterating. It exercises dedicated and listen admission and movement, a dedicated prediction route at 16 ms RTT, a dedicated barrel throw at 16 ms, dedicated persistence, listen travel and listen NPC replication. Each case uses the full run's assertions and duration.
+
+```sh
+tools/check.sh --jobs 4 multiplayer-quick
+python3 tools/check_multiplayer.py --file-transport --quick --jobs 4
+```
+
+Use the full `tools/check.sh --jobs 4 multiplayer` before merging network changes. It adds the other routes, RTTs and topologies, plus the file-transport switch and measurement gates. The Python runner on its own runs the full default matrix on one transport. Add `--file-transport` when loopback UDP is unavailable.
+
+Use `--scenario ns0` to run a group or `--scenario ns0.16_carry` for one part. The runner schedules each part independently. Test-map entries apply to the entire group.
+
+```sh
+python3 tools/check_multiplayer.py --check-shards 3
+python3 tools/check_multiplayer.py --shard 1/3 --jobs 2
+```
+
+Shard indices start at 1. Run each index with the same scenario selection and shard count to cover the selected matrix exactly once. `--check-shards` prints the assignment and total estimated seconds per shard without launching Godot.
 
 ## Composition census
 
@@ -84,7 +105,7 @@ on a machine with loopback UDP to exercise ENet.
 
 Format an individual script with `python3 tools/lint.py --format path/to/script.gd`.
 
-The [Checks workflow](../.github/workflows/checks.yml) runs on pushes, pull requests and manual dispatch. Three parallel jobs: `lint` installs the pinned lint tools; `godot` imports the project with Godot 4.7.2, checks warnings, then runs tests, goldens and smoke; `multiplayer` runs the multiplayer scenarios. Both Godot jobs upload their reports when available.
+The [Checks workflow](../.github/workflows/checks.yml) runs on pushes, pull requests and manual dispatch. The `lint` job uses the pinned lint tools. The `godot` job imports the project, checks warnings and runs tests, goldens and smoke with `JOBS=3`. Three `multiplayer` jobs each import the project and run one ENet shard with two workers. They also share the file-transport gates from the full local check. Each Godot job uploads its own reports when available.
 
 ## Prediction PR0
 

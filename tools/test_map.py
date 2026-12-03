@@ -6,7 +6,7 @@ import re
 import sys
 from collections import Counter
 
-from check_multiplayer import SCENARIOS, TARGETED_SCENARIOS
+from check_multiplayer import SCENARIOS, TARGETED_SCENARIOS, scenario_names
 from project_scripts import ROOT, project_scripts
 
 MAP = ROOT / "docs/dev/test-map.md"
@@ -57,7 +57,7 @@ def render(notes: dict[str, tuple[str, str]]) -> tuple[str, list[str]]:
     for path, count in discovered.items():
         entry = row(path, 0 if count else 1, str(count), path.split("/")[1])
         (cases if count else fixtures).append(entry)
-    process = [row(name, 2, "обычный" if name in SCENARIOS else "целевой")
+    process = [row(name, 2, "обычный" if name in SCENARIOS else "целевой", str(len(scenario_names(name))))
                for name in (*SCENARIOS, *TARGETED_SCENARIOS)]
     goldens = [row(path, 3) for path in GOLDENS if (ROOT / path).is_file()]
 
@@ -79,8 +79,8 @@ def render(notes: dict[str, tuple[str, str]]) -> tuple[str, list[str]]:
         "### Базовые наборы без собственных тестов", "",
         *suite_header, *fixtures, "",
         f"## Процессные сценарии · {len(process)}", "",
-        "| Сценарий | Запуск | Этап | Инвариант |",
-        "|---|---|---|---|", *process, "",
+        "| Сценарий или группа | Набор | Запуски | Этап | Инвариант |",
+        "|---|---|---:|---|---|", *process, "",
         "## Golden runners", "",
         "| Путь | Этап | Инвариант |",
         "|---|---|---|", *goldens,

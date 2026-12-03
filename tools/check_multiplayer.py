@@ -24,6 +24,7 @@ import threading
 import time
 from collections import OrderedDict, deque
 from pathlib import Path
+from typing import NamedTuple
 
 if __package__:
     from .carry_trace_report import dot, next_excursion, norm, sub
@@ -50,6 +51,138 @@ SCENARIOS = (
     "measure", FLICK, "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8",
 )
 TARGETED_SCENARIOS = (GUI_FLICK, "pickup", "heavy_pickup")
+
+# Estimated desktop wall seconds. Use the same costs for worker order and CI shards.
+SCENARIO_COSTS = {
+    "dedicated": 73, "listen": 49, "friendly_fire_off": 21,
+    "npc_dedicated": 28, "npc_listen": 24,
+    "persistent_dedicated": 44, "persistent_listen": 19,
+    "travel_dedicated": 77, "travel_listen": 66, "residency_dedicated": 19,
+    "menus": 27, "latency": 26, "measure": 30, "ns1": 40, "ns3": 26,
+    "ns4a": 14, "ns7": 14, "ns8": 25,
+    GUI_FLICK: 15, "pickup": 120, "heavy_pickup": 12,
+}
+
+
+class ScenarioCase(NamedTuple):
+    seconds: int
+    method: str
+    args: tuple = ()
+    roles: int = 0
+    prediction_roles: int = 0
+
+
+# Keep the original order within each group. File-transport seeds depend on peer IDs,
+# which depend on how many roles the earlier parts would have started in the same run.
+SCENARIO_PARTS = {
+    "prediction": {
+        "dedicated_arena": ScenarioCase(17, "prediction_arena", (True,), roles=3),
+        "listen_arena": ScenarioCase(13, "prediction_arena", (False,), roles=2),
+        "dedicated_plate_walk": ScenarioCase(11, "prediction_route", ("dedicated", "plate_walk"), roles=2),
+        "dedicated_barrel_graze": ScenarioCase(11, "prediction_route", ("dedicated", "barrel_graze"), roles=2),
+        "listen_client_plate_walk": ScenarioCase(11, "prediction_route", ("listen-client", "plate_walk"), roles=2),
+        "listen_client_barrel_graze": ScenarioCase(11, "prediction_route", ("listen-client", "barrel_graze"), roles=2),
+        "listen_host_plate_walk": ScenarioCase(11, "prediction_route", ("listen-host", "plate_walk"), roles=2),
+        "listen_host_barrel_graze": ScenarioCase(11, "prediction_route", ("listen-host", "barrel_graze"), roles=2),
+    },
+    "prediction_boundaries": {
+        "dedicated": ScenarioCase(32, "prediction_boundaries", (True,), roles=3),
+        "listen": ScenarioCase(28, "prediction_boundaries", (False,), roles=2),
+    },
+    FLICK: {
+        "16_dedicated": ScenarioCase(46, FLICK, (16, "dedicated"), roles=4, prediction_roles=2),
+        "16_listen_client": ScenarioCase(46, FLICK, (16, "listen-client"), roles=4, prediction_roles=2),
+        "150_dedicated": ScenarioCase(49, FLICK, (150, "dedicated"), roles=4, prediction_roles=2),
+        "150_listen_client": ScenarioCase(48, FLICK, (150, "listen-client"), roles=4, prediction_roles=2),
+    },
+    "fast_throw": {
+        "16_dedicated_barrel": ScenarioCase(12, "measure", (1, 16, 7, "throw_barrel", "dedicated"), roles=2),
+        "16_dedicated_battery": ScenarioCase(12, "measure", (1, 16, 7, "throw_battery", "dedicated"), roles=2),
+        "150_dedicated_barrel": ScenarioCase(12, "measure", (1, 150, 7, "throw_barrel", "dedicated"), roles=2),
+        "150_dedicated_battery": ScenarioCase(12, "measure", (1, 150, 7, "throw_battery", "dedicated"), roles=2),
+        "16_listen_client_barrel": ScenarioCase(12, "measure", (1, 16, 7, "throw_barrel", "listen-client"), roles=2),
+        "16_listen_client_battery": ScenarioCase(12, "measure", (1, 16, 7, "throw_battery", "listen-client"), roles=2),
+        "150_listen_client_barrel": ScenarioCase(12, "measure", (1, 150, 7, "throw_barrel", "listen-client"), roles=2),
+        "150_listen_client_battery": ScenarioCase(12, "measure", (1, 150, 7, "throw_battery", "listen-client"), roles=2),
+    },
+    "ns0": {
+        "16_carry": ScenarioCase(17, "ns0", (16, ("carry",)), roles=2),
+        "16_shield": ScenarioCase(21, "ns0", (16, ("shield",)), roles=3),
+        "16_sofa": ScenarioCase(10, "ns0", (16, ("sofa",)), roles=2),
+        "16_plate": ScenarioCase(22, "ns0", (16, ("plate_walk", "plate_jump")), roles=4),
+        "16_barrel": ScenarioCase(40, "ns0", (16, ("barrel_push", "barrel_graze", "barrel_sprint")), roles=6),
+        "150_carry": ScenarioCase(18, "ns0", (150, ("carry",)), roles=2),
+        "150_shield": ScenarioCase(22, "ns0", (150, ("shield",)), roles=3),
+        "150_sofa": ScenarioCase(10, "ns0", (150, ("sofa",)), roles=2),
+        "150_plate": ScenarioCase(22, "ns0", (150, ("plate_walk", "plate_jump")), roles=4),
+        "150_barrel": ScenarioCase(40, "ns0", (150, ("barrel_push", "barrel_graze", "barrel_sprint")), roles=6),
+    },
+    "ns4b": {
+        "16": ScenarioCase(26, "ns4b", (16,), roles=3),
+        "150": ScenarioCase(30, "ns4b", (150,), roles=3),
+    },
+    "ns5": {
+        "corpse": ScenarioCase(22, "ns5_corpse", (), roles=3),
+        "16_dedicated": ScenarioCase(18, "measure", (1, 16, 7, "carry", "dedicated"), roles=2),
+        "150_dedicated": ScenarioCase(18, "measure", (1, 150, 7, "carry", "dedicated"), roles=2),
+        "16_listen_client": ScenarioCase(18, "measure", (1, 16, 7, "carry", "listen-client"), roles=2),
+        "150_listen_client": ScenarioCase(18, "measure", (1, 150, 7, "carry", "listen-client"), roles=2),
+    },
+    "ns6": {
+        "purchase": ScenarioCase(24, "ns6_purchase", (), roles=3),
+        "fire_16": ScenarioCase(12, "measure", (1, 16, 5, "fire"), roles=2),
+        "fire_150": ScenarioCase(12, "measure", (1, 150, 5, "fire"), roles=2),
+    },
+}
+
+SCENARIO_CASES = {
+    **{name: ScenarioCase(cost, name) for name, cost in SCENARIO_COSTS.items()},
+    **{f"{group}.{part}": case for group, parts in SCENARIO_PARTS.items() for part, case in parts.items()},
+}
+QUICK_SCENARIOS = (
+    "prediction.dedicated_arena", "prediction.listen_arena", "prediction.dedicated_plate_walk",
+    "fast_throw.16_dedicated_barrel", "persistent_dedicated", "travel_listen", "npc_listen",
+)
+
+
+def scenario_names(group):
+    if group not in SCENARIO_PARTS:
+        return (group,)
+    return tuple(f"{group}.{part}" for part in SCENARIO_PARTS[group])
+
+
+def scenario_role_offset(name, prediction_enabled):
+    group, _, selected = name.partition(".")
+    offset = 0
+    for part, case in SCENARIO_PARTS.get(group, {}).items():
+        if part == selected:
+            break
+        offset += case.roles + (case.prediction_roles if prediction_enabled else 0)
+    return offset
+
+
+def longest_first(names):
+    return sorted(names, key=lambda name: (-SCENARIO_CASES[name].seconds, name))
+
+
+def assign_shards(names, count):
+    shards = [[] for _ in range(count)]
+    costs = [0] * count
+    for name in longest_first(names):
+        index = min(range(count), key=costs.__getitem__)
+        shards[index].append(name)
+        costs[index] += SCENARIO_CASES[name].seconds
+    return list(zip(shards, costs))
+
+
+def shard_index(value):
+    try:
+        index, count = map(int, value.split("/"))
+        if 1 <= index <= count:
+            return index, count
+    except ValueError:
+        pass
+    raise argparse.ArgumentTypeError("expected i/n with 1 <= i <= n")
 
 
 class CheckFailed(Exception):
@@ -920,19 +1053,24 @@ class Role:
 
 
 class Scenario:
-    def __init__(self, directory, file_transport=False):
+    def __init__(self, directory, file_transport=False, *, role_offset=0):
         self.file_transport = file_transport
         self.bus = None
         self.directory = directory
         self.roles = []
+        self.role_offset = role_offset
         self.output = queue.Queue()
         self.timeout_seconds = SCENARIO_SECONDS
         self.deadline = time.monotonic() + self.timeout_seconds
         self.port = None
         self.server = None
 
+    @property
+    def role_count(self):
+        return self.role_offset + len(self.roles)
+
     def launch(self, label, args, copy_from=None, expected_failure=None):
-        directory = self.directory / f"{len(self.roles)}-{label}"
+        directory = self.directory / f"{self.role_count}-{label}"
         if copy_from:
             identities = list(copy_from.home.rglob("net/identity.cfg"))
             if len(identities) != 1:
@@ -946,7 +1084,7 @@ class Scenario:
         return role
 
     def fixture(self, label, role, copy_from=None, expected_failure=None, extra=(), world="world"):
-        directory = self.directory / f"{len(self.roles)}-{label}"
+        directory = self.directory / f"{self.role_count}-{label}"
         args = [
             FIXTURE, "--", "--role", role, "--port", str(self.port), "--name", label,
             "--stop", str(directory / "stop"), "--save-dir", str(self.directory / world),
@@ -1011,7 +1149,7 @@ class Scenario:
             if not restart:
                 self.port = 17777 if self.file_transport else available_port()
             if self.file_transport:
-                self.bus = self.directory / f"bus-{len(self.roles):04d}"
+                self.bus = self.directory / f"bus-{self.role_count:04d}"
                 self.bus.mkdir()
             if dedicated and self.file_transport:
                 self.server = self.fixture("dedicated", "authority", extra=(
@@ -2039,127 +2177,125 @@ class Scenario:
     def prediction_enabled():
         return all(os.getenv(key) != "0" for key in ("COGITO_AUTHORITY_MOVEMENT", "COGITO_OWNER_PREDICTION"))
 
-    def prediction(self):
-        for dedicated in (True, False):
-            self.start(dedicated)
-            driver = self.fixture("Ada", "client", extra=("--prediction-probe", "true"))
-            self.state(driver, ["Ada"] if dedicated else ["Host", "Ada"])
-            viewers = [self.server, driver]
-            names = ["Host", "Ada"]
-            if dedicated:
-                other = self.fixture("Ben", "client")
-                names = ["Ada", "Ben"]
-                self.state(other, names)
-                viewers.append(other)
-            self.stationary(driver, names)
-            self.drive(driver, "Ada", names, viewers)
-            self.order(driver, op="probe_crouch")
-            for action in ("walk", "crouch"):
-                line = self.wait_line(driver, lambda s: s.startswith("NET PREDICTION "))
-                result = json.loads(line.removeprefix("NET PREDICTION "))
-                moved = result["delta"] > 0.001
-                if result["action"] != action or not result["same_pose"] or moved != self.prediction_enabled():
-                    raise CheckFailed(f"same-tick {action} in process arena: {result}")
-                print("PR3 PROCESS", "dedicated" if dedicated else "listen", json.dumps(result))
-            sample = self.pose(driver, names)
-            if sample["predicted"] != self.prediction_enabled():
-                raise CheckFailed(f"owner prediction at destination {sample['predicted']}")
-            if self.pose(self.server, names)["predicted"]:
-                raise CheckFailed("authority allocated owner prediction")
-            for role in reversed(viewers):
-                self.stop(role)
-        for topology in ("dedicated", "listen-client", "listen-host"):
-            for route in ("plate_walk", "barrel_graze"):
-                metrics = self.measure(1, 16, 3, route, topology)
-                if route == "plate_walk" and (not metrics["pressed"] or metrics["travel_z"] < 1.6):
-                    raise CheckFailed(f"failed to walk onto the Laboratory plate: {metrics}")
-                if route == "barrel_graze" and metrics["travel_z"] < 2:
-                    raise CheckFailed(f"failed to graze the Laboratory barrel: {metrics}")
-                if metrics["hard_resets"] or metrics["suspensions"]:
-                    raise CheckFailed(f"prop contact interrupted the driver: {metrics}")
-        print("PASS prediction: dedicated and listen, dropped jump tap, movement and observer agreement")
+    def prediction_arena(self, dedicated):
+        self.start(dedicated)
+        driver = self.fixture("Ada", "client", extra=("--prediction-probe", "true"))
+        self.state(driver, ["Ada"] if dedicated else ["Host", "Ada"])
+        viewers = [self.server, driver]
+        names = ["Host", "Ada"]
+        if dedicated:
+            other = self.fixture("Ben", "client")
+            names = ["Ada", "Ben"]
+            self.state(other, names)
+            viewers.append(other)
+        self.stationary(driver, names)
+        self.drive(driver, "Ada", names, viewers)
+        self.order(driver, op="probe_crouch")
+        for action in ("walk", "crouch"):
+            line = self.wait_line(driver, lambda s: s.startswith("NET PREDICTION "))
+            result = json.loads(line.removeprefix("NET PREDICTION "))
+            moved = result["delta"] > 0.001
+            if result["action"] != action or not result["same_pose"] or moved != self.prediction_enabled():
+                raise CheckFailed(f"same-tick {action} in process arena: {result}")
+            print("PR3 PROCESS", "dedicated" if dedicated else "listen", json.dumps(result))
+        sample = self.pose(driver, names)
+        if sample["predicted"] != self.prediction_enabled():
+            raise CheckFailed(f"owner prediction at destination {sample['predicted']}")
+        if self.pose(self.server, names)["predicted"]:
+            raise CheckFailed("authority allocated owner prediction")
+        for role in reversed(viewers):
+            self.stop(role)
+        print("PASS prediction arena:", "dedicated" if dedicated else "listen")
 
-    def prediction_boundaries(self):
+    def prediction_route(self, topology, route):
+        metrics = self.measure(1, 16, 3, route, topology)
+        if route == "plate_walk" and (not metrics["pressed"] or metrics["travel_z"] < 1.6):
+            raise CheckFailed(f"failed to walk onto the Laboratory plate: {metrics}")
+        if route == "barrel_graze" and metrics["travel_z"] < 2:
+            raise CheckFailed(f"failed to graze the Laboratory barrel: {metrics}")
+        if metrics["hard_resets"] or metrics["suspensions"]:
+            raise CheckFailed(f"prop contact interrupted the driver: {metrics}")
+
+    def prediction_boundaries(self, dedicated):
         lobby = "res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"
         lab = "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
         extra = ("--travel", "boundaries")
         enabled = self.prediction_enabled()
-        for dedicated in (True, False):
-            self.deadline = time.monotonic() + self.timeout_seconds
-            self.port = 17777 if self.file_transport else available_port()
-            if self.file_transport:
-                self.bus = self.directory / f"bus-{len(self.roles)}"
-                self.bus.mkdir()
-            self.server = self.fixture("Host", "authority" if dedicated else "host", extra=extra,
-                                       world="boundary-dedicated" if dedicated else "boundary-listen")
-            self.wait_line(self.server, lambda line: line.startswith("NET READY"))
-            owner = self.fixture("Ada", "client", extra=extra)
-            roles = [self.server, owner]
-            if dedicated:
-                roles.append(self.fixture("Ben", "client", extra=extra))
-            for role in roles:
-                self.sample(role, lambda s: len(s["actors"]) == 2)
-                self.order(role, op="lane")
-            self.order(self.server, op="lane_start", who="Ada")
-            self.sample(owner, lambda s: abs(s["actors"]["Ada"][2] - 50.801) < 0.005
-                        and s["predicting"] == enabled)
-            self.order(owner, op="route")
-            end = self.sample(owner, lambda s: "route" in s and (
-                (s["route"][-1] and s["route_rest"]) or s["route"][0] > 600))
-            route = end["route"]
-            if route[1] < 0.55 or not all(route[2:]) or not end["route_rest"]:
-                raise CheckFailed(f"stairs, slide and slide-jump trace {route}")
-            seated = self._use_lobby_chair(owner, enabled)
-            self.order(owner, op="volume_input", phase="drop")
-            self.order(self.server, op="drop_start", who="Ada")
-            for role in roles:
-                self.sample(role, lambda s: s["modes"].get("Ada") == "ROLLING"
-                            and (role is not owner or s["predicting"] == enabled))
-            self.sample(owner, lambda s: s["modes"]["Ada"] == "IDLE")
-            self._ride_lobby_lift(roles, owner, enabled)
-            self.sample(owner, lambda s: s["predicting"] == enabled)
-            self.order(owner, op="pending_ui")
-            self.wait_line(owner, lambda line: line == "NET NS2 UI true pending=1")
-            self.order(self.server, op="cross_pending", who="Ada")
-            self.wait_line(owner, lambda line: line.startswith("NET NS2 CANCEL inventory/") and line.endswith(" Travel"))
-            destination = self.sample(owner, lambda s: s["local"] == lab and s["predicting"] == enabled)
-            print("NS2 PROCESS UI pending=1, travel cancelled=1, destination prediction =", enabled, flush=True)
-            authority = self.sample(self.server, lambda s: s["actors"].get("Ada", [""])[0] == lab)
-            if authority["controller"] or destination["seated"]:
-                raise CheckFailed("Unexpected controller on authority or destination attachment")
-            observer = roles[-1] if dedicated else self.server
-            self.sample(observer, lambda s: s["local"] == lobby)
-            print("PR4 PROCESS", "dedicated" if dedicated else "listen", json.dumps({
-                "route": route, "seat_suspensions": seated.get("suspensions", {}),
-                "destination_suspensions": destination.get("suspensions", {}),
-                "destination_predicted": destination["predicting"]}), flush=True)
-            self.order(self.server, op="cross", who="Ben" if dedicated else "Host")
-            self.sample(observer, lambda s: s["local"] == lab and "Ada" in s["actors"])
-            self.order(owner, op="volume_input", phase="idle")
-            self.order(self.server, op="ladder_start", who="Ada")
-            climb = self._volume_motion(roles, owner, "LADDER_CLIMBING", "climb", 0.35, enabled)
-            self.order(owner, op="volume_input", phase="idle")
-            self.order(self.server, op="water_start", who="Ada")
-            dive = self._volume_motion(roles, owner, "SWIMMING", "dive", -0.25, enabled)
-            rise = self._volume_motion(roles, owner, "SWIMMING", "rise", 0.30, enabled)
-            print("PR6 PROCESS", "dedicated" if dedicated else "listen",
-                  json.dumps({"climb_m": climb, "dive_m": dive, "rise_m": rise}), flush=True)
-            self.order(owner, op="volume_input", phase="idle")
-            self.order(self.server, op="ledge_start", who="Ada")
-            self.sample(owner, lambda s: abs(s["actors"]["Ada"][1] + 24.825) < 0.06
-                        and s["modes"]["Ada"] == "IDLE" and s["predicting"] == enabled)
-            self.order(owner, op="volume_input", phase="ledge")
-            for role in roles:
-                self.sample(role, lambda s: s["modes"].get("Ada") == "LEDGE_CLIMBING"
-                            and (role is not owner or s["predicting"] == enabled))
-            self.sample(owner, lambda s: s["actors"]["Ada"][2] > 2.68)
-            self.order(owner, op="volume_input", phase="drop")
-            self.sample(self.server, lambda s: s["modes"]["Ada"] == "IDLE"
-                        and s["actors"]["Ada"][2] > 2.75)
-            print("PR7 PROCESS", "dedicated" if dedicated else "listen",
-                  "climb and landing roll seen on all peers; predicting =", enabled, flush=True)
-            for role in reversed(roles):
-                self.stop(role)
+        self.deadline = time.monotonic() + self.timeout_seconds
+        self.port = 17777 if self.file_transport else available_port()
+        if self.file_transport:
+            self.bus = self.directory / f"bus-{self.role_count}"
+            self.bus.mkdir()
+        self.server = self.fixture("Host", "authority" if dedicated else "host", extra=extra,
+                                   world="boundary-dedicated" if dedicated else "boundary-listen")
+        self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+        owner = self.fixture("Ada", "client", extra=extra)
+        roles = [self.server, owner]
+        if dedicated:
+            roles.append(self.fixture("Ben", "client", extra=extra))
+        for role in roles:
+            self.sample(role, lambda s: len(s["actors"]) == 2)
+            self.order(role, op="lane")
+        self.order(self.server, op="lane_start", who="Ada")
+        self.sample(owner, lambda s: abs(s["actors"]["Ada"][2] - 50.801) < 0.005
+                    and s["predicting"] == enabled)
+        self.order(owner, op="route")
+        end = self.sample(owner, lambda s: "route" in s and (
+            (s["route"][-1] and s["route_rest"]) or s["route"][0] > 600))
+        route = end["route"]
+        if route[1] < 0.55 or not all(route[2:]) or not end["route_rest"]:
+            raise CheckFailed(f"stairs, slide and slide-jump trace {route}")
+        seated = self._use_lobby_chair(owner, enabled)
+        self.order(owner, op="volume_input", phase="drop")
+        self.order(self.server, op="drop_start", who="Ada")
+        for role in roles:
+            self.sample(role, lambda s: s["modes"].get("Ada") == "ROLLING"
+                        and (role is not owner or s["predicting"] == enabled))
+        self.sample(owner, lambda s: s["modes"]["Ada"] == "IDLE")
+        self._ride_lobby_lift(roles, owner, enabled)
+        self.sample(owner, lambda s: s["predicting"] == enabled)
+        self.order(owner, op="pending_ui")
+        self.wait_line(owner, lambda line: line == "NET NS2 UI true pending=1")
+        self.order(self.server, op="cross_pending", who="Ada")
+        self.wait_line(owner, lambda line: line.startswith("NET NS2 CANCEL inventory/") and line.endswith(" Travel"))
+        destination = self.sample(owner, lambda s: s["local"] == lab and s["predicting"] == enabled)
+        print("NS2 PROCESS UI pending=1, travel cancelled=1, destination prediction =", enabled, flush=True)
+        authority = self.sample(self.server, lambda s: s["actors"].get("Ada", [""])[0] == lab)
+        if authority["controller"] or destination["seated"]:
+            raise CheckFailed("Unexpected controller on authority or destination attachment")
+        observer = roles[-1] if dedicated else self.server
+        self.sample(observer, lambda s: s["local"] == lobby)
+        print("PR4 PROCESS", "dedicated" if dedicated else "listen", json.dumps({
+            "route": route, "seat_suspensions": seated.get("suspensions", {}),
+            "destination_suspensions": destination.get("suspensions", {}),
+            "destination_predicted": destination["predicting"]}), flush=True)
+        self.order(self.server, op="cross", who="Ben" if dedicated else "Host")
+        self.sample(observer, lambda s: s["local"] == lab and "Ada" in s["actors"])
+        self.order(owner, op="volume_input", phase="idle")
+        self.order(self.server, op="ladder_start", who="Ada")
+        climb = self._volume_motion(roles, owner, "LADDER_CLIMBING", "climb", 0.35, enabled)
+        self.order(owner, op="volume_input", phase="idle")
+        self.order(self.server, op="water_start", who="Ada")
+        dive = self._volume_motion(roles, owner, "SWIMMING", "dive", -0.25, enabled)
+        rise = self._volume_motion(roles, owner, "SWIMMING", "rise", 0.30, enabled)
+        print("PR6 PROCESS", "dedicated" if dedicated else "listen",
+              json.dumps({"climb_m": climb, "dive_m": dive, "rise_m": rise}), flush=True)
+        self.order(owner, op="volume_input", phase="idle")
+        self.order(self.server, op="ledge_start", who="Ada")
+        self.sample(owner, lambda s: abs(s["actors"]["Ada"][1] + 24.825) < 0.06
+                    and s["modes"]["Ada"] == "IDLE" and s["predicting"] == enabled)
+        self.order(owner, op="volume_input", phase="ledge")
+        for role in roles:
+            self.sample(role, lambda s: s["modes"].get("Ada") == "LEDGE_CLIMBING"
+                        and (role is not owner or s["predicting"] == enabled))
+        self.sample(owner, lambda s: s["actors"]["Ada"][2] > 2.68)
+        self.order(owner, op="volume_input", phase="drop")
+        self.sample(self.server, lambda s: s["modes"]["Ada"] == "IDLE"
+                    and s["actors"]["Ada"][2] > 2.75)
+        print("PR7 PROCESS", "dedicated" if dedicated else "listen",
+              "climb and landing roll seen on all peers; predicting =", enabled, flush=True)
+        for role in reversed(roles):
+            self.stop(role)
 
     def _use_lobby_chair(self, owner, enabled):
         def at_chair(s):
@@ -2377,80 +2513,79 @@ class Scenario:
                 raise CheckFailed(f"contact suspension: {pose}")
         print("PASS NS4a box, moving stack and bounded overflow", flush=True)
 
-    def ns4b(self):
+    def ns4b(self, rtt):
         extra = ("--travel", "ns4b")
-        for rtt in (16, 150):
-            self.deadline = time.monotonic() + self.timeout_seconds
-            self.port = 17777 if self.file_transport else available_port()
-            if self.file_transport:
-                self.bus = self.directory / f"bus-{rtt}"
-                self.bus.mkdir()
-            solid = rtt == 150
-            server_args = (*extra, "--solid-players", str(solid).lower())
-            self.server = self.fixture("Server", "authority", extra=server_args, world=f"world-{rtt}")
-            self.wait_line(self.server, lambda line: line.startswith("NET READY"))
-            owner = self.fixture("Ada", "client", extra=extra)
-            self.sample(owner, lambda s: "hp" in s)
-            for peer in (owner, self.server):
-                self.order(peer, op="impair", rtt=rtt)
-            for route in ("moving_ledge", "npc_brush", "explosion", "player_approach", "fall_lethal"):
-                if route == "player_approach":
-                    blocker = self.fixture("Bo", "client", extra=extra)
-                    self.sample(blocker, lambda s: "Bo" in s["actors"])
-                    self.order(self.server, op="external", action="player_block", who="Bo")
-                    self.sample(owner, lambda s: abs(s["actors"].get("Bo", ["", 0])[1] + 12) < 0.1)
-                self.order(self.server, op="external", action=route)
-                self.order(owner, op="external_measure")
-                if route == "moving_ledge":
-                    self.sample(owner, lambda s: abs(s["actors"]["Ada"][3] + 1.4) < 0.1)
-                    self.order(owner, op="volume_input", phase="bank")
-                    self.sample(self.server, lambda s: s["modes"]["Ada"] == "LEDGE_CLIMBING")
-                    self.order(self.server, op="external", action="move_lip")
-                    self.sample(self.server, lambda s: s["lip_x"] > 0.15 and
-                                s["actors"]["Ada"][2] > 2 and s["modes"]["Ada"] != "LEDGE_CLIMBING")
-                    self.order(owner, op="volume_input", phase="idle")
-                elif route == "npc_brush":
-                    self.sample(owner, lambda s: s["actors"]["Ada"][1] < -22)
-                    self.order(owner, op="volume_input", phase="walk_panel")
-                    hit = self.sample(self.server, lambda s: s["actors"]["Ada"][3] < -3.0
-                                      and s["npc_x"] > -22.93)
-                    self.order(owner, op="volume_input", phase="idle")
-                    if hit["actors"]["Ada"][3] < hit["npc_z"]:
-                        raise CheckFailed(f"passed through NPC: {hit}")
-                elif route == "explosion":
-                    start = self.sample(self.server, lambda s: s["grounded"]["Ada"]
-                                        and abs(s["actors"]["Ada"][1] - s["crate_x"]) < 0.1)
-                    self.order(self.server, op="external", action="blast")
-                    self.sample(self.server, lambda s: s["hp"] == start["hp"] - 6
-                                and s["crate_x"] > start["crate_x"] + 0.02)
-                elif route == "player_approach":
-                    self.order(owner, op="volume_input", phase="walk_panel")
-                    self.sample(owner, lambda s: s["external"]["ticks"] >= 75)
-                    hit = self.order(owner, op="volume_input", phase="idle")
-                    for peer_pose in (hit, self.server.samples[-1]):
-                        gap = peer_pose["actors"]["Ada"][3] - peer_pose["actors"]["Bo"][3]
-                        if not (0.2 <= gap <= 0.95 if solid else gap < -0.5):
-                            raise CheckFailed(f"solid players {solid}: gap {gap}")
-                    self.stop(blocker)
-                else:
-                    self.sample(self.server, lambda s: s["dead"])
-                    self.sample(owner, lambda s: s["dead"])
-                pose = self.sample(owner, lambda s: s["external"]["ticks"] >= 72)
-                sample = pose["external"]
-                stats = {k: percentiles(sample[k]) for k in ("errors_cm", "costs_us", "depths")}
-                print(f"NS4b {route} RTT {rtt} {stats} suspensions={sample['suspensions']}", flush=True)
-                if self.prediction_enabled() and route in ("explosion", "moving_ledge"):
-                    error = stats["errors_cm"]["p95"]
-                    limit = 2 if route == "moving_ledge" else (3.84 if rtt == 16 else math.inf)
-                    if error is None or error > limit:
-                        raise CheckFailed(f"{route}: p95 {error} cm, limit {limit}")
-                if any(sample["suspensions"].values()):
-                    raise CheckFailed(f"{route}: owner suspended {sample['suspensions']}")
-            self.stop(owner)
-            self.stop(self.server)
+        self.deadline = time.monotonic() + self.timeout_seconds
+        self.port = 17777 if self.file_transport else available_port()
+        if self.file_transport:
+            self.bus = self.directory / f"bus-{rtt}"
+            self.bus.mkdir()
+        solid = rtt == 150
+        server_args = (*extra, "--solid-players", str(solid).lower())
+        self.server = self.fixture("Server", "authority", extra=server_args, world=f"world-{rtt}")
+        self.wait_line(self.server, lambda line: line.startswith("NET READY"))
+        owner = self.fixture("Ada", "client", extra=extra)
+        self.sample(owner, lambda s: "hp" in s)
+        for peer in (owner, self.server):
+            self.order(peer, op="impair", rtt=rtt)
+        for route in ("moving_ledge", "npc_brush", "explosion", "player_approach", "fall_lethal"):
+            if route == "player_approach":
+                blocker = self.fixture("Bo", "client", extra=extra)
+                self.sample(blocker, lambda s: "Bo" in s["actors"])
+                self.order(self.server, op="external", action="player_block", who="Bo")
+                self.sample(owner, lambda s: abs(s["actors"].get("Bo", ["", 0])[1] + 12) < 0.1)
+            self.order(self.server, op="external", action=route)
+            self.order(owner, op="external_measure")
+            if route == "moving_ledge":
+                self.sample(owner, lambda s: abs(s["actors"]["Ada"][3] + 1.4) < 0.1)
+                self.order(owner, op="volume_input", phase="bank")
+                self.sample(self.server, lambda s: s["modes"]["Ada"] == "LEDGE_CLIMBING")
+                self.order(self.server, op="external", action="move_lip")
+                self.sample(self.server, lambda s: s["lip_x"] > 0.15 and
+                            s["actors"]["Ada"][2] > 2 and s["modes"]["Ada"] != "LEDGE_CLIMBING")
+                self.order(owner, op="volume_input", phase="idle")
+            elif route == "npc_brush":
+                self.sample(owner, lambda s: s["actors"]["Ada"][1] < -22)
+                self.order(owner, op="volume_input", phase="walk_panel")
+                hit = self.sample(self.server, lambda s: s["actors"]["Ada"][3] < -3.0
+                                  and s["npc_x"] > -22.93)
+                self.order(owner, op="volume_input", phase="idle")
+                if hit["actors"]["Ada"][3] < hit["npc_z"]:
+                    raise CheckFailed(f"passed through NPC: {hit}")
+            elif route == "explosion":
+                start = self.sample(self.server, lambda s: s["grounded"]["Ada"]
+                                    and abs(s["actors"]["Ada"][1] - s["crate_x"]) < 0.1)
+                self.order(self.server, op="external", action="blast")
+                self.sample(self.server, lambda s: s["hp"] == start["hp"] - 6
+                            and s["crate_x"] > start["crate_x"] + 0.02)
+            elif route == "player_approach":
+                self.order(owner, op="volume_input", phase="walk_panel")
+                self.sample(owner, lambda s: s["external"]["ticks"] >= 75)
+                hit = self.order(owner, op="volume_input", phase="idle")
+                for peer_pose in (hit, self.server.samples[-1]):
+                    gap = peer_pose["actors"]["Ada"][3] - peer_pose["actors"]["Bo"][3]
+                    if not (0.2 <= gap <= 0.95 if solid else gap < -0.5):
+                        raise CheckFailed(f"solid players {solid}: gap {gap}")
+                self.stop(blocker)
+            else:
+                self.sample(self.server, lambda s: s["dead"])
+                self.sample(owner, lambda s: s["dead"])
+            pose = self.sample(owner, lambda s: s["external"]["ticks"] >= 72)
+            sample = pose["external"]
+            stats = {k: percentiles(sample[k]) for k in ("errors_cm", "costs_us", "depths")}
+            print(f"NS4b {route} RTT {rtt} {stats} suspensions={sample['suspensions']}", flush=True)
+            if self.prediction_enabled() and route in ("explosion", "moving_ledge"):
+                error = stats["errors_cm"]["p95"]
+                limit = 2 if route == "moving_ledge" else (3.84 if rtt == 16 else math.inf)
+                if error is None or error > limit:
+                    raise CheckFailed(f"{route}: p95 {error} cm, limit {limit}")
+            if any(sample["suspensions"].values()):
+                raise CheckFailed(f"{route}: owner suspended {sample['suspensions']}")
+        self.stop(owner)
+        self.stop(self.server)
         print("PASS NS4b external contacts", flush=True)
 
-    def ns5(self):
+    def ns5_corpse(self):
         self.start(dedicated=True, friendly_fire=False)
         a = self.fixture("Ada", "client")
         self.state(a, ["Ada"])
@@ -2495,11 +2630,8 @@ class Scenario:
         print("PASS NS5 exclusive corpse grant, observer, rest and neck handover")
         for role in (a, b, self.server):
             self.stop(role)
-        for topology in ("dedicated", "listen-client"):
-            for rtt in (16, 150):
-                self.measure(1, rtt, 7, "carry", topology)
 
-    def ns6(self):
+    def ns6_purchase(self):
         self.start(dedicated=True)
         a = self.fixture("Ada", "client")
         self.state(a, ["Ada"])
@@ -2529,8 +2661,6 @@ class Scenario:
         print("PASS NS6 fire/reload, dart recovery and last vendor item", replies)
         for role in (a, b, self.server):
             self.stop(role)
-        for rtt in (16, 150):
-            self.measure(1, rtt, 5, "fire")
 
     def heavy_pickup(self):
         self.start(False)
@@ -2559,31 +2689,16 @@ class Scenario:
         self.stop(client)
         self.stop(self.server)
 
-    def fast_throw(self):
-        failures = []
-        for topology in ("dedicated", "listen-client"):
-            for rtt in (16, 150):
-                for route in ("throw_barrel", "throw_battery"):
-                    try:
-                        self.measure(1, rtt, 7, route, topology)
-                    except ReleaseFailed as exc:
-                        failures.append(f"{route} {topology} {rtt}: {exc}")
-        if failures:
-            raise CheckFailed("\n".join(failures))
+    def flick(self, rtt, topology):
+        self.measure(1, rtt, 7, FLICK, topology)
+        self.measure(1, rtt, 11, "flick_release", topology)
+        if self.prediction_enabled():
+            self.measure(1, rtt, 6, GUI_FLICK, topology, barrel="barrel2")
 
-    def flick(self):
-        for rtt in (16, 150):
-            for topology in ("dedicated", "listen-client"):
-                self.measure(1, rtt, 7, FLICK, topology)
-                self.measure(1, rtt, 11, "flick_release", topology)
-                if self.prediction_enabled():
-                    self.measure(1, rtt, 6, GUI_FLICK, topology, barrel="barrel2")
-
-    def ns0(self):
-        for rtt in (16, 150):
-            for route in (*NS0_ROUTES, *PROP_ROUTES):
-                self.measure(2 if route == "shield" else 1, rtt,
-                             7 if route in ("carry", "shield") else 3, route)
+    def ns0(self, rtt, routes):
+        for route in routes:
+            self.measure(2 if route == "shield" else 1, rtt,
+                         7 if route in ("carry", "shield") else 3, route)
 
     def _carry_frames(self, clock, roles, relays, seconds):
         # Pace the two independent processes by completed physics ticks. The relay still
@@ -2638,7 +2753,7 @@ class Scenario:
             self.deadline = time.monotonic() + self.timeout_seconds
             self.port = 17777 if self.file_transport else available_port()
             if self.file_transport:
-                self.bus = self.directory / f"{scene}-{len(self.roles)}"
+                self.bus = self.directory / f"{scene}-{self.role_count}"
                 self.bus.mkdir()
             path = (f"res://tests/net/{scene}.tscn" if not scene.startswith("COGITO_")
                     else f"res://addons/cogito/DemoScenes/{scene}.tscn")
@@ -2651,12 +2766,12 @@ class Scenario:
                 extra += ("--qualify", str(qualification))
             clock = None
             if route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES):
-                clock = self.directory / f"clock-{len(self.roles)}"
+                clock = self.directory / f"clock-{self.role_count}"
                 clock.mkdir()
                 extra += ("--carry-clock", str(clock))
             role = "authority" if topology == "dedicated" else "host"
             label = "Server" if topology == "dedicated" else "Host"
-            self.server = self.fixture(label, role, extra=extra, world=f"{scene}-{len(self.roles)}")
+            self.server = self.fixture(label, role, extra=extra, world=f"{scene}-{self.role_count}")
             self.wait_line(self.server, lambda s: s.startswith("NET READY"))
             port = self.port
             clients, relays = [], []
@@ -2866,7 +2981,7 @@ class Scenario:
 
         def start(previous=None):
             if self.file_transport:
-                self.bus = self.directory / f"bus-{len(self.roles)}"
+                self.bus = self.directory / f"bus-{self.role_count}"
                 self.bus.mkdir()
             role = "authority" if dedicated else "host"
             self.server = self.fixture("Host", role, previous, extra=extra)
@@ -2959,10 +3074,6 @@ class Scenario:
         print("PASS independent real demo travel", "dedicated + restart" if dedicated else "listen")
 
 
-# Scenarios started first so a parallel pool drains evenly (slowest first).
-SLOW_SCENARIOS = ("ns0", "travel_dedicated", "dedicated", "travel_listen", "ns4a", "listen")
-
-
 def run_parallel(names, args):
     """Run each scenario in its own child process, at most args.jobs at a time."""
     from concurrent.futures import ThreadPoolExecutor
@@ -2970,6 +3081,8 @@ def run_parallel(names, args):
     common = []
     if args.file_transport:
         common.append("--file-transport")
+    if args.survival_only:
+        common.append("--survival-only")
     if args.survival_only:
         common.append("--survival-only")
     common += ["--players", str(args.players), "--rtt", str(args.rtt),
@@ -2980,11 +3093,11 @@ def run_parallel(names, args):
 
     def run(name):
         cmd = [sys.executable, str(Path(__file__).resolve()), "--scenario", name, "--jobs", "1", *common]
-        # A full sequential run measures for 4 s; a single --scenario would default to 60 s.
+        # A full run measures for 4 s; an explicit --scenario measure defaults to 60 s.
         if name == "measure":
-            cmd += ["--seconds", str(args.seconds or 4)]
-        elif args.seconds is not None:
-            cmd += ["--seconds", str(args.seconds)]
+            cmd += ["--seconds", str(args.seconds or 4), "--players", str(args.players),
+                    "--rtt", str(args.rtt), "--measure-route", args.measure_route,
+                    "--topology", args.topology]
         started = time.monotonic()
         with lock:
             if stopping.is_set():
@@ -2999,11 +3112,10 @@ def run_parallel(names, args):
             print(output, end="" if output.endswith("\n") else "\n", flush=True)
         return name, child.returncode
 
-    ordered = sorted(names, key=lambda n: SLOW_SCENARIOS.index(n) if n in SLOW_SCENARIOS else len(SLOW_SCENARIOS))
     started = time.monotonic()
     pool = ThreadPoolExecutor(args.jobs)
     try:
-        results = list(pool.map(run, ordered))
+        results = list(pool.map(run, names))
     except BaseException:
         # Each child kills its Godot roles on SIGTERM; do not leave them orphaned.
         stopping.set()
@@ -3025,7 +3137,15 @@ def run_parallel(names, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenario", choices=(*SCENARIOS, *TARGETED_SCENARIOS))
+    parts = tuple(name for group in SCENARIO_PARTS for name in scenario_names(group))
+    parser.add_argument("--scenario", choices=(*SCENARIOS, *TARGETED_SCENARIOS, *parts), metavar="NAME",
+                        help="run a group or a single part (see --check-shards 1 for the full set)")
+    parser.add_argument("--quick", action="store_true", help="run the fixed multiplayer smoke set")
+    sharding = parser.add_mutually_exclusive_group()
+    sharding.add_argument("--shard", type=shard_index, metavar="I/N",
+                          help="run shard I of N, numbered from 1")
+    sharding.add_argument("--check-shards", type=int, metavar="N",
+                          help="verify and print N shards and their estimated total costs, without Godot")
     parser.add_argument("--barrel", choices=("barrel2", "barrel3", "barrel4", "barrel5"),
                         help="measure the selected Laboratory barrel at its authored position")
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
@@ -3039,6 +3159,12 @@ def main():
     parser.add_argument("--jobs", type=int, default=int(os.getenv("JOBS", "1")),
                         help="run up to N scenarios in parallel child processes (default 1, env JOBS)")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
+    if args.quick and (args.scenario or args.survival_only):
+        parser.error("--quick cannot be combined with --scenario or --survival-only")
+    if args.check_shards is not None and args.check_shards < 1:
+        parser.error("--check-shards must be positive")
     if args.seconds is not None and args.seconds < 3:
         parser.error("--seconds must be at least 3 for the lift and walking route")
     if args.scenario == GUI_FLICK:
@@ -3062,13 +3188,30 @@ def main():
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES and not (
             args.measure_route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES) and args.topology == "listen-client"):
         parser.error("--topology applies to targeted prop routes")
-    names = [args.scenario] if args.scenario else SCENARIOS[:3] if args.survival_only else SCENARIOS
-    if args.jobs > 1 and len(names) > 1:
+    groups = (args.scenario,) if args.scenario else SCENARIOS[:3] if args.survival_only else SCENARIOS
+    names = longest_first(QUICK_SCENARIOS if args.quick else
+                          (name for group in groups for name in scenario_names(group)))
+    if args.check_shards is not None:
+        shards = assign_shards(names, args.check_shards)
+        assigned = [name for members, _ in shards for name in members]
+        if len(assigned) != len(set(assigned)) or set(assigned) != set(names):
+            raise CheckFailed("shards must cover each selected scenario exactly once")
+        for index, (members, cost) in enumerate(shards, 1):
+            print(f"Shard {index}/{args.check_shards}: {len(members)} scenarios, estimated {cost} s total")
+            for name in members:
+                print(f"  {name} ({SCENARIO_CASES[name].seconds} s)")
+        return 0
+    if args.shard:
+        index, count = args.shard
+        names, cost = assign_shards(names, count)[index - 1]
+        print(f"Shard {index}/{count}: {len(names)} scenarios, estimated {cost} s total", flush=True)
+    if len(names) > 1:
         return run_parallel(names, args)
     for name in names:
         started = time.monotonic()
         with tempfile.TemporaryDirectory(prefix=f"cogito-{name}-") as directory:
-            scenario = Scenario(Path(directory), args.file_transport)
+            offset = scenario_role_offset(name, Scenario.prediction_enabled())
+            scenario = Scenario(Path(directory), args.file_transport, role_offset=offset)
             try:
                 if name == "pickup":
                     for route in PICKUP_ROUTES:
@@ -3082,7 +3225,8 @@ def main():
                 elif args.survival_only and name != "friendly_fire_off":
                     scenario.survival(listen=name == "listen")
                 else:
-                    getattr(scenario, name)()
+                    case = SCENARIO_CASES[name]
+                    getattr(scenario, case.method)(*case.args)
             except (OSError, ValueError, KeyError, CheckFailed) as exc:
                 print(f"FAIL {name}: {exc}", file=sys.stderr)
                 for role in scenario.roles:
