@@ -2,7 +2,7 @@ extends RefCounted
 ## Session configuration shared by programmatic startup and the dedicated CLI.
 
 const WorldFiles := preload("../SceneManagement/cogito_world_files.gd")
-const PROTOCOL_VERSION := 28
+const PROTOCOL_VERSION := SessionEndpoint.PROTOCOL_VERSION
 ## Keep equal to `version` in addons/cogito/plugin.cfg (net_core_test checks it).
 const CONTENT_VERSION := "1.4.0"
 const DEMO_LEVEL := "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
@@ -48,11 +48,7 @@ static func content_version() -> String:
 
 ## Returns a printable rejection reason, or an empty string for a compatible client.
 static func version_error(protocol: int, content: String, expected: String) -> String:
-	if protocol != PROTOCOL_VERSION:
-		return "Protocol version mismatch"
-	if content != expected:
-		return "Content version mismatch"
-	return ""
+	return SessionEndpoint.version_error(protocol, content, expected)
 
 
 ## Labels must fit the public roster and operator request on a single line.

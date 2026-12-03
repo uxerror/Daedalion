@@ -4,7 +4,7 @@ Daedalion 1.4 gives each admitted identity a server-owned Advanced player and pr
 
 ## Release qualification in 1.4
 
-Protocol 28 uses authority movement, owner prediction and historical hit registration by default.
+Protocol 29 uses authority movement, owner prediction and historical hit registration by default.
 Operators can select server-pose movement with `COGITO_AUTHORITY_MOVEMENT=0`, disable local prediction
 with `COGITO_OWNER_PREDICTION=0`, or set `lag_compensation=false`. NS9 measures the defaults.
 At 150 ms the GDScript owner budget is 3 ms p95 per nonempty non-contact correction and
@@ -168,9 +168,15 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 28, including sessions with the authority movement switch off. Both protocol and content must match. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 29, including sessions with the authority movement switch off. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
+
+## Profile admission
+
+Both server implementations check `network.session.hello(protocol, content, claim, digest)` on reliable channel zero. Protocol and content checks precede the digest check. Protocol 28 receives `Protocol version mismatch`. In the original demo, the digest is SHA-256 of the UTF-8 compact JSON array `[simulation_digest, NetOwnerState.VERSION, Profile.SCHEMA, Profile.WIRE_IDS]`. The first element comes from the resolved default game profile, currently `demo_full`. Static-world sessions use their own resolved simulation digest and content revision. A compatible legacy client continues to the existing identity challenge. A compatible static-world peer receives `network.session.admitted` on its session branch.
+
+The existing server-to-client `network.session.admission_denied` RPC (`_denied`) carries the reason. A simulation mismatch adds one dictionary argument, for example `{"rows": ["movement.motor@1.0.0 <sha256>"], "complete": true}`. Each row contains the module ID, its version and SHA-256 of the canonical JSON of that module's simulation settings. The server sends a prefix in ascending ID order, limited to 256 rows and 48 KiB of UTF-8 row data including one separator per row. Godot adds RPC and Variant framing. When either limit is reached, `complete` is false. The client prints up to eight missing, extra, version or settings differences, plus a truncation notice when applicable. It compares extra modules only within the known prefix. A schema, world or clock change can produce a refusal with identical module rows. Successful connections exchange only the digest for this check.
 
 ## Save and reopen a world
 
@@ -597,8 +603,7 @@ schema maps indices 1–8 to `motion`, `grip`, `wield`, `seat`, `contact`, `impu
 motion for a contact body. Records are sorted by handle then capability. Omission
 removes a previous member. A new lifetime replaces its history. The reader rejects
 duplicates, unknown schemas, truncated or trailing bytes, and payloads above 4096 B.
-Admission checks protocol, content and the digest of the built-in schema manifest
-before authenticating or spawning an avatar.
+Admission checks protocol, content and the profile-based digest before authenticating or spawning an avatar.
 
 **Avatar movement payload.** Offsets below are relative to the payload, starting
 at byte 112 of an avatar-only checkpoint.

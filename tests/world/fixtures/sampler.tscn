@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/world/fixtures/stub_tick_fragment.gd" id="root"]
+
+[node name="sampler" type="Node3D"]
+script = ExtResource("root")
+label = "sampler"

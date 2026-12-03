@@ -1,55 +1,15 @@
-extends Node
+extends SessionEndpoint
 ## Online-only endpoint. All control messages use reliable channel zero on both branches.
 
-signal ready_for_play
-signal failed(reason: String)
 signal joined(player_id: String)
 signal left(player_id: String)
-signal rejected(peer_id: int, reason: String)
-
 const NetConfig := preload("net_config.gd")
 const Identity := preload("net_identity.gd")
-const HANDSHAKE_MS := 10000
-const THROTTLE_INTERVAL_MS := 5000  # ENet default
-
 var identity: Identity
-var config: Dictionary
 var scope: String
-var profile: Dictionary
 var local_id := ""
-var _api: SceneMultiplayer
 var _by_peer := {}
 var _by_id := {}
-var _pending := {}
-var _watchdog: Timer
-var _client_deadline := 0
-
-
-## Connects to the branch's API before its transport starts emitting events.
-func attach(api: SceneMultiplayer) -> void:
-	_api = api
-	_api.peer_connected.connect(_peer_connected)
-	_api.peer_disconnected.connect(_peer_disconnected)
-	_api.connected_to_server.connect(_connected)
-	_api.connection_failed.connect(_connection_failed)
-	_api.server_disconnected.connect(_server_disconnected)
-	_watchdog = Timer.new()
-	_watchdog.wait_time = 0.25
-	add_child(_watchdog)
-	_watchdog.timeout.connect(_check_deadlines)
-	if not profile.is_empty():
-		_client_deadline = Time.get_ticks_msec() + HANDSHAKE_MS
-		_watchdog.start()
-
-
-## Detaches callbacks before replacing the peer, including on a failed handshake.
-func detach() -> void:
-	_api.peer_connected.disconnect(_peer_connected)
-	_api.peer_disconnected.disconnect(_peer_disconnected)
-	_api.connected_to_server.disconnect(_connected)
-	_api.connection_failed.disconnect(_connection_failed)
-	_api.server_disconnected.disconnect(_server_disconnected)
-	_watchdog.stop()
 
 
 ## Applies the same provider and roster rules to the listen host's local connection.
@@ -84,49 +44,26 @@ func for_id(player_id: String) -> Dictionary:
 	return _by_id.get(player_id, {}).duplicate()
 
 
-func _peer_connected(peer_id: int) -> void:
-	if _api.is_server():
-		_disable_throttle(peer_id)
-		_pending[peer_id] = {"deadline": Time.get_ticks_msec() + HANDSHAKE_MS}
-		_watchdog.start()
-
-
-func _connected() -> void:
-	_disable_throttle(1)
-	_hello.rpc_id(
-		1, NetConfig.PROTOCOL_VERSION, config.content_version, profile.player_id, _schema_digest()
-	)
-
-
-static func _schema_digest() -> String:
+func _schema_digest() -> String:
 	return (
-		(
-			"%d|%d|%s"
-			% [NetOwnerState.VERSION, NetOwnerState.Profile.SCHEMA, NetOwnerState.Profile.WIRE_IDS]
+		JSON
+		. stringify(
+			[
+				game_profile.simulation_digest,
+				NetOwnerState.VERSION,
+				NetOwnerState.Profile.SCHEMA,
+				NetOwnerState.Profile.WIRE_IDS
+			]
 		)
 		. sha256_text()
 	)
 
 
-@rpc("any_peer", "call_remote", "reliable", 0)
-func _hello(protocol: int, content: String, claim: String, schema := "") -> void:
-	var sender := _api.get_remote_sender_id()
-	if not _api.is_server() or not _pending.has(sender):
-		return
-	var pending: Dictionary = _pending[sender]
-	if pending.has("nonce") or pending.has("rejected"):
-		return
-	var reason := NetConfig.version_error(protocol, content, config.content_version)
-	if not reason.is_empty():
-		_reject(sender, reason)
-	elif schema != _schema_digest():
-		_reject(sender, "Simulation schema mismatch")
-	elif claim.length() > 256:
-		_reject(sender, "Invalid identity")
-	else:
-		pending.claim = claim
-		pending.nonce = Crypto.new().generate_random_bytes(32)
-		_challenge.rpc_id(sender, pending.nonce, not identity.is_known(claim))
+func _accept_hello(peer_id: int, claim: String) -> void:
+	var pending: Dictionary = _pending[peer_id]
+	pending.claim = claim
+	pending.nonce = Crypto.new().generate_random_bytes(32)
+	_challenge.rpc_id(peer_id, pending.nonce, not identity.is_known(claim))
 
 
 @rpc("authority", "call_remote", "reliable", 0)
@@ -176,10 +113,9 @@ func _welcome(id: String, snapshot: Array[Dictionary]) -> void:
 		failed.emit("Cannot save client identity")
 		return
 	local_id = id
-	_watchdog.stop()
 	for record: Dictionary in snapshot:
 		_add_player(record.player_id, record.peer_id, record.display_name)
-	ready_for_play.emit()
+	_admission_ready()
 
 
 @rpc("authority", "call_remote", "reliable", 0)
@@ -220,18 +156,6 @@ func expire_peer(stale: int, reason: String) -> void:
 	_watchdog.start()
 
 
-# ENet's default packet throttle randomly discards unreliable sends while RTT
-# jitters, dropping whole runs of commands and snapshots that redundancy and
-# interpolation cannot recover. Pacing is the game's job: never throttle.
-func _disable_throttle(peer_id: int) -> void:
-	var enet := _api.multiplayer_peer as ENetMultiplayerPeer
-	var packet_peer := enet.get_peer(peer_id) if enet else null
-	if packet_peer:
-		packet_peer.throttle_configure(
-			THROTTLE_INTERVAL_MS, ENetPacketPeer.PACKET_THROTTLE_SCALE, 0
-		)
-
-
 ## RTT and one-way jitter in seconds, from the server transport.
 func shot_delay(peer_id: int) -> Vector2:
 	var peer := _api.multiplayer_peer
@@ -266,41 +190,3 @@ func _player_removed(id: String) -> void:
 		_by_peer.erase(_by_id[id].peer_id)
 		_by_id.erase(id)
 		left.emit(id)
-
-
-func _reject(peer_id: int, reason: String) -> void:
-	_pending[peer_id] = {"rejected": true, "deadline": Time.get_ticks_msec() + 2000}
-	_denied.rpc_id(peer_id, reason)
-	rejected.emit(peer_id, reason)
-
-
-@rpc("authority", "call_remote", "reliable", 0)
-func _denied(reason: String) -> void:
-	failed.emit(reason)
-
-
-func _check_deadlines() -> void:
-	var now := Time.get_ticks_msec()
-	if not _api.is_server():
-		if now >= _client_deadline:
-			failed.emit("Handshake timed out")
-		return
-	for peer_id: int in _pending.keys():
-		var pending: Dictionary = _pending[peer_id]
-		if now < pending.deadline:
-			continue
-		if pending.has("rejected"):
-			_pending.erase(peer_id)
-			_api.disconnect_peer(peer_id)
-		else:
-			_reject(peer_id, "Handshake timed out")
-	if _pending.is_empty():
-		_watchdog.stop()
-
-
-func _connection_failed() -> void:
-	failed.emit("Connection failed")
-
-
-func _server_disconnected() -> void:
-	failed.emit("Server disconnected")

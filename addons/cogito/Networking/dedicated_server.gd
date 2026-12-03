@@ -7,6 +7,9 @@ const NetConfig := preload("net_config.gd")
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
+	if "--game-profile" in args:
+		Framework.dedicated_entry = true
+		return  # Framework selects GameBoot after the main scene enters the tree.
 	var exported := OS.has_feature("dedicated_server")
 	print("NET BOOT dedicated_server=", exported)
 	if exported and not "--config" in args:

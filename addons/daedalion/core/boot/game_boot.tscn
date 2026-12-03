@@ -1,0 +1,6 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/boot/game_boot.gd" id="boot"]
+
+[node name="GameBoot" type="Node"]
+script = ExtResource("boot")

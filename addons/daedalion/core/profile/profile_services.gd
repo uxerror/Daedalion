@@ -17,6 +17,8 @@ func _init(
 	_result = result
 	_policy = policy
 	_choices = choices
+	for scope: String in ModuleManifest.SCOPES:
+		_result.scoped_factories[scope] = []
 	for role: String in ModuleManifest.ROLES:
 		_offers[role] = {}
 		_result.factories_by_role[role] = PackedStringArray()
@@ -34,6 +36,7 @@ func collect(manifest: ModuleManifest) -> void:
 			paths.append_array(manifest.presentation)
 			_result.presentation_modules_by_role[role].append(manifest.id)
 		_result.factories_by_role[role].append_array(paths)
+		_collect_factories(manifest, role, paths)
 		for phase in manifest.phases:
 			var handlers: PackedStringArray = _result.phases_by_role[role].get(
 				phase, PackedStringArray()
@@ -111,6 +114,49 @@ func collect(manifest: ModuleManifest) -> void:
 		_wire_origins[id] = manifest.id
 
 
+func _collect_factories(manifest: ModuleManifest, role: String, paths: PackedStringArray) -> void:
+	var scopes := {}
+	for cap in manifest.provides:
+		if cap != null and role in cap.roles:
+			if not scopes.has(cap.scope):
+				scopes[cap.scope] = []
+			scopes[cap.scope].append(cap.id)
+	for path in paths:
+		if not ResourceLoader.exists(path):
+			# ManifestValidation reports the path. Exclude it from the online role plan.
+			continue
+		var scope := manifest.factory_scopes.get(path, "") as String
+		if scope.is_empty():
+			if scopes.size() > 1:
+				_result.reject(
+					"invalid_manifest", manifest.id, "factory_scopes", "Assign a scope to " + path
+				)
+				continue
+			scope = "entity" if scopes.is_empty() else scopes.keys()[0]
+		if scope == "local_view" and role != "local_presentation":
+			_result.reject(
+				"invalid_manifest",
+				manifest.id,
+				"factory_scopes",
+				"Use local_presentation for local_view factory " + path
+			)
+			continue
+		if not _result.scoped_factories.has(scope):
+			_result.reject(
+				"invalid_manifest", manifest.id, "factory_scopes", "Unknown scope for " + path
+			)
+			continue
+		_result.scoped_factories[scope].append(
+			{
+				"scope": scope,
+				"module": manifest.id,
+				"role": role,
+				"path": path,
+				"capabilities": scopes.get(scope, [])
+			}
+		)
+
+
 func bind(
 	catalog: Dictionary[String, ModuleManifest],
 	overrides: Dictionary[String, ActionOverride],
@@ -157,8 +203,11 @@ func bind(
 		for cap in manifest.requires:
 			if cap != null:
 				_require(id, cap)
-		if online:
-			_check_online(manifest)
+	_result.admitted_authority_only_capabilities = (
+		_policy.admitted_authority_only_capabilities.duplicate()
+	)
+	if online:
+		_result.diagnostics.append_array(ProfileOnline.issues(_result))
 	for id in overrides:
 		var action := overrides[id]
 		if not _result.action_schema.has(id) or _result.action_schema[id].context != action.context:
@@ -198,38 +247,6 @@ func _require(id: String, cap: ModuleCapability) -> void:
 			)
 
 
-func _check_online(manifest: ModuleManifest) -> void:
-	for cap in manifest.provides:
-		if cap == null:
-			continue
-		var mode: String = manifest.simulation.get(cap.id, "")
-		var required: Array = []
-		if mode in ["Input", "Contact"]:
-			required = ["server", "predicting_owner"]
-		elif mode in ["Commit", "Observed"]:
-			if cap.id not in _policy.admitted_authority_only_capabilities:
-				_result.reject(
-					"online_policy",
-					manifest.id,
-					"online_policy",
-					"Admit the declared %s capability %s explicitly." % [mode, cap.id]
-				)
-			required = ["server"]
-		for role: String in required:
-			var paths: PackedStringArray = manifest.factories.get(role, PackedStringArray())
-			var implemented := (
-				not paths.is_empty()
-				and Array(paths).all(func(path: String) -> bool: return ResourceLoader.exists(path))
-			)
-			if role not in cap.roles or not implemented:
-				_result.reject(
-					"online_implementation",
-					manifest.id,
-					"factories",
-					"Implement %s/%s/%s for %s." % [manifest.id, cap.id, role, mode]
-				)
-
-
 func digest(settings: Dictionary) -> String:
 	var actions := {}
 	for id in _result.action_schema:
@@ -267,4 +284,6 @@ func digest(settings: Dictionary) -> String:
 		"world_defaults": _result.world_defaults,
 		"collision_rules": _result.collision_rules,
 	}
+	if _result.ticks_per_second != ResolvedProfile.DEFAULT_TICKS_PER_SECOND:
+		handshake["ticks_per_second"] = _result.ticks_per_second
 	return JSON.stringify(handshake, "", true, true).sha256_text()

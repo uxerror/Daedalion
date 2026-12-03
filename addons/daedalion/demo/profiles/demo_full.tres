@@ -1,0 +1,7 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3 uid="uid://cyhy3m4pw8f2p"]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="profile"]
+
+[resource]
+script = ExtResource("profile")
+id = "demo_full"

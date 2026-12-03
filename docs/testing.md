@@ -30,6 +30,29 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 | multiplayer | Dedicated and listen scenarios use default prediction. File-transport gates also exercise both opt-outs, a prediction client against an opted-out server, impairment and a one-owner measurement. |
 | multiplayer-quick (mpq) | A fixed ENet subset for iteration on network behaviour. |
 
+## Static-world boot and admission
+
+Run these commands from the project root. `static_profile.tres` selects the two placements in the hall. The local view should show the teal marker. Resize the window and check that the world continues to fill it.
+
+```sh
+profile=res://tests/world/fixtures/static_profile.tres
+godot --path . -- --game-profile "$profile" --world-definition hall --entry west
+godot --path . -- --game-host --game-bind 127.0.0.1 --game-port 7777 --game-profile "$profile" --world-definition hall --entry east
+godot --headless --path . --script res://addons/daedalion/core/boot/dedicated_server_boot.gd -- --game-server --game-bind 127.0.0.1 --game-port 7777 --game-profile "$profile" --world-definition hall --entry west
+```
+
+The dedicated script selects the framework before Godot instantiates project autoloads. Run the two online commands separately when using the same port. To exercise CLI failure without a socket, use `--entry missing` with the solo command. Expect exit code 1 and a `[framework] boot_failed` line naming the entry.
+
+These headless suites use in-process peers for boot and admission. Use a throwaway user data directory as in the direct gdUnit instructions below.
+
+```sh
+GODOT_BIN=/usr/bin/godot bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode \
+  -a res://tests/world -a res://tests/profile -a res://tests/net/profile_admission_test.gd \
+  -a res://tests/net/net_session_test.gd -a res://tests/net/net_owner_session_test.gd -a res://tests/net/net_core_test.gd
+tools/check.sh --jobs 4 tests smoke goldens
+tools/check.sh census profiles
+```
+
 ## Multiplayer runs
 
 Use the quick run while iterating. It exercises dedicated and listen admission and movement, a dedicated prediction route at 16 ms RTT, a dedicated barrel throw at 16 ms, dedicated persistence, listen travel and listen NPC replication. Each case uses the full run's assertions and duration.
@@ -56,6 +79,8 @@ Run `tools/check.sh census` to write the baseline JSON files to `reports/census/
 
 Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. Compare the JSON from two output directories to check repeatability. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
 
+When a measured subtree contains a 2.0 session, its report also includes a `sessions` array with the role, profile ID and context census. The world tests measure the enabled presentation fixture and its disabled counterpart by module ID.
+
 ## Naming checks
 
 Regenerate the naming inventory after editing section 2 of `docs/dev/naming.md` with `python3 tools/generate_names_map.py`. Regenerate the native class list with Godot 4.7.2 using `godot --headless --path . --script tools/dump_godot_classes.gd`. Run `python3 tools/names.py` to check the new addon, global name collisions and inventory drift.
@@ -76,6 +101,14 @@ nice -n 19 timeout 1500 bash addons/gdUnit4/runtest.sh --headless --ignoreHeadle
 ```
 
 Check the overall summary and the runner's exit code. The HTML reports go under `reports/`. After the run, the temporary data directory can be removed.
+
+For M2 batch A, use the same headless environment and run the profile and world suites together.
+
+```sh
+bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests/world -a res://tests/profile
+```
+
+The teardown case queries a live physics body, stops the session and queries the retained space again. It checks the orphan-node monitor and weak references to the local shape and world. The suite also checks the fixed-rate physics callback and explicit clock steps.
 
 ## Network ragdolls
 

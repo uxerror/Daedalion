@@ -1,0 +1,48 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="profile"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/archetype_entry.gd" id="arch"]
+
+[sub_resource type="Resource" id="M0"]
+script = ExtResource("entry")
+module_id = "quest.journal"
+
+[sub_resource type="Resource" id="M1"]
+script = ExtResource("entry")
+module_id = "inventory.stock"
+
+[sub_resource type="Resource" id="M2"]
+script = ExtResource("entry")
+module_id = "movement.sampler"
+
+[sub_resource type="Resource" id="M3"]
+script = ExtResource("entry")
+module_id = "movement.actuator"
+
+[sub_resource type="Resource" id="M4"]
+script = ExtResource("entry")
+module_id = "view.indicator"
+
+[sub_resource type="Resource" id="BaseActor"]
+script = ExtResource("arch")
+archetype_id = "base_actor"
+fragments = PackedStringArray("movement.sampler")
+settings_patch = {"strength": 1}
+
+[sub_resource type="Resource" id="Actor"]
+script = ExtResource("arch")
+archetype_id = "actor"
+base_id = "base_actor"
+fragments = PackedStringArray("movement.actuator", "view.indicator")
+settings_patch = {"strength": 2}
+
+[resource]
+script = ExtResource("profile")
+id = "static_world"
+content_revision = "hall_1"
+world_defaults = {"world_definition_id": "hall", "entry_id": "west"}
+module_roots = PackedStringArray("res://tests/world/fixtures/modules/")
+modules = [SubResource("M0"), SubResource("M1"), SubResource("M2"), SubResource("M3"), SubResource("M4")]
+archetypes = [SubResource("BaseActor"), SubResource("Actor")]
+ticks_per_second = 30

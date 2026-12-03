@@ -1,0 +1,18 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://tests/world/fixtures/stub_view_indicator.gd" id="root"]
+
+[sub_resource type="StandardMaterial3D" id="Material"]
+shading_mode = 0
+albedo_color = Color(0.1, 0.75, 0.65, 1)
+
+[sub_resource type="BoxMesh" id="Marker"]
+material = SubResource("Material")
+size = Vector3(0.6, 1, 0.6)
+
+[node name="Indicator" type="Timer"]
+script = ExtResource("root")
+
+[node name="Marker" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -4)
+mesh = SubResource("Marker")
