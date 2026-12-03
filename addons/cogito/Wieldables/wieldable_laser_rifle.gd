@@ -42,7 +42,6 @@ func _ready():
 	super._ready()
 	wieldable_mesh.hide()
 	firing_cooldown = 0
-	wielding_rid = CogitoSceneManager.get_player().get_rid()
 
 
 func _physics_process(_delta: float) -> void:
@@ -50,7 +49,7 @@ func _physics_process(_delta: float) -> void:
 		firing_cooldown -= _delta
 		
 	if is_firing:
-		if !Input.is_action_pressed("action_primary"):
+		if !player_interaction_component.wieldables.primary_action_held:
 			is_firing = false
 		elif firing_cooldown <= 0:
 			if animation_player.is_playing():
@@ -90,6 +89,8 @@ func action_primary(_passed_item_reference : InventoryItemPD, _is_released: bool
 
 
 func action_secondary(is_released:bool):
+	if not player_interaction_component.player.is_local_presentation:
+		return
 	var camera = get_viewport().get_camera_3d()
 	if is_released:
 		# ADS Camera Zoom OUT
@@ -140,7 +141,7 @@ func hit_scan_damage(collider, bullet_direction, bullet_position):
 		collider.damage_received.emit(damage, self, bullet_direction,bullet_position)
 	elif collider is CogitoPlayer:
 		var player = collider as CogitoPlayer
-		player.decrease_attribute("health", damage)
+		player.decrease_attribute("health", damage, self)
 
 
 # Function called when wieldable reload is attempted
@@ -157,6 +158,7 @@ func reload() -> bool:
 
 # Function called when wieldable is equipped.
 func equip(_player_interaction_component: PlayerInteractionComponent):
-	spawn_node = get_tree().get_current_scene()
+	wielding_rid = _player_interaction_component.player.get_rid()
+	spawn_node = CogitoLevel.spawn_parent(self)
 	animation_player.play(anim_equip)
 	player_interaction_component = _player_interaction_component

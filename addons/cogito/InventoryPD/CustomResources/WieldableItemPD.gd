@@ -45,6 +45,8 @@ var _ammo_quickslot_inventory : CogitoInventory
 
 func use(target) -> bool:
 	# Target should always be player? Null check to override using the CogitoSceneManager, which stores a reference to current player node
+	if CogitoNet.is_online() or (target is CogitoPlayer and target.network_movement_only):
+		return _request_equip(target)
 	if target == null:
 		CogitoGlobals.debug_log(true,"WieldableItemPD.gd", "Bad target pass. Setting target to " + CogitoSceneManager.get_player().name )
 		target = CogitoSceneManager.get_player()
@@ -73,6 +75,16 @@ func use(target) -> bool:
 		CogitoGlobals.debug_log(true,"WieldableItemPD.gd", player_interaction_component.name + " is taking out wieldable " + name )
 		take_out()
 		return true
+
+
+func _request_equip(target: Node) -> bool:
+	if not target is CogitoPlayer or not target.has_meta(&"inventory_endpoint"):
+		return false
+	for stack in target.inventory_data.inventory_slots:
+		if stack and stack.inventory_item == self:
+			target.inventory_data.use_slot_data(stack.origin_index)
+			return true
+	return false
 
 
 # Functions for WIELDABLES
@@ -205,7 +217,10 @@ func get_quickslot_set(passed_player_interaction_component: PlayerInteractionCom
 		return null
 	if !_ammo_quickslot_set:
 		_ammo_quickslot_set = CogitoAmmoQuickslotEntry.create_set(self)
-	_watch_ammo_quickslot_inventory()
+	if player_interaction_component and player_interaction_component.network_interactions:
+		_ammo_quickslot_set.select(current_ammo_type)
+	else:
+		_watch_ammo_quickslot_inventory()
 	return _ammo_quickslot_set
 
 

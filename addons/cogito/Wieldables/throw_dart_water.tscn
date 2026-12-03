@@ -126,3 +126,6 @@ material = SubResource("StandardMaterial3D_laaqh")
 [node name="Bullet_Point" type="Node3D" parent="." unique_id=1254742943]
 unique_name_in_owner = true
 transform = Transform3D(1, 0, 0, 0, 1, 0, 0, 0, 1, 0.299487, -0.201429, -1.14853)
+
+[node name="ThirdPersonGrip" type="Marker3D" parent="DartMesh" unique_id=710900499]
+transform = Transform3D(-1, 0, 0, 0, 0, 1, 0, 1, 0, 0.025, 0.08, -0.075)

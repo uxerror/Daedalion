@@ -28,12 +28,20 @@ the goal is to move the template forward, not to stay mergeable with Cogito. Cha
 Cogito are still offered upstream where practical (see
 [Sending changes back to Cogito](#sending-changes-back-to-cogito)), but that is optional.
 
-[![Daedalion 1.3.1](https://img.shields.io/badge/Daedalion-1.3.1-0E887A)](docs/changelog.md) [![Based on COGITO](https://img.shields.io/badge/based_on-COGITO_1.2-35A1D7?labelColor=0E887A)](https://codeberg.org/Phazorknight/Cogito) [![GodotEngine](https://img.shields.io/badge/Godot_4.7.2_stable-blue?logo=godotengine&logoColor=white)](https://godotengine.org/)
+[![Daedalion 1.4.0](https://img.shields.io/badge/Daedalion-1.4.0-0E887A)](docs/changelog.md) [![Based on COGITO](https://img.shields.io/badge/based_on-COGITO_1.2-35A1D7?labelColor=0E887A)](https://codeberg.org/Phazorknight/Cogito) [![GodotEngine](https://img.shields.io/badge/Godot_4.7.2_stable-blue?logo=godotengine&logoColor=white)](https://godotengine.org/)
 
 `main` targets **Godot 4.7.2**: its resources and `.import` files are saved in the 4.7 format.
 The `upstream`, `1.3.0-dev` and `pr/*` branches stay in Cogito's format (Godot 4.6), so that they
 remain applicable to Cogito. Opening them in 4.7 rewrites ~260 `.import` files and a few resources;
 do not commit those changes there (`git checkout -- .`).
+
+## Multiplayer
+
+1. Open **Multiplayer → Host** on the machine that will run the world.
+2. Name a new world or select an existing one, then choose the port and player limit.
+3. On a second machine, open **Multiplayer → Join**, enter a name and the host’s address and port.
+4. Open the pause menu for the roster. The listen host can save or kick a player.
+5. To run an unattended world, follow the [dedicated server guide](docs/dedicated-server.md).
 
 ## What is different from Cogito
 
@@ -143,7 +151,7 @@ Please report problems with changes that exist only in Daedalion here, not on th
 
 ![COGITO_banner](addons/cogito/COGITO_banner.jpg)
 ### COGITO
-[![GodotEngine](https://img.shields.io/badge/Godot_4.7.2_stable-blue?logo=godotengine&logoColor=white)](https://godotengine.org/) [![Daedalion 1.3.1](https://img.shields.io/badge/Daedalion-1.3.1-0E887A)](docs/changelog.md)
+[![GodotEngine](https://img.shields.io/badge/Godot_4.7.2_stable-blue?logo=godotengine&logoColor=white)](https://godotengine.org/) [![Daedalion 1.4.0](https://img.shields.io/badge/Daedalion-1.4.0-0E887A)](docs/changelog.md)
 
 ## What is it?
 Cogito is a First Person Immersive Sim Template Project for Godot 4, providing a framework for creating interactable objects, various items to use and mechanics to influence the player and game environment.

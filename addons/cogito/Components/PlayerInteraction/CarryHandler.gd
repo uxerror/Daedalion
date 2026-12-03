@@ -18,7 +18,8 @@ func start_carrying(_carried_object):
 
 func stop_carrying():
 	carried_object = null
-	pic.targeting.rebuild_interaction_prompts() # Ensures the drop prompt gets deleted
+	if pic.is_inside_tree():
+		pic.targeting.rebuild_interaction_prompts() # Ensures the drop prompt gets deleted
 
 
 func get_carryable_destination_point(distance_offset: float) -> Vector3:
@@ -26,8 +27,7 @@ func get_carryable_destination_point(distance_offset: float) -> Vector3:
 		print("PIC: Error, no carryable position reference set!")
 		return pic.global_position
 
-	var camera = get_viewport().get_camera_3d()
-	var looking_vector = -camera.global_transform.basis.z.normalized()
+	var looking_vector = pic.targeting.get_look_direction()
 	var pitch = atan2(looking_vector.y, Vector2(looking_vector.x, looking_vector.z).length())
 	var look_down_factor = clamp(pitch, -PI / 2.0, 0.0) / (-PI / 2.0)
 	var safe_distance_offset = look_down_factor
@@ -40,6 +40,10 @@ func get_carryable_destination_point(distance_offset: float) -> Vector3:
 
 	var destination_point = pic.carryable_position.global_position + (distance_offset + safe_distance_offset) * looking_vector
 
+	if pic.network_interactions:
+		return pic.network_interactions.get_parent().carry.clamp_anchor(
+			pic, carried_object_parent, destination_point
+		)
 	var interaction_raycast := pic.interaction_raycast
 	if interaction_raycast.is_colliding():
 		var collision_point = interaction_raycast.get_collision_point()

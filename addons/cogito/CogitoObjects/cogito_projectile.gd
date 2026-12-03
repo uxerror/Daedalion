@@ -43,6 +43,11 @@ func _ready():
 	find_interaction_nodes()
 	find_cogito_properties()
 	
+	if has_meta(&"cogito_item_drop"):
+		if lifespan:
+			lifespan.stop()
+		can_pick_up = true
+		return
 	if lifespan:
 		lifespan.timeout.connect(on_timeout)
 		
@@ -53,7 +58,7 @@ func _pick_up_timer() -> void:
 	if lifespan and (lifespan as Timer).wait_time < pick_up_delay:
 		# The projectile cannot be picked up before it dies, so don't create the timer
 		return
-	await get_tree().create_timer(pick_up_delay).timeout
+	await CogitoLevel.delay(self, pick_up_delay)
 	can_pick_up = true
 
 
@@ -63,16 +68,18 @@ func on_timeout():
 
 ## Checking collision event for property tags.
 func _on_body_entered(collider: Node):
+	if has_meta(&"cogito_item_drop"):
+		return
 	_apply_impact_element(collider)
 	
 	if rigid_body and noise_magnitude_when_impacting > 0:
 		var noise = ObjectNoise.new(show_noise_as_debug_mesh)
 		noise.set_parameters(ObjectNoise.NoiseType.Impact, noise_magnitude_when_impacting, 0.5, noise_collision_layer)
-		get_tree().current_scene.add_child(noise)
+		CogitoLevel.spawn_parent(self).add_child(noise)
 	
 	var collision_point = global_transform.origin
 	var bullet_direction = self.linear_velocity.normalized()
-	var player = CogitoSceneManager.get_player()
+	var player := CogitoLevel.local_player(self)
 	if player:
 		bullet_direction = (collision_point - player.get_global_transform().origin).normalized() ##This is hacky TODO needs to be fixed for Multiplayer support
 	
@@ -132,10 +139,9 @@ func stick_to_object(collider: Node):
 	joint.node_a = self.get_path()
 	joint.node_b = collider.get_path()
 
-	joint.position = global_transform.origin
-
-	# Add the joint to the scene 
-	get_tree().root.add_child(joint)
+	var parent := CogitoLevel.spawn_parent(self, true)
+	joint.position = parent.to_local(global_position) if parent is Node3D else global_position
+	parent.add_child(joint)
 	#self.linear_velocity = Vector3.ZERO
 	#self.angular_velocity = Vector3.ZERO
 
@@ -150,12 +156,12 @@ func deal_damage(collider: Node,bullet_direction,bullet_position):
 
 func die():
 	if sound_on_death:
-		CogitoAudio.play_sound_3d(sound_on_death, global_position)
+		CogitoAudio.play_sound_3d_in(self, sound_on_death, global_position)
 		
 	for scene in spawn_on_death:
 		if scene:
 			var spawned_object = scene.instantiate()
 			spawned_object.position = position
-			get_tree().current_scene.add_child(spawned_object)
+			CogitoLevel.spawn_parent(self).add_child(spawned_object)
 			
 	queue_free()

@@ -35,7 +35,6 @@ var end_time: float
 var marked_for_deletion: bool = false
 
 # Internal variables to player
-var _player: CogitoPlayer
 var _player_hud: CogitoHud
 
 enum DespawningLogic {
@@ -51,12 +50,14 @@ const DESPAWNINGLOGICTYPES: Array = [DespawningLogic.NONE, DespawningLogic.ONLY_
 
 func _ready() -> void:
 	
-	if debug_prints:
+	if debug_prints and multiplayer.is_server():
 		despawning_logic = DESPAWNINGLOGICTYPES[randi() % DESPAWNINGLOGICTYPES.size()]
 		CogitoGlobals.debug_log(debug_prints, "Loot Component/Loot Drop Container", "Debug prints bool is true. Randomizing container despawn types. Despawning Logic is set to: " + str(despawning_logic))
 	
-	call_deferred("_set_up_references")
-	call_deferred("_handle_despawning")
+	if multiplayer.is_server():
+		if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+			call_deferred("_set_up_references")
+		call_deferred("_handle_despawning")
 	
 	add_to_group("external_inventory")
 	add_to_group("loot_bag")
@@ -66,16 +67,17 @@ func _ready() -> void:
 	interaction_nodes = find_children("","InteractionComponent",true)
 	interaction_text = text_when_closed
 	object_state_updated.emit(interaction_text)
-	inventory_data.apply_initial_inventory()
+	if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		inventory_data.apply_initial_inventory()
 
 
 ## Set up references to player and container in a deferred manner to avoid nulling
 func _set_up_references():
-	_player = CogitoSceneManager.get_player()
-	_player_hud = _player.player_hud
+	var player := CogitoLevel.local_player(self)
+	_player_hud = player.player_hud if player else null
 
 	# Connects to hud signal to be able to interact with this spawned object.
-	if !self.toggle_inventory.is_connected(_player_hud.toggle_inventory_interface):
+	if _player_hud and !self.toggle_inventory.is_connected(_player_hud.toggle_inventory_interface):
 			self.toggle_inventory.connect(_player_hud.toggle_inventory_interface)
 	
 
@@ -89,7 +91,7 @@ func _handle_despawning():
 			if !self.inventory_data.inventory_updated.is_connected(_on_inventory_updated):
 				self.inventory_data.inventory_updated.connect(_on_inventory_updated)
 			
-			if !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
+			if _player_hud and !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
 				self._player_hud.hide_inventory.connect(_on_inventory_hidden)
 				
 		DespawningLogic.ONLY_EMPTY_POST_INTERACTION:
@@ -99,14 +101,14 @@ func _handle_despawning():
 			if !self.toggle_inventory.is_connected(_on_inventory_toggled):
 				self.toggle_inventory.connect(_on_inventory_toggled)
 				
-			if !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
+			if _player_hud and !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
 				self._player_hud.hide_inventory.connect(_on_inventory_hidden)
 			
 		DespawningLogic.ONLY_TIMED:
 			if !self.toggle_inventory.is_connected(_on_inventory_toggled):
 				self.toggle_inventory.connect(_on_inventory_toggled)
 				
-			if !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
+			if _player_hud and !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
 				self._player_hud.hide_inventory.connect(_on_inventory_hidden)
 
 			if timer == null:
@@ -119,7 +121,7 @@ func _handle_despawning():
 			if !self.toggle_inventory.is_connected(_on_inventory_toggled):
 				self.toggle_inventory.connect(_on_inventory_toggled)
 				
-			if !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
+			if _player_hud and !self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
 				self._player_hud.hide_inventory.connect(_on_inventory_hidden)
 			
 			if timer == null:
@@ -248,7 +250,15 @@ func _on_inventory_updated(inventory_data : CogitoInventory):
 
 ## Removal of the container
 func _remove_container():
-	if self.toggle_inventory.is_connected(_player_hud.toggle_inventory_interface):
+	if has_meta(&"cogito_net_world"):
+		var world: Node = get_meta(&"cogito_net_world")
+		var id: String = world.entities.id_for(self)
+		if multiplayer.is_server() and not id.is_empty():
+			if not id.begins_with("runtime:"):
+				world.publish(id, {"removed": true})
+			queue_free()
+		return
+	if _player_hud and self.toggle_inventory.is_connected(_player_hud.toggle_inventory_interface):
 		self.toggle_inventory.disconnect(_player_hud.toggle_inventory_interface)
 				
 	if self.toggle_inventory.is_connected(_on_inventory_toggled):
@@ -257,7 +267,7 @@ func _remove_container():
 	if self.inventory_data.inventory_updated.is_connected(_on_inventory_updated):
 		self.inventory_data.inventory_updated.disconnect(_on_inventory_updated)
 		
-	if self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
+	if _player_hud and self._player_hud.hide_inventory.is_connected(_on_inventory_hidden):
 		self._player_hud.hide_inventory.disconnect(_on_inventory_hidden)
 		
 	call_deferred("queue_free")
@@ -278,7 +288,7 @@ func _on_inventory_hidden():
 
 ## Pause the timer on inventory access
 func _on_inventory_toggled(external_inventory_owner: Node):
-	if self == external_inventory_owner:
+	if _player_hud and self == external_inventory_owner:
 		if _player_hud.is_inventory_visible():
 			if timer != null:
 				_pause_timer()
@@ -292,12 +302,7 @@ func _on_inventory_toggled(external_inventory_owner: Node):
 
 ## Check that we aren't actually the scene root. That would be bad.
 func _clear_for_despawning() -> bool:
-	if is_inside_tree() and get_parent() == null and get_tree().current_scene == self:
-		return false
-	elif is_inside_tree() and get_parent() != null and get_tree().current_scene != self:
-		return true
-		
-	return false
+	return is_inside_tree() and get_parent() != null and CogitoLevel.spawn_parent(self) != self
 
 
 # Load the saved properties.

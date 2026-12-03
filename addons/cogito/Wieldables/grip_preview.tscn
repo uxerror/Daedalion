@@ -1,0 +1,8 @@
+[gd_scene format=4]
+
+[ext_resource type="Script" path="res://addons/cogito/Wieldables/grip_preview.gd" id="1_grip"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Wieldables/laser_rifle.tscn" id="2_rifle"]
+
+[node name="GripPreview" type="Node3D" unique_id=1739024517]
+script = ExtResource("1_grip")
+wieldable = ExtResource("2_rifle")

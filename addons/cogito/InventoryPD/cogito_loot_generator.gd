@@ -6,8 +6,6 @@ class_name LootGenerator extends Node
 @onready var debug_prints: bool = CogitoGlobals.cogito_settings.loot_generator_debug
 
 # Internal variables to player
-var _player: CogitoPlayer
-var _player_hud: CogitoHud
 var _player_inventory: CogitoInventory
 
 # Arrays to sort items into
@@ -21,8 +19,20 @@ var chance_drops_table: Array[LootDropEntry] = []
 var quest_drops_table: Array[LootDropEntry] = []
 
 
+## Resolve this level's authority even while the dedicated roster is empty.
+static func server_spawner(context: Node) -> Node:
+	var root := CogitoLevel.root_of(context)
+	if root and root.has_meta(&"cogito_net_players"):
+		return root.get_meta(&"cogito_net_players").spawner
+	if CogitoNet.is_online() and CogitoNet.is_server() and CogitoNet.player_world:
+		return CogitoNet.player_world.spawner
+	return null
+
+
 ## Generate loot by passing a loot table and amount of items to generate.
 func generate(loot_table: LootTable, amount: int, debug: bool = false) -> Array[LootDropEntry]:
+	if is_inside_tree() and not multiplayer.is_server():
+		return []
 	debug_prints = debug
 	
 	var input_array: Array[LootDropEntry] = []
@@ -35,22 +45,33 @@ func generate(loot_table: LootTable, amount: int, debug: bool = false) -> Array[
 		if chance_drops_table.size() > 0:
 			input_array.append_array(chance_drops_table)
 			
-		if quest_drops_table.size() > 0:
+		var offline := not is_inside_tree() or multiplayer.multiplayer_peer is OfflineMultiplayerPeer
+		if not quest_drops_table.is_empty():
 			input_array.append_array(quest_drops_table)
 			
 		output_array = _roll_for_randomized_items(input_array, amount)
 			
 		if guaranteed_drops_table.size() > 0:
-			output_array.append_array(guaranteed_drops_table)
+			if not offline:
+				for entry in guaranteed_drops_table:
+					if (
+						not entry.inventory_item.is_unique
+						or not (_is_unique_found(entry.inventory_item) or output_array.has(entry))
+					):
+						output_array.append(entry)
+			else:
+				output_array.append_array(guaranteed_drops_table)
 			
 	return output_array
 
 
 ## Set up references to player in order to query loot bags and player inventory so we can check for unique and quest drops.
 func _set_up_references():
-	_player = CogitoSceneManager.get_player()
-	_player_hud = _player.player_hud
-	_player_inventory = _player.inventory_data
+	if server_spawner(self):
+		_player_inventory = null
+		return
+	var player := CogitoLevel.local_player(self)
+	_player_inventory = player.inventory_data if player else null
 
 
 ## Sort the loot table into neat little arrays.
@@ -83,13 +104,15 @@ func _sort_loot_table(loot_table: LootTable):
 
 ## Checks for given InventoryPD item against player inventory, loot bags, and lootable containers, returns true if there is a copy of a unique item, false if there isn't.
 func _is_unique_found(item: InventoryItemPD):
-	var _loot_bags: Array[Node] = get_tree().get_nodes_in_group("loot_bag")
-	var _spawned_items: Array[Node] = get_tree().get_nodes_in_group("spawned_loot_items")
-	_loot_bags.append_array(get_tree().get_nodes_in_group("lootable_containers"))
+	var root := CogitoLevel.root_of(self)
+	if root and root.has_meta(&"cogito_net_players"):
+		return root.get_meta(&"cogito_net_players").spawner.total_holdings(item) > 0
+	var _loot_bags: Array[Node] = CogitoLevel.nodes_in_group(self, "loot_bag")
+	var _spawned_items: Array[Node] = CogitoLevel.nodes_in_group(self, "spawned_loot_items")
+	_loot_bags.append_array(CogitoLevel.nodes_in_group(self, "lootable_containers"))
 	
 	var _loot_bags_slots: Array[InventoryItemPD] = []
 	var _spawned_items_in_scene: Array[InventoryItemPD] = []
-	var _player_inventory_slots: Array[InventoryItemPD] = _player_inventory.get_all_items()
 	var _lookup_merge: Array[InventoryItemPD] = []
 	
 	if _loot_bags.size() > 0:
@@ -104,7 +127,8 @@ func _is_unique_found(item: InventoryItemPD):
 				if child is PickupComponent:
 					_spawned_items_in_scene.append(child.slot_data.inventory_item)
 	
-	_lookup_merge.append_array(_player_inventory_slots)
+	if _player_inventory:
+		_lookup_merge.append_array(_player_inventory.get_all_items())
 	_lookup_merge.append_array(_loot_bags_slots)
 	_lookup_merge.append_array(_spawned_items_in_scene)
 	
@@ -116,13 +140,12 @@ func _is_unique_found(item: InventoryItemPD):
 
 ## Counts given quest items within player's inventory, loot bags, and lootable containers. Returns an integer.
 func _count_quest_items(item: InventoryItemPD) -> int:
-	var _loot_bags: Array[Node] = get_tree().get_nodes_in_group("loot_bag")
-	_loot_bags.append_array(get_tree().get_nodes_in_group("lootable_containers"))
-	var _spawned_items: Array[Node] = get_tree().get_nodes_in_group("spawned_loot_items")
+	var _loot_bags: Array[Node] = CogitoLevel.nodes_in_group(self, "loot_bag")
+	_loot_bags.append_array(CogitoLevel.nodes_in_group(self, "lootable_containers"))
+	var _spawned_items: Array[Node] = CogitoLevel.nodes_in_group(self, "spawned_loot_items")
 
 	var _loot_bags_slots: Array[InventoryItemPD]
 	var _spawned_items_in_scene: Array[InventoryItemPD] = []
-	var _player_inventory_slots: Array[InventoryItemPD] = _player_inventory.get_all_items()
 	var _lookup_merge: Array[InventoryItemPD]
 	
 	if _loot_bags.size() > 0:
@@ -137,7 +160,8 @@ func _count_quest_items(item: InventoryItemPD) -> int:
 				if child is PickupComponent:
 					_spawned_items_in_scene.append(child.slot_data.inventory_item)
 	
-	_lookup_merge.append_array(_player_inventory_slots)
+	if _player_inventory:
+		_lookup_merge.append_array(_player_inventory.get_all_items())
 	_lookup_merge.append_array(_loot_bags_slots)
 	_lookup_merge.append_array(_spawned_items_in_scene)
 	
@@ -152,7 +176,8 @@ func _count_quest_items(item: InventoryItemPD) -> int:
 ## Rolls for a dictionary entry from loot table entry. Returns an array of dictionary.
 func _roll_for_randomized_items(_items: Array[LootDropEntry], _amount: int) -> Array[LootDropEntry]:
 	## Using engine's own rng component which is requires 4.3+.
-	var _rng = RandomNumberGenerator.new()
+	var spawner := server_spawner(self)
+	var _rng: RandomNumberGenerator = spawner.rng if spawner else RandomNumberGenerator.new()
 	## Array of dictionary that stores the results.
 	var _result: Array[LootDropEntry] = []
 	## InventoryItemPD's of the passed loot table.
@@ -161,6 +186,7 @@ func _roll_for_randomized_items(_items: Array[LootDropEntry], _amount: int) -> A
 	var _item_weights: PackedFloat32Array = []
 	## Failsafe counter, will break the while loop when it hits 1000 iterations.
 	var _failsafe: int = 0
+	var reserved := {}
 	
 	if _items.is_empty():
 		CogitoGlobals.debug_log(debug_prints, "Loot Component/Loot Generator", "_roll_for_randomized_items(): Passed item array was empty! Returning empty lootdrop array...")
@@ -175,8 +201,12 @@ func _roll_for_randomized_items(_items: Array[LootDropEntry], _amount: int) -> A
 		## Winning loot table entry which will be added to a separate array.
 		var _winner = _inventory_items[_rng.rand_weighted(_item_weights)]
 		
+		if spawner and _winner.droptype == LootDropEntry.DropType.QUEST:
+			var rolled: LootDropEntry = spawner.roll_quest_drop(_winner, reserved)
+			if rolled:
+				_result.append(rolled)
 		# Handle Unique Items
-		if _winner.inventory_item.is_unique: # A unique item means there can be only one, highlander style. So it will not drop as long as player holds it in his inventory. We could scour all inventories to find a copy but I think that falls beyond the intended scope of the property.
+		elif _winner.inventory_item.is_unique: # A unique item means there can be only one, highlander style. So it will not drop as long as player holds it in his inventory. We could scour all inventories to find a copy but I think that falls beyond the intended scope of the property.
 			if not _is_unique_found(_winner.inventory_item): # Check player's inventory and other loot bags for a copy.
 				if not _result.has(_winner): # Check if we've already have a copy of this unique item waiting to be dropped.
 					_result.append(_winner) 

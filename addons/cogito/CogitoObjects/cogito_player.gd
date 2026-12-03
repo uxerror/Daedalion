@@ -12,6 +12,23 @@ signal toggled_interface(is_showing_ui:bool)
 ## Emitted when elemental damage (fire, cold, poison, shock...) was dealt to the player, see CogitoProperties.deal_elemental_damage().
 signal elemental_damage_received(amount: float, element: CogitoProperties.Element, source: Node)
 
+## Set before tree entry. Only the local avatar presents UI and owns viewport input.
+@export var is_local_presentation: bool = true
+
+## Set by the network spawner. MP2a interactions use its bound server endpoint.
+var network_movement_only := false
+
+## Seat driving this actor. The facade retains the local seat for legacy callers and saves.
+var current_seat: CogitoSittable:
+	get:
+		if is_local_presentation and not network_movement_only:
+			return CogitoSceneManager._current_sittable_node
+		return current_seat
+	set(value):
+		current_seat = value
+		if is_local_presentation and not network_movement_only:
+			CogitoSceneManager._current_sittable_node = value
+
 ## Refereence to Player HUD node
 @export var player_hud : CogitoHud
 # Used for handling input when UI is open/displayed
@@ -91,7 +108,7 @@ func override_gravity(_external_gravity_force : float, _external_gravity_vector:
 func setup_attributes_and_currencies() -> void:
 	### NEW PLAYER ATTRIBUTE SETUP:
 	# Grabs all attached player attributes
-	for attribute in find_children("","CogitoAttribute",false):
+	for attribute in find_children("", "CogitoAttribute", false, not network_movement_only):
 		player_attributes[attribute.attribute_name] = attribute
 		CogitoGlobals.debug_log(is_logging, "cogito_player.gd", "Cogito Attribute found: " + attribute.attribute_name)
 
@@ -105,9 +122,18 @@ func setup_attributes_and_currencies() -> void:
 	visibility_attribute = player_attributes.get("visibility")
 	# Hookup sanity attribute to visibility attribute
 	var sanity_attribute = player_attributes.get("sanity")
-	if sanity_attribute and visibility_attribute:
+	if sanity_attribute and visibility_attribute and not visibility_attribute.network_frozen:
 		visibility_attribute.attribute_changed.connect(sanity_attribute.on_visibility_changed)
-		visibility_attribute.check_current_visibility()
+	if network_movement_only and visibility_attribute and not visibility_attribute.network_frozen:
+		var meter: CogitoAttribute = player_attributes.get("lightmeter")
+		if meter and not meter.has_meta(&"net_local_meter"):
+			visibility_attribute.attribute_changed.connect(
+				func(_key: String, current: float, maximum: float, _up: bool):
+					meter.value_current = meter.value_max * current / maxf(maximum, 0.001)
+			)
+	if visibility_attribute and not visibility_attribute.network_frozen:
+		if sanity_attribute or network_movement_only:
+			visibility_attribute.check_current_visibility()
 
 	### CURRENCY SETUP
 	for currency in find_children("", "CogitoCurrency", false):
@@ -130,6 +156,8 @@ func setup_elements() -> void:
 ## False while an element state keeps the player from acting (stunned, frozen). Checked before
 ## interacting, using wieldables and using items.
 func can_act() -> bool:
+	if network_movement_only and is_dead:
+		return false
 	return actor_elements == null or actor_elements.can_act()
 
 
@@ -139,14 +167,25 @@ func get_element_speed_multiplier() -> float:
 
 
 ## Called by CogitoProperties.deal_elemental_damage(): the damage already has resistances applied.
-func receive_elemental_damage(amount: float, element: CogitoProperties.Element, source: Node = null, _hit_direction := Vector3.ZERO, _hit_position := Vector3.ZERO) -> void:
+func receive_elemental_damage(
+	amount: float, element: CogitoProperties.Element, source: Node = null,
+	_hit_direction := Vector3.ZERO, _hit_position := Vector3.ZERO, environment := false
+) -> bool:
 	if is_dead:
-		return
-	decrease_attribute("health", amount)
+		return false
+	var applied := decrease_attribute("health", amount, source, environment)
+	if network_movement_only and not applied:
+		return false
 	elemental_damage_received.emit(amount, element, source)
+	return applied
 
 
 func _on_death():
+	if network_movement_only:
+		var api := player_interaction_component.network_interactions
+		if api and api.multiplayer.is_server() and not is_dead:
+			api.get_parent().death.die(self)
+		return
 	player_interaction_component.on_death()
 	is_dead = true
 
@@ -156,6 +195,8 @@ func increase_attribute(attribute_name: String, value: float, value_type: Consum
 	var attribute = player_attributes.get(attribute_name)
 	if not attribute:
 		CogitoGlobals.debug_log(is_logging, "cogito_player.gd", "Increase attribute: Attribute not found")
+		return false
+	if attribute.network_frozen:
 		return false
 	if value_type == ConsumableItemPD.ValueType.CURRENT:
 		if attribute.value_current == attribute.value_max:
@@ -169,12 +210,23 @@ func increase_attribute(attribute_name: String, value: float, value_type: Consum
 	return false
 
 
-func decrease_attribute(attribute_name: String, value: float):
+## Subtract on authority. Pass the instigating node for attacks and physical impacts.
+func decrease_attribute(
+	attribute_name: String, value: float, source: Node = null, environment := false
+) -> bool:
 	var attribute = player_attributes.get(attribute_name)
 	if not attribute:
 		CogitoGlobals.debug_log(is_logging, "cogito_player.gd", "Decrease attribute: " + attribute_name + " - Attribute not found")
-		return
+		return false
+	if network_movement_only:
+		var api := player_interaction_component.network_interactions
+		if not api or not api.get_parent().death.allows_damage(self, source, environment):
+			return false
 	attribute.subtract(value)
+	if network_movement_only and source and attribute_name == "health" and not is_dead:
+		var api := player_interaction_component.network_interactions
+		api.get_parent().flush_attributes(get_meta(&"net_player_id"), true)
+	return true
 
 
 # Use these functions to manipulate player currencies.
@@ -196,6 +248,14 @@ func decrease_currency(currency_name: String, value: float):
 	currency.subtract(value)
 
 
+func movement_grounded() -> bool:
+	return is_on_floor()
+
+
+func movement_floor_normal() -> Vector3:
+	return get_floor_normal()
+
+
 func apply_external_force(force_vector: Vector3):
 	if force_vector and force_vector.length() > 0:
 		CogitoGlobals.debug_log(is_logging, "cogito_player.gd", "Applying external force " + str(force_vector))
@@ -203,13 +263,29 @@ func apply_external_force(force_vector: Vector3):
 		move_and_slide()
 
 
+## A stationary input frame retaining the current look, including after a load or teleport.
+func neutral_command(sequence: int) -> CogitoPlayerCommand:
+	var command := CogitoPlayerCommand.new()
+	command.sequence = sequence
+	command.yaw = body.rotation.y
+	command.pitch = head.rotation.x
+	return command
+
+
+## Aim origin and orientation for interaction, carrying and wieldables.
+## Custom offline controllers default to the viewport camera.
+func get_aim_transform() -> Transform3D:
+	var view := get_viewport().get_camera_3d()
+	return view.global_transform if view else head.global_transform
+
+
 ## Drops the item in the slot into the world in front of the camera, where item_drop_shapecast finds room for it.
 ## Returns false if there is no room. Override it for a different way of dropping items.
 func drop_item(slot_data: InventorySlotPD) -> bool:
 	var player_radius = radius
 	var shape_cast = item_drop_shapecast
-	var item_drop_distance_offset = player_hud.item_drop_distance_offset
-	var camera_basis_z = get_viewport().get_camera_3d().get_global_transform().basis.z
+	var item_drop_distance_offset = player_hud.item_drop_distance_offset if player_hud else 0.0
+	var camera_basis_z = get_aim_transform().basis.z
 	
 	var drop_distance = abs(shape_cast.target_position.z - item_drop_distance_offset)
 	
@@ -252,11 +328,12 @@ func drop_item(slot_data: InventorySlotPD) -> bool:
 		if safe_drop_distance < item_length:
 			return false
 			
-	CogitoSceneManager._current_scene_root_node.add_child(dropped_item)
+	CogitoLevel.root_of(self).add_child(dropped_item)
 	dropped_item.global_rotation = body.global_rotation
 	dropped_item.position = shape_cast.global_position + (safe_drop_distance - item_length / 2) * -camera_basis_z
 		
-	CogitoAudio.play_sound(slot_data.inventory_item.sound_drop)
+	if is_local_presentation:
+		CogitoAudio.play_sound(slot_data.inventory_item.sound_drop)
 	
 	if item_length < player_radius:
 		dropped_item.position = shape_cast.global_position + (safe_drop_distance - item_length / 2) * -camera_basis_z

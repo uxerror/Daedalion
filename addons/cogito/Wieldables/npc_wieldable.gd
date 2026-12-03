@@ -67,8 +67,9 @@ func _ready():
 	super._ready()
 	wieldable_mesh.hide()
 	firing_cooldown = 0
-	wielding_rid = CogitoSceneManager.get_player().get_rid()
-	if projectile_prefab:
+	var player := CogitoLevel.local_player(self)
+	wielding_rid = player.get_rid() if player else RID()
+	if projectile_prefab and not CogitoNet.is_online() and multiplayer.is_server():
 		build_projectile_pool()
 
 
@@ -78,6 +79,14 @@ func _physics_process(_delta: float) -> void:
 
 
 func can_npc_attack(attacking_npc: CogitoNPC) -> bool:
+	if not multiplayer.is_server():
+		return false
+	if attacking_npc.perception:
+		var target := attacking_npc.perception.target()
+		if not target or attacking_npc.is_dead() or firing_cooldown > 0.0:
+			return false
+		var distance := attacking_npc.global_position.distance_to(target.global_position)
+		return npc_wieldable_range <= 0.0 or distance <= npc_wieldable_range
 	if npc_wieldable_range <= 0.0:
 		return true
 	# Check the weapon range is within player distance
@@ -93,11 +102,17 @@ func npc_do_attack(attacking_npc: CogitoNPC):
 	
 	# Set the spawn node point if it hasn't already been set, on player it sets on equip
 	if not spawn_node:
-		spawn_node = get_tree().get_current_scene()
+		spawn_node = CogitoLevel.spawn_parent(self)
 	# Check that the RID has been re-assigned
 	if wielding_rid != attacking_npc.get_rid():
 		wielding_rid = attacking_npc.get_rid()
 	
+	if attacking_npc.perception:
+		var memory := attacking_npc.perception
+		var point: Vector3 = memory.candidates[memory.target_id].point
+		if memory.players.combat.fire_npc(attacking_npc, point):
+			firing_cooldown = firing_delay
+		return
 	var player_sight_collision_point = attacking_npc.sight_detection.player_sight_collision_point
 	if player_sight_collision_point != Vector3.ZERO:
 		if attack_type == AttackType.Hitscan:
@@ -125,8 +140,20 @@ func action_secondary(is_released:bool):
 
 
 #region Projectile Methods
-func build_projectile_pool():
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		_free_unused_projectiles()
+
+
+func _free_unused_projectiles() -> void:
+	for projectile: Variant in projectile_pool:
+		if is_instance_valid(projectile) and not projectile.get_parent():
+			projectile.free()
 	projectile_pool.clear()
+
+
+func build_projectile_pool():
+	_free_unused_projectiles()
 	for i in pool_size:
 		projectile_pool.append(projectile_prefab.instantiate())
 
@@ -153,7 +180,7 @@ func fire_projectile(collision_point:Vector3):
 	projectile.direction = direction
 	projectile.throw_point = bullet_point.global_position
 	projectile.shooter = _wielder()
-	projectile.reparent(get_tree().get_current_scene())
+	projectile.reparent(CogitoLevel.spawn_parent(self))
 #endregion
 
 # The NPC carrying this weapon.
@@ -199,5 +226,5 @@ func hit_scan_damage(collider, bullet_direction, bullet_position):
 		collider.damage_received.emit(npc_wieldable_damage, self, bullet_direction,bullet_position)
 	elif collider is CogitoPlayer:
 		var player = collider as CogitoPlayer
-		player.decrease_attribute("health", npc_wieldable_damage)
+		player.decrease_attribute("health", npc_wieldable_damage, self)
 #endregion

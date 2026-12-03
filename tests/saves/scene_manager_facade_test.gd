@@ -176,16 +176,17 @@ func test_busy_guard_rejects_delete_and_scene_save() -> void:
 
 
 func test_fades_emit_once_at_their_final_colour_before_returning() -> void:
-	var original := manager.fade_panel.modulate
+	# Other save fixtures can leave a player-load fade running on the autoload.
+	var facade := preload("res://addons/cogito/SceneManagement/cogito_scene_manager.gd").new()
+	facade.cogito_state_dir = manager.cogito_state_dir
+	facade.saves_data_file_path = manager.saves_data_file_path
+	add_child(auto_free(facade))
 	var colours: Array[Color] = []
-	var record := func() -> void: colours.append(manager.fade_panel.modulate)
-	manager.fade_finished.connect(record)
-	await manager.fade_out(0.01)
+	facade.fade_finished.connect(func(): colours.append(facade.fade_panel.modulate))
+	await facade.fade_out(0.01)
 	assert_array(colours).contains_exactly([Color.BLACK])
-	await manager.fade_in(0.01)
+	await facade.fade_in(0.01)
 	assert_array(colours).contains_exactly([Color.BLACK, Color.TRANSPARENT])
-	manager.fade_finished.disconnect(record)
-	manager.fade_panel.modulate = original
 
 
 func test_legacy_uid_lookup_only_searches_persist_group() -> void:

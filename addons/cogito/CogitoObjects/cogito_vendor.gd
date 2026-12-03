@@ -1,5 +1,9 @@
 extends Node3D
 
+signal net_changed(event: StringName)
+
+const NET_VENDOR := preload("../Networking/net_vendor.gd")
+
 ##How much stock the vendor starts with
 
 @export var starting_amount : int = 3
@@ -11,6 +15,8 @@ extends Node3D
 @export var stock_empty_text : String = "Sold Out"
 @export_group("Sound Settings")
 @export var dispensing_sound : AudioStream
+
+var _dispense_timer: Tween
 
 @onready var cogito_button = $GenericButton
 @onready var currency_check : CurrencyCheck = $GenericButton/CurrencyCheck
@@ -36,19 +42,16 @@ func _ready():
 		printerr("spawn_delay exceeded button press cooldown time. It has been set to " + str(spawn_delay))
 	currency_check.connect("transaction_success", Callable(self, "_on_transaction_success"))
 	
-	await get_tree().process_frame
-	var player_node = CogitoSceneManager.get_player()
-	player_interaction_component = (player_node as CogitoPlayer).player_interaction_component
-	for attribute in player_node.find_children("", "CogitoCurrency", false):
-		if attribute is CogitoCurrency and attribute.currency_name == currency_check.currency_name:
-			currency_attribute = attribute
-			break
 
 
-func _on_transaction_success() -> void:
-	# communicate the event
-	player_interaction_component.send_hint(currency_attribute.currency_icon, purchased_hint_text)
-	
+
+## The purchaser supplied by the button owns both currency and presentation.
+func _on_transaction_success(purchaser: Node) -> void:
+	if has_meta(&"cogito_net_world"):
+		return
+	var wallet: CogitoCurrency = purchaser.player_currencies.get(currency_check.currency_name)
+	purchaser.player_interaction_component.send_hint(wallet.currency_icon, purchased_hint_text)
+
 	# update vendor
 	amount_remaining -= 1
 	_update_vendor_state()
@@ -58,9 +61,66 @@ func _on_transaction_success() -> void:
 	_delayed_object_spawn()
 
 
+## Buy or sell through the server-resolved button.
+func net_trade(pic: PlayerInteractionComponent, selling: bool) -> Dictionary:
+	var result := NET_VENDOR.trade(self, pic, selling)
+	if result.ok:
+		var event := &"stock" if selling else &"dispense"
+		if not selling:
+			var world: Node = get_meta(&"cogito_net_world")
+			if world.get_parent().peer_in_level(1):
+				present_net_event(event)
+		net_changed.emit(event)
+	return result
+
+
+## Public vendor stock. Wallets travel in the owner's inventory channel.
+func net_state() -> Dictionary:
+	return {"stock": amount_remaining}
+
+
+## Update the remote display without dispensing an item.
+func apply_net_state(state: Dictionary, _silent: bool) -> void:
+	amount_remaining = state.stock
+	_update_vendor_state()
+
+
+## The scene save restores is_dispensing before the authority binds the room.
+func net_bind_authority() -> void:
+	if is_dispensing:
+		begin_net_dispense()
+
+
+func begin_net_dispense() -> void:
+	is_dispensing = true
+	if not _dispense_timer:
+		_dispense_timer = create_tween()
+		_dispense_timer.tween_interval(spawn_delay)
+		_dispense_timer.tween_callback(_finish_net_dispense)
+
+
+func _finish_net_dispense() -> void:
+	_dispense_timer = null
+	var world: Node = get_meta(&"cogito_net_world")
+	var pose := Transform3D(Basis.from_euler(spawn_rotation), spawn_point.global_position)
+	is_dispensing = false
+	world.get_parent().spawner.spawn_dispensed(object_to_spawn, pose)
+
+
+func net_unbind() -> void:
+	if _dispense_timer:
+		_dispense_timer.kill()
+		_dispense_timer = null
+
+
+func present_net_event(event: StringName) -> void:
+	if event == &"dispense" and dispensing_sound:
+		CogitoAudio.play_sound_3d_in(self, dispensing_sound, spawn_point.global_position)
+
+
 func _delayed_object_spawn() -> void:
 	if dispensing_sound:
-		CogitoAudio.play_sound_3d(dispensing_sound, spawn_point.global_position)
+		CogitoAudio.play_sound_3d_in(self, dispensing_sound, spawn_point.global_position)
 	
 	await get_tree().create_timer(spawn_delay).timeout
 	is_dispensing = false
@@ -68,7 +128,7 @@ func _delayed_object_spawn() -> void:
 	var spawned_object = object_to_spawn.instantiate()
 	spawned_object.position = spawn_point.global_position
 	spawned_object.rotation = spawn_rotation
-	get_tree().current_scene.add_child(spawned_object)
+	CogitoLevel.spawn_parent(self).add_child(spawned_object)
 
 
 func _update_vendor_state() -> void:
@@ -87,7 +147,11 @@ func set_state():
 	_update_vendor_state()
 	
 	if is_dispensing:
-		_delayed_object_spawn()
+		if has_meta(&"cogito_net_world"):
+			if multiplayer.is_server():
+				begin_net_dispense()
+		else:
+			_delayed_object_spawn()
 
 
 func save():

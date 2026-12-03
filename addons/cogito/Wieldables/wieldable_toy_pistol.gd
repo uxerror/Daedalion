@@ -92,10 +92,12 @@ func action_primary(_passed_item_reference : InventoryItemPD, _is_released: bool
 	projectile.direction = direction
 	projectile.throw_point = bullet_point.global_position
 	projectile.shooter = player_interaction_component.player
-	projectile.reparent(get_tree().get_current_scene())
+	projectile.reparent(CogitoLevel.spawn_parent(self))
 
 
 func action_secondary(is_released:bool):
+	if not player_interaction_component.player.is_local_presentation:
+		return
 	var camera = get_viewport().get_camera_3d()
 	if is_released:
 		# ADS Camera Zoom OUT

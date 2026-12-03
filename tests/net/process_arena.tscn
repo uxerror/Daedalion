@@ -1,0 +1,433 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_respawn_point.gd" id="respawn"]
+[ext_resource type="PackedScene" path="res://tests/player/movement_level.tscn" id="1"]
+[ext_resource type="Script" path="res://tests/net/process_arena.gd" id="2"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_door.gd" id="door"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_button.gd" id="button"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_switch.gd" id="switch"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/BasicInteraction.tscn" id="basic"]
+[ext_resource type="Script" path="res://addons/cogito/Components/Interactions/HoldInteraction.gd" id="hold"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/keypad_prefab.tscn" id="keypad"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/ReadableComponent.tscn" id="read"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_object.gd" id="object"]
+
+[ext_resource type="AudioStream" path="res://addons/cogito/Assets/Audio/Kenney/doorOpen_1.ogg" id="sound"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/cogito_pressure_plate.tscn" id="plate"]
+
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_turnwheel.gd" id="wheel"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/LockpickInteraction.tscn" id="pick"]
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/SpinnerKnob.tscn" id="spinner"]
+[ext_resource type="Script" path="res://addons/cogito/Scripts/cogito_cutscene_trigger.gd" id="cut"]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/Pickups/pickup_lockpick.tscn" id="pickup"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/container.tscn" id="box"]
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/vending_machine.tscn" id="vendor"]
+
+[ext_resource type="Script" path="res://addons/cogito/InventoryPD/cogito_inventory.gd" id="inventory"]
+[ext_resource type="Script" path="res://addons/cogito/InventoryPD/CustomResources/InventorySlotPD.gd" id="slot"]
+
+[ext_resource type="Script" path="res://addons/cogito/Components/LootComponent.gd" id="loot_source"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/loot_chest.tscn" id="bag"]
+
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_static_interactable.gd" id="target"]
+[ext_resource type="Script" path="res://addons/cogito/Components/Attributes/cogito_health_attribute.gd" id="health"]
+[ext_resource type="Script" path="res://addons/cogito/Components/HitboxComponent.gd" id="hitbox"]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Properties/CogitoProperties.tscn" id="target_props"]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/carriable_box.tscn" id="carry"]
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/snap_slot_metalbar.tscn" id="snap"]
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/cogito_vehicle.tscn" id="seat"]
+[ext_resource type="PackedScene" path="res://tests/net/two_seat_vehicle.tscn" id="vehicle"]
+
+[ext_resource type="Script" path="res://addons/cogito/CogitoNPC/cogito_body_drag.gd" id="drag"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/CarryableComponent.tscn" id="grab"]
+
+[ext_resource type="Script" path="res://addons/cogito/Scripts/hazard_zone.gd" id="hazard"]
+[ext_resource type="Script" path="res://addons/cogito/Scripts/cogito_attribute_zone.gd" id="attribute_zone"]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/CogitoNPC/cogito_npc.tscn" id="npc"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Wieldables/NPC_blaster.tscn" id="blaster"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoNPC/cogito_patrol_path.gd" id="patrol"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoNPC/cogito_patrol_point.gd" id="point"]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/ElementStands/stand_fire.tscn" id="fire_stand"]
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/ElementStands/stand_cold.tscn" id="cold_stand"]
+
+[ext_resource type="Script" path="res://addons/cogito/QuestSystem/Components/cogito_quest_updater.gd" id="updater"]
+[ext_resource type="Script" path="res://addons/cogito/QuestSystem/Flags/world_flag.gd" id="flag"]
+[ext_resource type="Resource" path="res://addons/cogito/QuestSystem/Quests/DemoSceneQuests/Demo_TargetPractice.tres" id="shared_quest"]
+[ext_resource type="Resource" path="res://addons/cogito/QuestSystem/Quests/DemoSceneQuests/Demo_AccessArchive.tres" id="personal_quest"]
+
+[sub_resource type="Resource" id="targets"]
+script = ExtResource("flag")
+flag_name = "TargetsShot"
+value = 5
+
+[sub_resource type="Resource" id="archive"]
+script = ExtResource("flag")
+flag_name = "ArchiveAccessed"
+value = true
+
+[sub_resource type="NavigationMesh" id="patrol_mesh"]
+vertices = PackedVector3Array(18, 0, 17, 38, 0, 17, 38, 0, 38, 18, 0, 38)
+polygons = [PackedInt32Array(0, 1, 2, 3)]
+
+[sub_resource type="BoxShape3D" id="npc_wall"]
+size = Vector3(1.8, 3, 0.5)
+
+[sub_resource type="BoxShape3D" id="hazard_shape"]
+size = Vector3(4, 3, 4)
+
+[sub_resource type="Resource" id="empty_box"]
+resource_local_to_scene = true
+script = ExtResource("inventory")
+inventory_size = Vector2i(4, 1)
+inventory_slots = Array[ExtResource("slot")]([null, null, null, null])
+
+[sub_resource type="BoxShape3D" id="zone"]
+size = Vector3(2, 3, 2)
+
+[sub_resource type="Animation" id="clip"]
+resource_name = "camera"
+length = 2.5
+tracks/0/type = "value"
+tracks/0/path = NodePath("Camera:current")
+tracks/0/keys = {"times": PackedFloat32Array(0), "values": [true], "transitions": PackedFloat32Array(1), "update": 1}
+
+[sub_resource type="AnimationLibrary" id="library"]
+_data = {&"camera": SubResource("clip")}
+
+[sub_resource type="BoxShape3D" id="slab"]
+size = Vector3(3.6, 3, 0.2)
+
+[sub_resource type="BoxShape3D" id="panel"]
+size = Vector3(0.2, 0.3, 0.1)
+
+[sub_resource type="BoxShape3D" id="vendor_lip"]
+size = Vector3(0.12, 0.18, 4)
+
+[node name="Arena" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="FireStand" parent="." instance=ExtResource("fire_stand")]
+position = Vector3(-18, 0, -25)
+
+[node name="ColdStand" parent="." instance=ExtResource("cold_stand")]
+position = Vector3(-26, 0, -25)
+
+[node name="PatrolRegion" type="NavigationRegion3D" parent="."]
+navigation_mesh = SubResource("patrol_mesh")
+
+[node name="Patrol" type="Node3D" parent="." node_paths=PackedStringArray("starting_patrol_point")]
+script = ExtResource("patrol")
+starting_patrol_point = NodePath("Start")
+
+[node name="Start" type="Marker3D" parent="Patrol" node_paths=PackedStringArray("next_patrol_points")]
+position = Vector3(28, 0, 27)
+script = ExtResource("point")
+next_patrol_points = [NodePath("../End")]
+
+[node name="End" type="Marker3D" parent="Patrol" node_paths=PackedStringArray("next_patrol_points")]
+position = Vector3(28, 0, 27.2)
+script = ExtResource("point")
+next_patrol_points = [NodePath("../Start")]
+
+[node name="Guard" parent="." node_paths=PackedStringArray("patrol_path", "weapon") instance=ExtResource("npc")]
+position = Vector3(28, 0.02, 27)
+response_to_player = "Hostile"
+patrol_path = NodePath("../Patrol")
+weapon = NodePath("Blaster")
+
+[node name="Blaster" parent="Guard" instance=ExtResource("blaster")]
+
+[node name="ScreenWall" type="StaticBody3D" parent="."]
+position = Vector3(26.5, 1.5, 24)
+
+[node name="Shape" type="CollisionShape3D" parent="ScreenWall"]
+shape = SubResource("npc_wall")
+
+[node name="Hazard" type="Area3D" parent="."]
+position = Vector3(-12, 1, 12)
+collision_layer = 0
+collision_mask = 16
+script = ExtResource("hazard")
+player_attribute = "health"
+drain_amount = 2.0
+
+[node name="Shape" type="CollisionShape3D" parent="Hazard"]
+shape = SubResource("hazard_shape")
+
+[node name="AttributeZone" type="Area3D" parent="."]
+position = Vector3(-11, 1, 12)
+collision_layer = 0
+collision_mask = 16
+script = ExtResource("attribute_zone")
+player_attribute = "health"
+effect_amount = 1.0
+effect_delay = 0.4
+
+[node name="Shape" type="CollisionShape3D" parent="AttributeZone"]
+shape = SubResource("hazard_shape")
+
+[node name="Respawn1" type="Marker3D" parent="."]
+position = Vector3(12, 0.91, 6)
+script = ExtResource("respawn")
+
+[node name="Respawn2" type="Marker3D" parent="."]
+position = Vector3(14, 0.91, 6)
+script = ExtResource("respawn")
+
+[node name="Door" type="AnimatableBody3D" parent="."]
+position = Vector3(6, 1.5, -14)
+collision_layer = 3
+script = ExtResource("door")
+door_type = 1
+closed_position = Vector3(6, 1.5, -14)
+open_position = Vector3(10, 1.5, -14)
+door_speed = 0.25
+open_sound = ExtResource("sound")
+metadata/cogito_persistent_id = "level:door"
+
+[node name="Audio" type="AudioStreamPlayer3D" parent="Door"]
+
+[node name="Shape" type="CollisionShape3D" parent="Door"]
+shape = SubResource("slab")
+
+[node name="Use" parent="Door" instance=ExtResource("basic")]
+
+[node name="Hold" type="Node3D" parent="Door"]
+script = ExtResource("hold")
+input_map_action = "interact2"
+hold_time = 0.3
+
+[node name="Button" type="StaticBody3D" parent="."]
+position = Vector3(7.35, 1.35, -13)
+collision_layer = 3
+script = ExtResource("button")
+allows_repeated_interaction = false
+objects_call_interact = Array[NodePath]([NodePath("../LinkedDoor")])
+metadata/cogito_persistent_id = "level:button"
+
+[node name="Shape" type="CollisionShape3D" parent="Button"]
+shape = SubResource("panel")
+
+[node name="Use" parent="Button" instance=ExtResource("basic")]
+
+[node name="LinkedDoor" type="AnimatableBody3D" parent="."]
+position = Vector3(12, 1.5, -18)
+script = ExtResource("door")
+door_type = 1
+closed_position = Vector3(12, 1.5, -18)
+open_position = Vector3(16, 1.5, -18)
+metadata/cogito_persistent_id = "level:linked"
+
+[node name="Shape" type="CollisionShape3D" parent="LinkedDoor"]
+shape = SubResource("slab")
+
+[node name="Keypad" parent="." node_paths=PackedStringArray("doors_to_unlock") instance=ExtResource("keypad")]
+position = Vector3(4.35, 1.4, -12.8)
+passcode = "0420"
+doors_to_unlock = [NodePath("../KeyDoor")]
+open_when_unlocked = true
+metadata/cogito_persistent_id = "level:keypad"
+
+[node name="KeyDoor" type="AnimatableBody3D" parent="."]
+position = Vector3(2, 1.5, -17)
+script = ExtResource("door")
+is_locked = true
+door_type = 1
+closed_position = Vector3(2, 1.5, -17)
+open_position = Vector3(-2, 1.5, -17)
+metadata/cogito_persistent_id = "level:keydoor"
+
+[node name="Shape" type="CollisionShape3D" parent="KeyDoor"]
+shape = SubResource("slab")
+
+[node name="Switch" type="StaticBody3D" parent="."]
+position = Vector3(5.1, 1.6, -11.7)
+script = ExtResource("switch")
+metadata/cogito_persistent_id = "level:switch"
+
+[node name="Shape" type="CollisionShape3D" parent="Switch"]
+shape = SubResource("panel")
+
+[node name="Use" parent="Switch" instance=ExtResource("basic")]
+
+[node name="Page" type="StaticBody3D" parent="."]
+position = Vector3(5.4, 1.4, -13.4)
+script = ExtResource("object")
+metadata/cogito_persistent_id = "level:page"
+
+[node name="Read" parent="Page" instance=ExtResource("read")]
+
+[node name="Plate" parent="." instance=ExtResource("plate")]
+position = Vector3(-6, 0, -12)
+metadata/cogito_persistent_id = "level:plate"
+
+[node name="Wheel" type="AnimatableBody3D" parent="." node_paths=PackedStringArray("nodes_to_trigger")]
+position = Vector3(20, 1.45, -12)
+collision_layer = 3
+script = ExtResource("wheel")
+nodes_to_trigger = [NodePath("../WheelDoor")]
+hold_audio_stream = ExtResource("sound")
+
+[node name="Hold" type="Node3D" parent="Wheel"]
+script = ExtResource("hold")
+input_map_action = "interact"
+hold_time = 0.3
+
+[node name="Shape" type="CollisionShape3D" parent="Wheel"]
+shape = SubResource("panel")
+
+[node name="Audio" type="AudioStreamPlayer3D" parent="Wheel"]
+
+[node name="WheelDoor" type="AnimatableBody3D" parent="."]
+position = Vector3(24, 1.5, -16)
+script = ExtResource("door")
+door_type = 1
+closed_position = Vector3(24, 1.5, -16)
+open_position = Vector3(28, 1.5, -16)
+
+[node name="PickDoor" type="AnimatableBody3D" parent="."]
+position = Vector3(21, 1.45, -12)
+script = ExtResource("door")
+is_locked = true
+
+[node name="Shape" type="CollisionShape3D" parent="PickDoor"]
+shape = SubResource("panel")
+
+[node name="Pick" parent="PickDoor" node_paths=PackedStringArray("doors_to_unlock") instance=ExtResource("pick")]
+doors_to_unlock = [NodePath("..")]
+
+[node name="Spinner" parent="." instance=ExtResource("spinner")]
+position = Vector3(19.4, 1.45, -12)
+
+[node name="Cutscene" type="Area3D" parent="." node_paths=PackedStringArray("cutscene_animation_player")]
+position = Vector3(25, 1, -10)
+collision_layer = 0
+collision_mask = 16
+script = ExtResource("cut")
+cutscene_animation_player = NodePath("AnimationPlayer")
+cutscene_animation_name = "camera"
+allow_cancel = true
+
+[node name="AnimationPlayer" type="AnimationPlayer" parent="Cutscene"]
+libraries = {&"": SubResource("library")}
+
+[node name="Camera" type="Camera3D" parent="Cutscene"]
+
+[node name="Shape" type="CollisionShape3D" parent="Cutscene"]
+shape = SubResource("zone")
+
+[node name="LootSource" type="Node3D" parent="."]
+script = ExtResource("loot_source")
+loot_bag_scene = ExtResource("bag")
+
+[node name="LooseItem" parent="." instance=ExtResource("pickup")]
+position = Vector3(31, 1, 0)
+freeze = true
+metadata/cogito_persistent_id = "level:loose"
+
+[node name="SharedBox" parent="." instance=ExtResource("box")]
+inventory_data = SubResource("empty_box")
+position = Vector3(31, 0.3, -1.5)
+metadata/cogito_persistent_id = "level:box"
+
+[node name="Vendor" parent="." instance=ExtResource("vendor")]
+position = Vector3(35, 0, 0)
+rotation = Vector3(0, 1.5707963, 0)
+
+[node name="VendorFloorLip" type="StaticBody3D" parent="."]
+position = Vector3(38, 0.09, 0)
+
+[node name="Shape" type="CollisionShape3D" parent="VendorFloorLip"]
+shape = SubResource("vendor_lip")
+
+[node name="West" type="StaticBody3D" parent="."]
+position = Vector3(-24, 1.5, -6)
+script = ExtResource("target")
+
+[node name="Shape" type="CollisionShape3D" parent="West"]
+shape = SubResource("slab")
+
+[node name="Health" type="Node" parent="West"]
+script = ExtResource("health")
+attribute_name = "health"
+value_max = 100.0
+value_start = 100.0
+
+[node name="CogitoProperties" parent="West" instance=ExtResource("target_props")]
+material_properties = 1
+
+[node name="Hitbox" type="Node" parent="West" node_paths=PackedStringArray("health_attribute")]
+script = ExtResource("hitbox")
+health_attribute = NodePath("../Health")
+
+[node name="East" type="StaticBody3D" parent="."]
+position = Vector3(-19, 1.5, -6)
+script = ExtResource("target")
+
+[node name="Shape" type="CollisionShape3D" parent="East"]
+shape = SubResource("slab")
+
+[node name="Health" type="Node" parent="East"]
+script = ExtResource("health")
+attribute_name = "health"
+value_max = 100.0
+value_start = 100.0
+
+[node name="CogitoProperties" parent="East" instance=ExtResource("target_props")]
+material_properties = 1
+
+[node name="Hitbox" type="Node" parent="East" node_paths=PackedStringArray("health_attribute")]
+script = ExtResource("hitbox")
+health_attribute = NodePath("../Health")
+
+[node name="CarryBox" parent="." instance=ExtResource("carry")]
+position = Vector3(-32, 1, -28)
+metadata/cogito_persistent_id = "physics:box"
+
+[node name="Slot" parent="." instance=ExtResource("snap")]
+position = Vector3(6, 1.3, -22)
+expected_object = ExtResource("carry")
+
+[node name="Seat" parent="." instance=ExtResource("seat")]
+position = Vector3(12, 1, -20)
+disable_on_jump = false
+sit_marker_displacement = 0.0
+
+[node name="Vehicle" parent="." instance=ExtResource("vehicle")]
+position = Vector3(13.6, 1, -20)
+disable_on_jump = false
+freeze = true
+
+[node name="Draggable" type="RigidBody3D" parent="."]
+position = Vector3(-28, 1, -28)
+freeze = true
+script = ExtResource("drag")
+
+[node name="Shape" type="CollisionShape3D" parent="Draggable"]
+shape = SubResource("panel")
+
+[node name="CarryableComponent" parent="Draggable" instance=ExtResource("grab")]
+
+[node name="DoorQuest" type="Node3D" parent="Door"]
+script = ExtResource("updater")
+quest_to_update = ExtResource("shared_quest")
+update_type = 1
+world_flag = Array[ExtResource("flag")]([SubResource("targets")])
+
+[node name="ButtonQuest" type="Node3D" parent="Button"]
+script = ExtResource("updater")
+quest_to_update = ExtResource("personal_quest")
+update_type = 1
+world_flag = Array[ExtResource("flag")]([SubResource("archive")])
+
+[connection signal="door_state_changed" from="Door" to="Door/DoorQuest" method="update_quest" unbinds=1]
+[connection signal="pressed" from="Button" to="Button/ButtonQuest" method="update_quest"]
+[connection signal="body_entered" from="Hazard" to="Hazard" method="_on_body_entered"]
+[connection signal="body_exited" from="Hazard" to="Hazard" method="_on_body_exited"]
+[connection signal="body_entered" from="AttributeZone" to="AttributeZone" method="_on_body_entered"]
+[connection signal="body_exited" from="AttributeZone" to="AttributeZone" method="_on_body_exited"]

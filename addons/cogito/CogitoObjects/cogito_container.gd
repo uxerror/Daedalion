@@ -41,6 +41,11 @@ signal object_state_updated(interaction_text:String)
 signal container_closed
 
 
+func _enter_tree() -> void:
+	if inventory_data and not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		inventory_data = preload("../Networking/net_stock.gd").private_copy(inventory_data)
+
+
 func _ready():
 	add_to_group("external_inventory")
 	add_to_group("interactable")
@@ -55,30 +60,44 @@ func interact(_player_interaction_component: PlayerInteractionComponent):
 
 
 func open():
-	if uses_animation:
-		animation_player.play(open_animation)
+	if uses_animation and not has_meta(&"cogito_net_world"):
+		play_lid_animation(true)
 	interaction_text = tr(text_when_open)
 	object_state_updated.emit(interaction_text)
 
 
 func close():
-	if uses_animation:
-		if use_reverse_open_as_close_anim:
-			animation_player.play_backwards(open_animation)
-		else:
-			animation_player.play(close_animation)
+	if uses_animation and not has_meta(&"cogito_net_world"):
+		play_lid_animation(false)
 	interaction_text = tr(text_when_closed)
 	object_state_updated.emit(interaction_text)
-	container_closed.emit()
+	if multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+		container_closed.emit()
+
+
+func play_lid_animation(opened: bool) -> void:
+	if opened:
+		animation_player.play(open_animation)
+	elif use_reverse_open_as_close_anim:
+		animation_player.play_backwards(open_animation)
+	else:
+		animation_player.play(close_animation)
 
 
 func set_state():
 	interaction_text = tr(text_when_closed)
 	animation_player = $AnimationPlayer
 	
+	if not multiplayer.is_server():
+		return
 	if not is_filled_with_starter_items:
 		if starter_contents and starter_contents.size() > 0:
 			print("Container contents found, adding to container inventory.")
+			if not multiplayer.multiplayer_peer is OfflineMultiplayerPeer:
+				for stack in starter_contents:
+					preload("../Networking/net_grid.gd").insert(inventory_data, stack, stack.quantity, true)
+				is_filled_with_starter_items = true
+				return
 			var temp_starter_contents = starter_contents.duplicate_deep(2)
 			for slot_data in temp_starter_contents:
 				inventory_data.pick_up_slot_data(slot_data)

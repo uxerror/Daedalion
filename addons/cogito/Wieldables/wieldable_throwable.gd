@@ -77,7 +77,7 @@ func action_primary(_passed_item_reference : InventoryItemPD, _is_released: bool
 	if projectile is CogitoObject:
 		projectile.throw_point = bullet_point.global_position
 		projectile.shooter = player_interaction_component.player
-	projectile.reparent(get_tree().get_current_scene())
+	projectile.reparent(CogitoLevel.spawn_parent(self))
 
 
 func instantiate_projectile() -> Node3D:

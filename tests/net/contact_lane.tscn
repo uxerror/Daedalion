@@ -1,0 +1,101 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/player/movement_level.tscn" id="room"]
+[ext_resource type="Script" path="res://addons/cogito/SceneManagement/cogito_scene.gd" id="level"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_door.gd" id="door"]
+
+[sub_resource type="BoxShape3D" id="crate"]
+size = Vector3(1.6, 0.5, 1.6)
+
+[sub_resource type="BoxShape3D" id="lift"]
+size = Vector3(4, 0.4, 4)
+
+[sub_resource type="PhysicsMaterial" id="rollers"]
+friction = 0.05
+
+[sub_resource type="BoxShape3D" id="foot"]
+size = Vector3(0.28, 0.5, 0.28)
+
+[node name="ContactLane" instance=ExtResource("room")]
+script = ExtResource("level")
+
+[node name="Player" type="Marker3D" parent="."]
+position = Vector3(0, 2.21, 8)
+
+[node name="Lift" type="AnimatableBody3D" parent="."]
+position = Vector3(0, 0.2, 8)
+physics_material_override = SubResource("rollers")
+script = ExtResource("door")
+door_type = 1
+closed_position = Vector3(0, 0.2, 8)
+open_position = Vector3(0, 1.2, 8)
+door_speed = 2.0
+
+[node name="Hull" type="CollisionShape3D" parent="Lift"]
+shape = SubResource("lift")
+
+[node name="Lower" type="RigidBody3D" parent="."]
+position = Vector3(0, 0.65, 8)
+
+[node name="Hull" type="CollisionShape3D" parent="Lower"]
+shape = SubResource("crate")
+
+[node name="Upper" type="RigidBody3D" parent="."]
+position = Vector3(0, 1.15, 8)
+
+[node name="Hull" type="CollisionShape3D" parent="Upper"]
+shape = SubResource("crate")
+
+[node name="Single" type="RigidBody3D" parent="."]
+position = Vector3(5, 0.25, 8)
+
+[node name="Hull" type="CollisionShape3D" parent="Single"]
+shape = SubResource("crate")
+
+[node name="Bridge" type="RigidBody3D" parent="."]
+position = Vector3(-5, 0.75, 8)
+
+[node name="Hull" type="CollisionShape3D" parent="Bridge"]
+shape = SubResource("crate")
+
+[node name="Foot0" type="RigidBody3D" parent="."]
+position = Vector3(-5.5, 0.25, 7.55)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot0"]
+shape = SubResource("foot")
+
+[node name="Foot1" type="RigidBody3D" parent="."]
+position = Vector3(-5.0, 0.25, 7.55)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot1"]
+shape = SubResource("foot")
+
+[node name="Foot2" type="RigidBody3D" parent="."]
+position = Vector3(-4.5, 0.25, 7.55)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot2"]
+shape = SubResource("foot")
+
+[node name="Foot3" type="RigidBody3D" parent="."]
+position = Vector3(-5.5, 0.25, 8.45)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot3"]
+shape = SubResource("foot")
+
+[node name="Foot4" type="RigidBody3D" parent="."]
+position = Vector3(-5.0, 0.25, 8.45)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot4"]
+shape = SubResource("foot")
+
+[node name="Foot5" type="RigidBody3D" parent="."]
+position = Vector3(-4.5, 0.25, 8.45)
+freeze = true
+
+[node name="Hull" type="CollisionShape3D" parent="Foot5"]
+shape = SubResource("foot")

@@ -15,6 +15,8 @@ signal nothing_detected()
 signal started_carrying(interaction_node: Node)
 signal update_crosshair(is_visible: bool)
 
+## Bound only on session avatars. Offline actors retain their direct component calls.
+var network_interactions: Node
 var look_vector: Vector3
 var device_id: int = -1  # Used for displaying correct input prompts depending on input device.
 
@@ -74,6 +76,30 @@ func _process(_delta):
 
 
 func on_input(event: InputEvent) -> void:
+	if handles_action_event(event):
+		get_viewport().set_input_as_handled()
+	on_action_input(event, InputHelper.device_index != -1)
+
+
+## Whether this real input event should stop at the player before GUI propagation.
+func handles_action_event(event: InputEvent) -> bool:
+	if event.is_action_pressed("action_primary"):
+		return wieldables.is_wielding or is_instance_valid(carrying.carried_object)
+	if event.is_action_released("action_primary"):
+		return wieldables.is_wielding and not carrying.is_carrying
+	return wieldables.is_wielding and event.is_action("action_secondary")
+
+
+## Handles a decoded action for this actor. Local sources resolve shared gamepad bindings.
+func on_action_input(event: InputEvent, gamepad: bool = false) -> void:
+	if player and player.network_movement_only:
+		if network_interactions and player.is_local_presentation:
+			for input: String in ["interact", "interact2"]:
+				if event.is_action_pressed(input):
+					start_interaction(input)
+				elif event.is_action_released(input):
+					network_interactions.release(input)
+		return
 	if event.is_action_pressed("interact") or event.is_action_pressed("interact2"):
 		var action: String = "interact" if event.is_action_pressed("interact") else "interact2"
 		start_interaction(action)
@@ -82,40 +108,76 @@ func on_input(event: InputEvent) -> void:
 		wieldables.primary_action_held = true
 		if carrying.is_carrying and is_instance_valid(carrying.carried_object):
 			carrying.attempt_throw()
-			get_viewport().set_input_as_handled()
 		elif wieldables.is_wielding:
 			wieldables.attempt_action_primary(false)
-			get_viewport().set_input_as_handled()
 
 	elif event.is_action_released("action_primary"):
 		wieldables.primary_action_held = false
 		if wieldables.is_wielding and !carrying.is_carrying:
 			wieldables.attempt_action_primary(true)
-			get_viewport().set_input_as_handled()
 
 	if event.is_action_pressed("action_secondary"):
+		wieldables.secondary_action_held = true
 		if wieldables.is_wielding:
 			wieldables.attempt_action_secondary(false)
-			get_viewport().set_input_as_handled()
 	elif event.is_action_released("action_secondary"):
+		wieldables.secondary_action_held = false
 		if wieldables.is_wielding:
 			wieldables.attempt_action_secondary(true)
-			get_viewport().set_input_as_handled()
 
 	if event.is_action_pressed("change_ammo_type") and wieldables.is_wielding:
 		wieldables.attempt_change_ammo()
 
 	if event.is_action_pressed("reload") and wieldables.is_wielding:
 		# The below is a fix to avoid triggering reload when player attempts to interact and both actions are bound to same (gamepad) button
-		if InputHelper.device_index == -1: # If mouse/keyboard
+		if not gamepad:
 			wieldables.attempt_reload()
 		else:
 			if targeting.interactable == null:
 				wieldables.attempt_reload()
 
+
+## End latched fire and aim when a menu takes over, even if physics has just been paused.
+func release_held_actions() -> void:
+	if network_interactions and player.is_local_presentation:
+		network_interactions.cancel_hold()
+	if wieldables.primary_action_held:
+		wieldables.primary_action_held = false
+		if wieldables.is_wielding and not carrying.is_carrying:
+			wieldables.attempt_action_primary(true)
+	if wieldables.secondary_action_held:
+		wieldables.secondary_action_held = false
+		if wieldables.is_wielding:
+			wieldables.attempt_action_secondary(true)
+
+
 ## Interacts with the current target (targeting.interactable) using the given input action, like pressing that action does.
 ## Lets other controllers trigger interactions, for example after walking to an object that was clicked.
 func start_interaction(action: String) -> void:
+	if player and player.network_movement_only:
+		if network_interactions and player.is_local_presentation:
+			if carrying.is_carrying:
+				if carrying.carried_object.input_map_action == action:
+					network_interactions.get_parent().carry.drop_input()
+				else:
+					network_interactions.press(self, action)
+			else:
+				var seat := player.current_seat
+				var exiting: bool = seat and not targeting.interactable is CogitoSittable
+				if exiting and seat.BasicInteraction.input_map_action == action:
+					network_interactions.submit(seat.BasicInteraction, StringName(action))
+				else:
+					network_interactions.press(self, action)
+		return
+	# Seat entry/exit is part of locomotion. Other legacy world interactions may open
+	# process-wide interfaces and will get explicit recipients in MP2.
+	if not player.is_local_presentation:
+		var seat := targeting.interactable as CogitoSittable
+		if seat and not carrying.is_carrying:
+			var sit: InteractionComponent = seat.BasicInteraction
+			if sit.input_map_action == action and not sit.is_disabled and not _is_interaction_blocked(sit):
+				sit.interact(self)
+		return
 	# if carrying an object, drop it.
 	if carrying.is_carrying:
 		if is_instance_valid(carrying.carried_object):
@@ -172,12 +234,16 @@ func start_interaction(action: String) -> void:
 func _is_interaction_blocked(node: InteractionComponent) -> bool:
 	if "is_in_interaction_state" in player and not player.is_in_interaction_state:
 		return true
-	return not player.is_on_floor() and node.disable_interaction_in_air
+	return not player.movement_grounded() and node.disable_interaction_in_air
 
 
 ## Performs an action from InteractionComponent.get_actions(), for example one picked from a context menu.
 ## Checks the same things as start_interaction() and updates the prompts afterwards.
 func perform_action(action: CogitoInteractionAction) -> void:
+	if player and player.network_movement_only:
+		if network_interactions and player.is_local_presentation:
+			network_interactions.perform(action)
+		return
 	if !action.enabled:
 		return
 	var node := action.component
@@ -194,6 +260,10 @@ func perform_action(action: CogitoInteractionAction) -> void:
 
 
 func on_death():
+	if network_interactions and network_interactions.multiplayer.is_server():
+		var players: Node = network_interactions.get_parent()
+		players.carry.release(players.peer_for_actor(player))
+		players.seats.release(player)
 	if wieldables.equipped_wieldable_item:
 		wieldables.equipped_wieldable_item.is_being_wielded = false
 
@@ -203,6 +273,9 @@ func on_death():
 
 # Function called by interactables if they need to send a hint. The signal sent here gets picked up by the Player_Hud_Manager.
 func send_hint(hint_icon: Texture2D, hint_text: String):
+	if network_interactions:
+		network_interactions.route_hint(self, hint_icon, hint_text)
+		return
 	hint_prompt.emit(hint_icon, hint_text)
 
 
@@ -224,6 +297,8 @@ func open_interface(on_menu_pressed: Callable = Callable()) -> void:
 
 ## Counterpart of open_interface(). Pass the same on_menu_pressed that was passed to open_interface().
 func close_interface(on_menu_pressed: Callable = Callable()) -> void:
+	if network_interactions:
+		network_interactions.dismiss_view()
 	if on_menu_pressed.is_valid():
 		player.menu_pressed.disconnect(on_menu_pressed)
 	player.toggled_interface.emit(false)
@@ -266,6 +341,13 @@ func _on_interaction_raycast_interactable_unseen() -> void:
 ## This prevents incidental quickslot cycling when only attempting to interact with an item in the world that uses the same input action
 func _on_can_cycle_quickslots_timeout() -> void:
 	can_cycle_quickslots = true
+
+
+## Match a private authoritative inventory item to the definition configured on a world object.
+func matches_item(item: InventoryItemPD, required: InventoryItemPD) -> bool:
+	if network_interactions and item and item.has_meta(&"cogito_item_definition"):
+		return item == required or item.get_meta(&"cogito_item_definition") == required
+	return item == required
 
 
 func get_inventory() -> CogitoInventory:

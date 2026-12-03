@@ -10,21 +10,22 @@ extends Control
 
 var hold_interaction: HoldInteraction
 var is_holding : bool = false
-var player_interaction_component
+var player_interaction_component: PlayerInteractionComponent
 
 
 func _ready() -> void:
 	hide()
 	progress_wheel.current_value = 0.0
 	hold_timer.timeout.connect(_on_hold_complete)
-	await get_tree().process_frame
-	player_interaction_component = CogitoSceneManager.get_player().player_interaction_component
 
 
 func _process(_delta: float) -> void:
 	if is_holding and hold_interaction:
 		if hold_timer.time_left  < hold_timer.wait_time-buffer_time:
 			show()
+		if player_interaction_component.network_interactions:
+			progress_wheel.current_value = 1 - hold_timer.time_left / maxf(hold_timer.wait_time, 0.001)
+			return
 		hold_interaction.is_being_held.emit(hold_timer.time_left, _delta)
 		progress_wheel.current_value = 1 - (hold_timer.time_left / hold_interaction.hold_time)
 		
@@ -36,12 +37,23 @@ func _process(_delta: float) -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if player_interaction_component and player_interaction_component.player is CogitoPlayerAdvanced:
+		return # Advanced delivers releases in command order, including very short taps.
 	if is_holding and event.is_action_released(hold_interaction.input_map_action):
-		hold_interaction.perform_quick_action(player_interaction_component)
+		release_action(hold_interaction.input_map_action)
+
+
+## Accept a routed release as well, including a tap completed between physics ticks.
+func release_action(action: StringName) -> void:
+	if is_holding and hold_interaction.input_map_action == action:
+		if not player_interaction_component.network_interactions:
+			hold_interaction.perform_quick_action(player_interaction_component)
 		stop_holding()
 
 
 func _on_hold_complete():
+	if player_interaction_component and player_interaction_component.network_interactions:
+		return # The server evaluates the release. This timer only draws progress.
 	hold_interaction.perform_hold_action(player_interaction_component)
 	stop_holding()
 

@@ -90,8 +90,11 @@ var _fade := Fade.new(self)
 
 
 func _ready() -> void:
-	storage.recover_all()  # Individual failures are logged and retried before use.
-	delete_temp_saves()
+	if CogitoNet.dedicated_boot:
+		return
+	if not _network_cli():
+		storage.recover_all()  # Individual failures are logged and retried before use.
+		delete_temp_saves()
 	instantiate_fade_panel()
 
 
@@ -116,12 +119,20 @@ func _reset_playthrough_state() -> void:
 	is_starting_new_game = true
 
 
+func _network_cli() -> bool:
+	var args := OS.get_cmdline_user_args()
+	return "--host" in args or "--server" in args or "--join" in args
+
+
 func _exit_tree() -> void:
-	delete_temp_saves()
+	if not _network_cli():
+		delete_temp_saves()
 
 
 ## Returns the registered player, or null before registration and after the player is freed.
 func get_player() -> CogitoPlayer:
+	if CogitoNet.is_dedicated():
+		return null
 	if is_instance_valid(_current_player_node):
 		return _current_player_node
 	return null
@@ -168,6 +179,11 @@ func get_last_saved_slot() -> String:
 
 func is_saved_slots_empty() -> bool:
 	return _save_index.is_saved_slots_empty()
+
+
+## Ordered names from the solo slot index, shared by the load and multiplayer import menus.
+func saved_slots() -> Array:
+	return _save_index.saved_slots()
 
 
 func saved_slots_count() -> int:
@@ -263,12 +279,14 @@ func _apply_player_state(player: CogitoPlayer, state: CogitoPlayerState) -> void
 	_player_persistence.apply(player, state)
 
 
-func load_scene_state(level_name: String, slot: String) -> void:
-	_scene_persistence.load_scene_state(level_name, slot)
+## Restores the selected level instance. Defaults to the current level.
+func load_scene_state(level_name: String, slot: String, level_root: Node = null) -> void:
+	_scene_persistence.load_scene_state(level_name, slot, level_root)
 
 
-func save_scene_state(level_name: String, slot: String) -> Error:
-	return _scene_persistence.save_scene_state(level_name, slot)
+## Writes a snapshot of the selected level instance. Defaults to the current level.
+func save_scene_state(level_name: String, slot: String, level_root: Node = null) -> Error:
+	return _scene_persistence.save_scene_state(level_name, slot, level_root)
 
 
 ## Identifies an element by its nearest saveable Persist ancestor and a relative path.
@@ -278,18 +296,23 @@ func get_element_state_key(node: Node) -> Dictionary:
 
 
 ## Returns the node of a key made by get_element_state_key(), or null.
-func find_element_state_node(key: Dictionary) -> Node:
-	return _scene_persistence.find_element_state_node(key)
+func find_element_state_node(key: Dictionary, level_root: Node = null) -> Node:
+	return _scene_persistence.find_element_state_node(key, level_root)
 
 
 ## Records a destroyed level node so loading frees it again. The Persist snapshot
 ## already accounts for missing nodes with a save() method.
 func register_destroyed_node(node: Node) -> void:
+	if is_instance_valid(node) and node.has_meta(&"cogito_net_world"):
+		var world: Node = node.get_meta(&"cogito_net_world")
+		if world.multiplayer.is_server():
+			world.get_parent().spawner.remove_world_object(node)
+		return
 	_scene_persistence.register_destroyed_node(node)
 
 
-func _get_destroyed_nodes() -> Array:
-	return _scene_persistence.destroyed_nodes()
+func _get_destroyed_nodes(level_root: Node = null) -> Array:
+	return _scene_persistence.destroyed_nodes(level_root)
 
 
 func is_part_of_player(node: Node) -> bool:
@@ -297,8 +320,8 @@ func is_part_of_player(node: Node) -> bool:
 
 
 ## @deprecated: Use [code]CogitoPersistentId.find()[/code] instead.
-func find_object_from_uid(uid: int) -> Node3D:
-	return _scene_persistence.find_object_from_uid(uid)
+func find_object_from_uid(uid: int, level_root: Node = null) -> Node3D:
+	return _scene_persistence.find_object_from_uid(uid, level_root)
 
 
 func load_next_scene(

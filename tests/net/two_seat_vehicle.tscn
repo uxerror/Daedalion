@@ -1,0 +1,30 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/DemoScenes/DemoPrefabs/chair_desk.tscn" id="driver"]
+[ext_resource type="Script" path="res://addons/cogito/CogitoObjects/cogito_sittable.gd" id="seat"]
+[ext_resource type="PackedScene" path="res://addons/cogito/Components/Interactions/BasicInteraction.tscn" id="use"]
+
+[node name="Vehicle" instance=ExtResource("driver")]
+
+[node name="Passenger" type="Node3D" parent="."]
+position = Vector3(0.85, 0, 0)
+script = ExtResource("seat")
+sit_area_behaviour = 2
+disable_on_jump = false
+disable_on_crouch = false
+sit_position_node_path = NodePath("Marker")
+look_marker_node_path = NodePath("Look")
+leave_node_path = NodePath("Leave")
+prompt_pos_mode = 1
+prompt_marker = NodePath("Marker")
+
+[node name="BasicInteraction" parent="Passenger" instance=ExtResource("use")]
+
+[node name="Marker" type="Marker3D" parent="Passenger"]
+position = Vector3(0, 0.8, 0)
+
+[node name="Look" type="Marker3D" parent="Passenger"]
+position = Vector3(0, 0.8, -1)
+
+[node name="Leave" type="Marker3D" parent="Passenger"]
+position = Vector3(1, 0, 0)

@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://tests/net/grip_room.tscn" id="room"]
+[ext_resource type="PackedScene" path="res://addons/cogito/CogitoNPC/cogito_npc.tscn" id="npc"]
+
+[node name="QualificationRoom" instance=ExtResource("room")]
+
+[node name="Guard" parent="." instance=ExtResource("npc")]
+position = Vector3(2, 0.1, 1)

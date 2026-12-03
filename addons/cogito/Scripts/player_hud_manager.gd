@@ -78,6 +78,9 @@ func _ready():
 	previous_crosshair_texture = default_crosshair
 	crosshair_texture.texture = default_crosshair
 	
+	if player is CogitoPlayer and player.network_movement_only:
+		hint_area.process_mode = Node.PROCESS_MODE_PAUSABLE
+		$PromptUI.process_mode = Node.PROCESS_MODE_PAUSABLE
 	_setup_player.call_deferred()
 	connect_to_external_inventories.call_deferred()
 
@@ -88,6 +91,9 @@ func setup_player(new_player : Node):
 
 
 func _setup_player():
+	if player is CogitoPlayer and player.network_movement_only and not is_inside_tree():
+		return
+	hold_ui.player_interaction_component = player.player_interaction_component
 	#prevent stuck prompts when changing players
 	delete_interaction_prompts()
 
@@ -130,7 +136,8 @@ func instantiate_player_attribute_ui():
 				ui_attribute_area.add_child(spawned_attribute_ui)
 				if attribute.attribute_name == "health":
 					attribute.damage_taken.connect(_on_player_damage_taken)
-					attribute.death.connect(_on_player_death)
+					if not player.network_movement_only:
+						attribute.death.connect(_on_player_death)
 				
 				spawned_attribute_ui.initiate_attribute_ui(attribute)
 
@@ -161,7 +168,9 @@ func instantiate_player_currency_ui():
 
 
 func connect_to_external_inventories(): # Grabbing external inventories in scene.
-	for node in get_tree().get_nodes_in_group("external_inventory"):
+	if player is CogitoPlayer and player.network_movement_only:
+		return
+	for node in CogitoLevel.nodes_in_group(player, &"external_inventory"):
 		CogitoGlobals.debug_log(true, "player_hud_manager", node.name + " is in external_inventory group.")
 		if !node.is_connected("toggle_inventory",toggle_inventory_interface):
 			node.toggle_inventory.connect(toggle_inventory_interface)
@@ -280,6 +289,15 @@ func set_interaction_prompts(passed_interaction_nodes : Array[Node]):
 		instanced_object_name.set_object_name(display_name)
 	
 	for node: InteractionComponent in passed_interaction_nodes:
+		if player is CogitoPlayer and player.network_movement_only:
+			var pic: PlayerInteractionComponent = player.player_interaction_component
+			if pic.network_interactions:
+				var label: String = pic.network_interactions.prompt(pic, node)
+				if not label.is_empty():
+					var prompt: UiPromptComponent = prompt_component.instantiate()
+					prompt_area.add_child(prompt)
+					prompt.set_prompt(label, node.input_map_action)
+			continue
 		if node.set_disabled(player): # Call first
 			continue
 		if node.is_disabled:

@@ -16,7 +16,7 @@ const SCENE_NAME := "E4bTestLevel"
 var _world: FIXTURES.PlayerWorld
 var _previous_destroyed_nodes: Array
 var _previous_destroyed_level_id: int
-var _previous_level: Node
+var _previous_level: Variant
 var _previous_state: CogitoSceneState
 var _level: SAVE_LEVEL
 var _dummy_vfx: PackedScene
@@ -43,7 +43,9 @@ func before_test() -> void:
 func after_test() -> void:
 	await _frames()
 	_world.restore()
-	CogitoSceneManager._current_scene_root_node = _previous_level
+	CogitoSceneManager._current_scene_root_node = (
+		_previous_level if is_instance_valid(_previous_level) else null
+	)
 	CogitoSceneManager._scene_state = _previous_state
 	CogitoSceneManager._destroyed_nodes = _previous_destroyed_nodes
 	CogitoSceneManager._destroyed_nodes_level_id = _previous_destroyed_level_id

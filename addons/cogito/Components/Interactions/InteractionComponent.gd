@@ -30,6 +30,20 @@ enum AttributeCheck {NONE, FAIL_MESSAGE, HIDE_INTERACTION}
 @export var attribute_effects : Array[ConsumableEffect] 
 
 
+## Query eligibility without spending attributes or addressing the HUD.
+func attribute_passes(actor: PlayerInteractionComponent) -> bool:
+	return _meets_minimum(actor.get_attribute(attribute_to_check))
+
+
+func _meets_minimum(attribute: CogitoAttribute) -> bool:
+	return attribute != null and attribute.value_current >= min_value_to_pass
+
+
+## Optional schema for a server-resolved action. Empty means no payload.
+func net_payload_schema(_action: StringName) -> StringName:
+	return &""
+
+
 func check_attribute(player_interaction_component: PlayerInteractionComponent) -> bool:
 	if !attribute_to_check:
 		CogitoGlobals.debug_log(true,"InteractionComponent.gd", "attribute_to_check was null!")
@@ -44,7 +58,7 @@ func check_attribute(player_interaction_component: PlayerInteractionComponent) -
 	
 	CogitoGlobals.debug_log(true,"InteractionComponent.gd", "attribute_check (" + attribute_to_check + "): Min value needed = " + str(min_value_to_pass) + ". Current value = " + str(fetched_attribute.value_current) )
 	
-	if fetched_attribute.value_current >= min_value_to_pass:
+	if _meets_minimum(fetched_attribute):
 		if message_on_pass and attribute_check == AttributeCheck.FAIL_MESSAGE:
 			player_interaction_component.send_hint(fetched_attribute.attribute_icon, message_on_pass)
 			

@@ -5,6 +5,7 @@ class_name CogitoSittable
 signal object_state_updated(interaction_text: String) #used to display correct interaction prompts
 signal player_sit_down()
 signal player_stand_up()
+signal net_changed(event: StringName)
 
 #region Variables
 ## Name that will displayed when interacting. Leave blank to hide
@@ -110,6 +111,8 @@ enum PlacementOnLeave {
 	DISPLACEMENT	## The displacement between player and Sittable is taken on sit down, and used on standup relative to Sittables new location
 }
 
+var grant_generation := 0
+
 @onready var BasicInteraction = $BasicInteraction
 
 var is_occupied: bool = false
@@ -168,7 +171,7 @@ func _ready():
 	if disable_carry:
 		carryable_components = get_child_carryable_components()
 		
-	if is_sat_on_start:
+	if is_sat_on_start and player_node and not CogitoNet.is_online():
 		interact(player_node.player_interaction_component)
 		BasicInteraction.is_disabled = false
 	
@@ -224,10 +227,12 @@ func _sit_down(play_sound: bool = true):
 	
 	is_occupied = true
 	player_sit_down.emit()
+	if has_meta(&"cogito_net_world"):
+		net_changed.emit(&"sit")
 
 
 func _stand_up(play_sound: bool = true):
-	if animation_player:
+	if animation_player and animation_player.is_inside_tree():
 		animation_player.play(animation_on_leave)
 	
 	#stand up audio
@@ -257,6 +262,8 @@ func _stand_up(play_sound: bool = true):
 	
 	is_occupied = false
 	player_stand_up.emit()
+	if has_meta(&"cogito_net_world"):
+		net_changed.emit(&"stand")
 
 
 func switch():
@@ -289,7 +296,14 @@ func set_state():
 
 
 func _on_sit_area_body_entered(body):
-	if body == player_node:
+	if has_meta(&"cogito_net_world"):
+		if sit_area_behaviour == SitAreaBehaviour.AUTO and body is CogitoPlayerAdvanced:
+			var pic: PlayerInteractionComponent = body.player_interaction_component
+			if pic.network_interactions and multiplayer.is_server() and not body.is_sitting:
+				pic.network_interactions.get_parent().seats.use(self, pic)
+		return
+	if body is CogitoPlayer and (not is_occupied or body == player_node):
+		player_node = body
 		player_in_sit_area = true
 		
 		match sit_area_behaviour:
@@ -308,6 +322,8 @@ func _on_sit_area_body_entered(body):
 
 
 func _on_sit_area_body_exited(body):
+	if has_meta(&"cogito_net_world"):
+		return
 	if body == player_node:
 		player_in_sit_area = false
 		if player_node.is_sitting:
@@ -328,7 +344,17 @@ var interact_cooldown = 0.0
 
 
 func interact(player_interaction_component):
-	
+	var actor: CogitoPlayer = player_interaction_component.player
+	if _net_interact(player_interaction_component):
+		pass # Online: the server's seat registry decided.
+	elif not actor or (is_occupied and is_instance_valid(player_node) and actor != player_node):
+		pass
+	else:
+		_interact_local(player_interaction_component, actor)
+
+
+func _interact_local(player_interaction_component, actor: CogitoPlayer) -> void:
+	player_node = actor
 	#Prevent entering fallen chair
 	if !is_occupied and _is_fallen():
 		player_interaction_component.send_hint(null, "I can't sit there!")
@@ -355,31 +381,80 @@ func interact(player_interaction_component):
 			return
 	
 	# If the player is already sitting in a seat, and interacts with that seat then stand
-	if player_node.is_sitting and CogitoSceneManager._current_sittable_node == self:
-		CogitoSceneManager.emit_signal("stand_requested")
-		_stand_up()
+	if player_node.is_sitting and player_node.current_seat == self:
+		if player_node.is_local_presentation:
+			CogitoSceneManager.emit_signal("stand_requested")
+		else:
+			player_node._on_stand_requested()
+		if not actor is CogitoPlayerAdvanced:
+			_stand_up()
+		elif is_occupied:
+			return
 
 	# If the player is already sitting in a seat, and interacts with a different seat then move seat
-	elif player_node.is_sitting and CogitoSceneManager._current_sittable_node != self :
-		var previous_seat = CogitoSceneManager._current_sittable_node
+	elif player_node.is_sitting and player_node.current_seat != self :
+		var previous_seat = player_node.current_seat
 		previous_seat._stand_up()
-		CogitoSceneManager._current_sittable_node = self
-		CogitoSceneManager.emit_signal("seat_move_requested", self)
+		player_node.current_seat = self
+		if player_node.is_local_presentation:
+			CogitoSceneManager.emit_signal("seat_move_requested", self)
+		else:
+			player_node._on_seat_move_requested(self)
 		_sit_down()
 
 	# If the player is not in any seat, then sit down
 	elif not player_node.is_sitting:
-		CogitoSceneManager._current_sittable_node = self
-		CogitoSceneManager.emit_signal("sit_requested", self)
+		player_node.current_seat = self
+		if player_node.is_local_presentation:
+			CogitoSceneManager.emit_signal("sit_requested", self)
+		else:
+			player_node._on_sit_requested(self)
 		_sit_down()
 
-	if !objects_call_interact:
+	if !objects_call_interact or not actor.is_local_presentation:
 		return
 	for nodepath in objects_call_interact:
-		await get_tree().create_timer(objects_call_delay).timeout
+		await CogitoLevel.delay(self, objects_call_delay)
 		if nodepath != null:
 			var object = get_node(nodepath)
 			object.interact(player_interaction_component)
+
+
+## Test the standing body in its room before changing occupancy or starting a tween.
+func exit_candidates(actor: CogitoPlayerAdvanced) -> Array[Transform3D]:
+	var marker := get_node_or_null(leave_node_path) as Node3D
+	var displaced := actor.original_position
+	displaced.origin = global_position - actor.displacement_position
+	# The authored placement comes first; the other placements and the ring are fallbacks.
+	var candidates: Array[Transform3D] = [actor.original_position]
+	match placement_on_leave:
+		PlacementOnLeave.DISPLACEMENT:
+			candidates = [displaced]
+		PlacementOnLeave.TRANSFORM, PlacementOnLeave.AUTO:
+			if marker:
+				candidates = [marker.global_transform]
+	if marker:
+		candidates.append(marker.global_transform)
+	candidates.append(displaced)
+	candidates.append(actor.original_position)
+	for index in 8:
+		var pose := displaced
+		var offset := Vector3.RIGHT.rotated(Vector3.UP, index * TAU / 8)
+		pose.origin.x = global_position.x + offset.x * 1.25
+		pose.origin.z = global_position.z + offset.z * 1.25
+		candidates.append(pose)
+	var query := PhysicsShapeQueryParameters3D.new()
+	query.shape = actor.standing_collision_shape.shape
+	query.collision_mask = actor.initial_collision_mask
+	query.exclude = [actor.get_rid()]
+	var space := actor.get_world_3d().direct_space_state
+	for pose in candidates:
+		# Stand completion restores an upright root, even for a tilted leave marker.
+		var upright := Transform3D(Basis.IDENTITY, pose.origin)
+		query.transform = upright * actor.standing_collision_shape.transform
+		if space.intersect_shape(query, 1).is_empty():
+			return [pose]
+	return []
 
 
 func _is_fallen() -> bool:
@@ -429,3 +504,55 @@ func find_rigid_body() -> RigidBody3D:
 			return current as RigidBody3D
 		current = current.get_parent()
 	return null
+
+
+## Area restrictions are checked per server actor during the MP2 commit.
+func net_bind_authority() -> void:
+	player_node = null
+	BasicInteraction.is_disabled = false
+
+
+## Replica overlap callbacks never select a driver or move an avatar.
+func net_bind_replica() -> void:
+	net_bind_authority()
+
+
+## The reliable seat row also covers occupied seats outside body interest.
+func net_state() -> Dictionary:
+	return {"occupant": occupant_id}
+
+
+## Restore occupancy and visuals without firing sit/stand gameplay signals.
+func apply_net_state(state: Dictionary, _silent: bool) -> void:
+	occupant_id = state.occupant
+	is_occupied = not occupant_id.is_empty()
+	interaction_text = tr(interaction_text_when_on if is_occupied else interaction_text_when_off)
+	BasicInteraction.interaction_text = interaction_text
+	if enable_on_sit:
+		enable_on_sit.disabled = not is_occupied
+	if disable_carry:
+		for component in carryable_components:
+			component.is_disabled = is_occupied
+	for node in nodes_to_show_when_on:
+		node.visible = is_occupied
+	for node in nodes_to_hide_when_on:
+		node.visible = not is_occupied
+
+
+## Live seat sound is independent of late-join occupancy.
+func present_net_event(event: StringName) -> void:
+	if audio_stream_player_3d:
+		audio_stream_player_3d.stream = sit_sound if event == &"sit" else stand_sound
+		if audio_stream_player_3d.stream:
+			audio_stream_player_3d.play()
+
+
+## Online, seats are granted by the server's seat registry. Returns true when handled.
+func _net_interact(player_interaction_component) -> bool:
+	if not has_meta(&"cogito_net_world"):
+		return false
+	if multiplayer.is_server() and player_interaction_component.network_interactions:
+		player_interaction_component.network_interactions.get_parent().seats.use(
+			self, player_interaction_component
+		)
+	return true

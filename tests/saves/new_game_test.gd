@@ -93,3 +93,31 @@ func test_failed_new_game_preserves_playthrough_and_can_retry_on_empty_temp() ->
 		assert_int(await manager.start_new_game(LEVEL)).is_equal(OK)
 		await get_tree().process_frame
 		assert_array(DirAccess.get_files_at(manager.cogito_state_dir + "temp")).is_empty()
+
+
+func test_second_new_game_starts_with_a_fresh_inventory(
+	level: String,
+	_test_parameters := [[LEVEL], ["res://addons/cogito/DemoScenes/COGITO_3_Lobby.tscn"]]
+) -> void:
+	# Each level instance must own its slot array. Godot 4.7 shares an all-null
+	# array between local-to-scene copies, so a looted inventory could survive.
+	var starters := CogitoGlobals.cogito_settings.new_game_starter_items.duplicate()
+	CogitoGlobals.cogito_settings.new_game_starter_items.clear()
+	# Settings hold the start scene, as in the shipped game, so the PackedScene stays cached.
+	CogitoGlobals.cogito_settings.new_game_start_scene = load(level)
+	assert_int(await manager.start_new_game()).is_equal(OK)
+	await get_tree().process_frame
+	var first := manager.get_player()
+	var loot := InventorySlotPD.new()
+	loot.inventory_item = load("res://addons/cogito/InventoryPD/Items/Cogito_HealthPotion.tres")
+	loot.quantity = 1
+	assert_bool(first.inventory_data.pick_up_slot_data(loot)).is_true()
+	assert_int(first.inventory_data.find_slots(loot.inventory_item.name).size()).is_equal(1)
+	var first_slots := first.inventory_data.inventory_slots
+	assert_int(await manager.start_new_game()).is_equal(OK)
+	await get_tree().process_frame
+	CogitoGlobals.cogito_settings.new_game_starter_items.assign(starters)
+	var second := manager.get_player()
+	assert_object(second).is_not_same(first)
+	assert_array(second.inventory_data.find_slots(loot.inventory_item.name)).is_empty()
+	assert_bool(is_same(second.inventory_data.inventory_slots, first_slots)).is_false()

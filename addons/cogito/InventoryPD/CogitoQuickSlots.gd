@@ -83,6 +83,11 @@ func _ready() -> void:
 	
 	await get_tree().process_frame
 	var player := CogitoSceneManager.get_player()
+	if (
+		inventory_reference and inventory_reference.owner is CogitoPlayer
+		and inventory_reference.owner.network_movement_only
+	):
+		player = inventory_reference.owner
 	if player:
 		player_interaction_component = player.player_interaction_component
 
@@ -105,12 +110,20 @@ func on_inventory_updated(passed_inv: CogitoInventory) -> void:
 	for i in quickslot_containers.size():
 		var slot_data : InventorySlotPD = passed_inv.assigned_quickslots[i]
 		inventory_set.bind(i, CogitoItemQuickslotEntry.new(slot_data, passed_inv) if slot_data else null)
+	if player_interaction_component and player_interaction_component.network_interactions:
+		refresh_view_sets()
 
 
 func unbind_quickslot(quickslot_to_unbind: CogitoQuickslotContainer) -> void:
 	# Finding the passed quickslot in the containers and saving it's index.
 	var slot_index : int = quickslot_containers.find(quickslot_to_unbind, 0)
 	
+	if (
+		inventory_reference and is_instance_valid(inventory_reference.owner)
+		and inventory_reference.owner.has_meta(&"inventory_endpoint")
+	):
+		inventory_reference.owner.get_meta(&"inventory_endpoint").submit("unbind", [slot_index])
+		return
 	if slot_index != -1:
 		inventory_set.unbind(slot_index)
 	else:
@@ -197,6 +210,9 @@ func get_view_context_set(view: CogitoQuickslotView) -> CogitoQuickslotSet:
 func get_wieldable_set() -> CogitoQuickslotSet:
 	if !player_interaction_component:
 		return null
+	if player_interaction_component.network_interactions:
+		var item := player_interaction_component.wieldables.equipped_wieldable_item
+		return item.get_quickslot_set(player_interaction_component) if item else null
 	var wieldable : CogitoWieldable = player_interaction_component.wieldables.equipped_wieldable_node
 	if !is_instance_valid(wieldable) or wieldable.is_queued_for_deletion():
 		return null
@@ -224,6 +240,8 @@ func update_inventory_status(is_open: bool):
 
 
 func on_auto_quickslot_new_item(slot_data: InventorySlotPD) -> void:
+	if inventory_reference.owner is CogitoPlayer and inventory_reference.owner.network_movement_only:
+		return
 	if !slot_data.inventory_item.can_auto_slot: # Checking if this item can auto slot.
 		return
 	
@@ -264,6 +282,8 @@ func _on_slot_changed(index: int) -> void:
 # Keeps CogitoInventory.assigned_quickslots (the saved form of the inventory set) in sync with the set.
 func _store_assigned_quickslot(index: int) -> void:
 	if !inventory_reference:
+		return
+	if inventory_reference.owner is CogitoPlayer and inventory_reference.owner.network_movement_only:
 		return
 	if inventory_reference.assigned_quickslots.size() < inventory_set.size():
 		inventory_reference.assigned_quickslots.resize(inventory_set.size())
