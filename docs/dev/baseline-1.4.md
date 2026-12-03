@@ -6,6 +6,8 @@
 
 ## Узлы и обработчики
 
+M1 добавляет во всех шести конфигурациях один autoload-узел `Framework` с нулём callbacks и связей. Все остальные поля census совпадают с исходными.
+
 В узлах сцены учтены внутренние дети Godot. Колонки callbacks показывают, на скольких узлах включён соответствующий флаг `is_processing_*` или `is_processing`. Родительский `process_mode` и пауза дерева могут при этом препятствовать доставке callback. Связи суммируются по исходящим сигналам через `get_signal_connection_list()`. Из суммы исключены временные нативные подписки Area3D на вход и выход из дерева перекрывающихся тел и зон. Например, сырой итог dedicated Laboratory менялся между 9890 и 9896 в двух одинаково настроенных запусках. Счётчики таблицы используют одинаковое правило во всех ролях.
 
 | Сцена | Узлы сцены | Поддерево игрока | Поддеревья autoload | `_process` | `_physics_process` | `_input` | `_unhandled_input` | `_shortcut_input` | Связи |
@@ -90,3 +92,22 @@ RPC считаются по объединению `Script.get_rpc_config()` и 
 | `LightMeterAttribute`, `FootstepPlayer` по одному | Ошибок в пробе нет. Локальный детектор шагов допускает отсутствие, включая обработчик приземления. Сетевой код проверяет наличие светомера перед созданием fallback visibility. | `addons/cogito/CogitoObjects/cogito_player_advanced.gd:324`, `:1668`, `addons/cogito/Networking/net_avatar.gd:105` |
 
 A2/A4 [плана](modularity-plan.md) уже описывают сцепление формы, probes, StateChart и save с контроллером, цикл PIC ↔ HUD и связь quickslots с сетевым аватаром. Пробы добавляют воспроизведённые точки раннего отказа в offline, обязательный путь к отладчику даже при выключенной настройке, падение при вызове через удалённый HUD, зависимость AutoConsume от отсутствующего ключа атрибута, пару Rig ↔ AnimationTree, обязательный lookup NavigationAgent3D и отдельные точки отказа drop/carry. Удаление шагов, светомера и визуального эффекта воды в offline подтверждено исполнением. Эти границы служат входом для M3–M5, а случаи инвентаря, survival и HUD также относятся к стадиям их модулей.
+
+## NS9 release gate (host, 2026-12-03)
+
+Maintainer PC (Ryzen 7 5800X3D class, 16 threads), real ENet, commit 793c31e9 (1.4.0 code + lint cleanup). Full gate `tools/release_gate.py --jobs 2 --cpu-cap 12` (report `reports/ns9-baseline-2.0.{json,md}`, not committed): matrix, workloads, offline, unit and the 20-minute soak pass (121 reconnect cycles, memory growth 0.5 MiB of the 8 MiB limit, no unplanned suspensions). Seven behavior cells failed at `--jobs 2`: six `replay_budget` suspensions at 150 ms (five of them failed the same way on 2026-12-02 before the release) and one flick cell at 16 ms. The behavior part rerun alone at `--jobs 1 --rtts 16 150` (`reports/ns9-baseline-2.0-beh-j1.json`) passed all 38 cells, so these were load effects. Flick owner barrel step is 24.63 cm against the 25 cm limit (margin 0.37 cm): watch it when motor code moves (M3).
+
+Dedicated server tick, 16 ms RTT, 60 s steady window, µs (p50 / p95 / p99 / max), server downstream per client:
+
+| Scene, players | p50 | p95 | p99 | max | Down B/s per client |
+|---|---:|---:|---:|---:|---:|
+| Lobby, 1 | 2888 | 3474 | 3850 | 6405 | 26 212 |
+| Lobby, 2 | 3401 | 4336 | 4877 | 7783 | 35 031 |
+| Lobby, 4 | 4027 | 5160 | 5804 | 10155 | 52 623 |
+| Lobby, 8 | 5806 | 7370 | 8104 | 12704 | 87 824 |
+| Laboratory, 1 | 3119 | 4181 | 5443 | 9298 | 31 602 |
+| Laboratory, 2 | 3645 | 4439 | 4941 | 9795 | 40 461 |
+| Laboratory, 4 | 5535 | 7231 | 8296 | 15262 | 58 166 |
+| Laboratory, 8 | 7332 | 9692 | 10714 | 17503 | 93 798 |
+
+Upstream per client is ~8.9 KB/s in every cell. Run the gate behavior part with `--jobs 1` on this desktop; `--jobs 2` produces load-driven `replay_budget` failures.

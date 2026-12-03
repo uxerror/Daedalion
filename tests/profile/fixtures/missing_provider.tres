@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Resource" path="res://tests/profile/fixtures/base_stub.tres" id="base"]
+
+[sub_resource type="Resource" id="Entry0"]
+script = ExtResource("entry")
+module_id = "survival.safe_room"
+
+[resource]
+script = ExtResource("main")
+id = "missing_provider"
+base_profile = ExtResource("base")
+modules = [SubResource("Entry0")]

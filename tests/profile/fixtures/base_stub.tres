@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/online_policy.gd" id="online_policy"]
+
+[sub_resource type="Resource" id="Entry0"]
+script = ExtResource("entry")
+module_id = "movement.motor"
+settings_patch = {"speed_mps": 5.0, "camera_bob": false}
+
+[sub_resource type="Resource" id="Policy"]
+script = ExtResource("online_policy")
+required_modes = PackedStringArray("offline", "listen", "dedicated")
+admitted_authority_only_capabilities = PackedStringArray("inventory.stock.holdings")
+
+[resource]
+script = ExtResource("main")
+id = "base_stub"
+module_roots = PackedStringArray("res://tests/profile/fixtures/modules/")
+modules = [SubResource("Entry0")]
+online_policy = SubResource("Policy")
+content_revision = "stub_1"

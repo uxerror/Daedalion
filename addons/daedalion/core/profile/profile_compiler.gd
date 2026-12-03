@@ -1,0 +1,315 @@
+@tool
+class_name ProfileCompiler
+extends RefCounted
+
+var _result := ResolvedProfile.new()
+var _catalog: Dictionary[String, ModuleManifest]
+var _roots: PackedStringArray
+var _entries: Dictionary[String, ModuleEntry]
+var _entry_sources: Dictionary[String, String]
+var _patches: Dictionary[String, Dictionary]
+var _choices: Dictionary[String, String]
+var _overrides: Dictionary[String, ActionOverride]
+var _policy := OnlinePolicy.new()
+var _selected := {}
+var _request_role: String
+
+
+static func compile(profile: GameProfile, role := "offline_authority") -> ResolvedProfile:
+	var compiler := ProfileCompiler.new()
+	compiler._inherit(profile, role)
+	compiler._catalog = ModuleCatalog.discover(compiler._roots, compiler._result)
+	return compiler._resolve()
+
+
+## Pure resolution against an explicit catalog, e.g. for an unsaved editor preview.
+static func compile_catalog(
+	profile: GameProfile, catalog: Dictionary[String, ModuleManifest], role := "offline_authority"
+) -> ResolvedProfile:
+	var compiler := ProfileCompiler.new()
+	compiler._inherit(profile, role)
+	compiler._catalog = catalog
+	return compiler._resolve()
+
+
+func _inherit(profile: GameProfile, role: String) -> void:
+	if profile == null:
+		_result.reject("invalid_profile", "", "profile", "Assign a GameProfile resource.")
+		return
+	_result.id = profile.id
+	_result.version = profile.version
+	_request_role = role
+	if role not in ModuleManifest.ROLES:
+		_result.reject("invalid_profile", "", "role", "Choose a declared execution role: " + role)
+	for layer in _layers(profile):
+		_merge(layer)
+
+
+func _resolve() -> ResolvedProfile:
+	for id: String in ProfileFormat.sorted_keys(_entries):
+		var entry := _entries[id]
+		if entry.enabled:
+			_select(id, "profile " + _entry_sources[id], entry.version_constraint)
+		elif _catalog.has(id) and not _patches[id].is_empty():
+			ManifestValidation.new(_catalog[id], _result).settings(_patches[id])
+	for id: String in ProfileFormat.sorted_keys(_selected):
+		_visit(id, [])
+	var services := ProfileServices.new(_result, _policy, _choices)
+	var digest_settings := {}
+	for id in _result.modules:
+		var manifest := _catalog[id]
+		var validation := ManifestValidation.new(manifest, _result)
+		validation.validate()
+		_result.versions[id] = manifest.version
+		for other in manifest.conflicts:
+			if _selected.has(other):
+				_result.reject(
+					"conflict", id, "conflicts", "Disable either %s or %s." % [id, other]
+				)
+		var values := validation.settings(_patches.get(id, {}))
+		_result.resolved_settings[id] = values
+		if manifest.roles != PackedStringArray(["local_presentation"]):
+			_result.simulation_modules.append(id)
+			var relevant := {}
+			for key in values:
+				if manifest.settings_schema.get(key) == "simulation":
+					relevant[key] = values[key]
+			digest_settings[id] = [manifest.version, relevant]
+		services.collect(manifest)
+	services.bind(_catalog, _overrides, _request_role)
+	_validate_archetypes()
+	if _result.is_valid():
+		_result.simulation_digest = services.digest(digest_settings)
+	_result.diagnostics.sort_custom(
+		func(a: ProfileDiagnostic, b: ProfileDiagnostic) -> bool: return str(a) < str(b)
+	)
+	return _result
+
+
+func _layers(profile: GameProfile) -> Array[GameProfile]:
+	var layers: Array[GameProfile] = []
+	var ids := PackedStringArray()
+	while profile != null:
+		if profile in layers:
+			var cycle := ids.slice(layers.find(profile))
+			cycle.append(profile.id)
+			_result.reject(
+				"profile_cycle",
+				"",
+				"base_profile",
+				"Break the inheritance cycle: " + " -> ".join(cycle)
+			)
+			return []
+		layers.append(profile)
+		ids.append(profile.id)
+		profile = profile.base_profile
+	layers.reverse()
+	return layers
+
+
+func _merge(layer: GameProfile) -> void:
+	if not ProfileFormat.key(layer.id) or not ProfileFormat.semver(layer.version):
+		_result.reject(
+			"invalid_profile",
+			"",
+			"id/version",
+			"Give layer %s a snake_case ID and semantic version." % layer.id
+		)
+	var seen := {}
+	for entry in layer.modules:
+		if (
+			entry == null
+			or not ProfileFormat.module_id(entry.module_id)
+			or not ProfileFormat.valid_constraint(entry.version_constraint)
+		):
+			_result.reject(
+				"invalid_profile",
+				"",
+				"modules",
+				"Set a module ID and version constraint in " + layer.id
+			)
+			continue
+		var id := entry.module_id
+		if not _unique(seen, "modules", id):
+			continue
+		_entries[id] = entry
+		_entry_sources[id] = layer.id
+		if not _patches.has(id):
+			_patches[id] = {}
+		_patches[id].merge(entry.settings_patch, true)
+	for choice in layer.providers:
+		if (
+			choice == null
+			or choice.scope not in ModuleManifest.SCOPES
+			or not ProfileFormat.contract(choice.capability_id)
+			or not ProfileFormat.module_id(choice.implementation_id)
+		):
+			_result.reject(
+				"invalid_profile",
+				"",
+				"providers",
+				"Specify scope, capability and implementation in " + layer.id
+			)
+		elif _unique(seen, "providers", choice.scope + "/" + choice.capability_id):
+			_choices[choice.scope + "/" + choice.capability_id] = choice.implementation_id
+	for action in layer.actions:
+		if (
+			action == null
+			or not ManifestValidation.valid_bindings(
+				action.id, action.context, action.default_bindings
+			)
+		):
+			_result.reject(
+				"invalid_profile", "", "actions", "Set a valid action override in " + layer.id
+			)
+		elif _unique(seen, "actions", action.id):
+			_overrides[action.id] = action
+	for entry in layer.archetypes:
+		_merge_archetype(entry, seen)
+	for key in layer.world_defaults:
+		if (
+			key not in ["world_definition_id", "entry_id", "residency_policy_id"]
+			or not ProfileFormat.key(layer.world_defaults[key])
+		):
+			_result.reject("invalid_profile", "", "world_defaults", "Check world default " + key)
+	_result.world_defaults.merge(layer.world_defaults, true)
+	for key in layer.collision_rules:
+		if not ProfileFormat.key(key) or not ProfileFormat.key(layer.collision_rules[key]):
+			_result.reject(
+				"invalid_profile",
+				"",
+				"collision_rules",
+				"Use stable identifiers for collision rule " + key
+			)
+	_result.collision_rules.merge(layer.collision_rules, true)
+	if not layer.content_revision.is_empty():
+		_result.content_revision = layer.content_revision
+	if layer.online_policy != null:
+		_policy = layer.online_policy
+	_roots.append_array(layer.module_roots)
+
+
+func _unique(seen: Dictionary, field: String, key: String) -> bool:
+	var qualified := field + "/" + key
+	if seen.has(qualified):
+		_result.reject("duplicate_entry", "", field, "Keep one entry per layer for " + key)
+		return false
+	seen[qualified] = true
+	return true
+
+
+func _merge_archetype(entry: ArchetypeEntry, seen: Dictionary) -> void:
+	if entry == null or not ProfileFormat.key(entry.archetype_id):
+		_result.reject("invalid_profile", "", "archetypes", "Give the archetype a snake_case ID.")
+		return
+	if not _unique(seen, "archetypes", entry.archetype_id):
+		return
+	var fragments := entry.fragments.duplicate()
+	fragments.sort()
+	for id in fragments:
+		if not ProfileFormat.module_id(id):
+			_result.reject(
+				"invalid_profile",
+				id,
+				"fragments",
+				"Use a module ID for archetype " + entry.archetype_id
+			)
+	for key in entry.settings_patch:
+		if not ProfileFormat.key(key) or not ProfileFormat.scalar(entry.settings_patch[key]):
+			_result.reject(
+				"invalid_profile",
+				"",
+				"archetypes",
+				"Use a named scalar setting for " + entry.archetype_id
+			)
+	_result.archetype_catalog[entry.archetype_id] = {
+		"base": entry.base_id,
+		"fragments": Array(fragments),
+		"settings": entry.settings_patch.duplicate(true)
+	}
+
+
+func _validate_archetypes() -> void:
+	for id in _result.archetype_catalog:
+		for module: String in _result.archetype_catalog[id].fragments:
+			if not _selected.has(module):
+				_result.reject(
+					"invalid_profile", module, "fragments", "Enable the fragment used by " + id
+				)
+		var visited := PackedStringArray()
+		var base := id
+		while not base.is_empty():
+			if base in visited:
+				visited.append(base)
+				_result.reject(
+					"archetype_cycle",
+					"",
+					"base_id",
+					"Break the archetype cycle: " + " -> ".join(visited)
+				)
+				break
+			if not _result.archetype_catalog.has(base):
+				_result.reject(
+					"invalid_profile",
+					"",
+					"base_id",
+					"Declare base archetype " + base + " for " + id
+				)
+				break
+			visited.append(base)
+			base = _result.archetype_catalog[base].base
+
+
+func _select(id: String, reason: String, constraint: String) -> void:
+	if not _catalog.has(id):
+		_result.reject(
+			"missing_module",
+			id,
+			"modules",
+			"Install the module required by " + reason + " or correct its root."
+		)
+		return
+	if _entries.has(id) and not _entries[id].enabled:
+		_result.reject(
+			"disabled_dependency", id, "enabled", "Enable the dependency required by " + reason
+		)
+		return
+	var manifest := _catalog[id]
+	if not ProfileFormat.accepts(manifest.version, constraint):
+		_result.reject(
+			"version_mismatch",
+			id,
+			"version",
+			"%s requires %s. Installed version is %s." % [reason, constraint, manifest.version]
+		)
+	var reasons: PackedStringArray = _result.reasons.get(id, PackedStringArray())
+	if reason not in reasons:
+		reasons.append(reason)
+		reasons.sort()
+		_result.reasons[id] = reasons
+	if _selected.has(id):
+		return
+	_selected[id] = true
+	for dep: String in ProfileFormat.sorted_keys(manifest.depends):
+		_select(dep, "dependency of " + id, manifest.depends[dep])
+
+
+func _visit(id: String, stack: Array[String]) -> void:
+	if id in _result.modules:
+		return
+	if id in stack:
+		var cycle := stack.slice(stack.find(id))
+		cycle.append(id)
+		_result.reject(
+			"module_cycle", id, "depends/order", "Break the module cycle: " + " -> ".join(cycle)
+		)
+		return
+	stack.append(id)
+	var edges := _catalog[id].depends.keys()
+	edges.append_array(_catalog[id].order)
+	edges.sort()
+	for edge: String in edges:
+		if _selected.has(edge):
+			_visit(edge, stack)
+	stack.pop_back()
+	_result.modules.append(id)

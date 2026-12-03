@@ -1,0 +1,9 @@
+{
+  "res://tests/profile/fixtures/missing_provider.tres": [
+    "missing_provider",
+    "missing_provider"
+  ],
+  "res://tests/profile/fixtures/conflicting_modules.tres": [
+    "conflict"
+  ]
+}

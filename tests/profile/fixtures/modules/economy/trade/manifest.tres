@@ -1,0 +1,17 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Holdings"]
+script = ExtResource("cap")
+id = "inventory.stock.holdings"
+scope = "world"
+roles = PackedStringArray("offline_authority", "server")
+
+[resource]
+script = ExtResource("main")
+id = "economy.trade"
+roles = PackedStringArray("offline_authority", "server")
+requires = [SubResource("Holdings")]
+depends = {"movement.motor": ">=1.0.0 <2.0.0"}

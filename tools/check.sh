@@ -2,7 +2,7 @@
 # Run every check CI runs: gdlint/gdformat, Godot warnings, gdUnit4
 # tests and a smoke run of the demo scenes.
 #
-# Usage: tools/check.sh [--jobs N] [lint|warnings|tests|goldens|smoke|multiplayer|census ...]   (default: all)
+# Usage: tools/check.sh [--jobs N] [lint|warnings|profiles|tests|goldens|smoke|multiplayer|census ...]
 # Env:   GODOT_BIN (default: godot), NICE (default: "nice -n 19"; set NICE= in CI),
 #        JOBS (default 1). With N > 1 gdUnit suites run in N shards (each with its own
 #        user data and report directory), smoke scenes run together and multiplayer
@@ -62,7 +62,12 @@ step_warnings() {
 	$NICE python3 tools/gd_warnings.py
 }
 
+step_profiles() {
+	python3 tools/profile_check.py
+}
+
 step_tests() {
+	step_profiles || return $?
 	echo "== gdUnit4 tests"
 	if [ "$JOBS" -gt 1 ]; then
 		step_tests_sharded

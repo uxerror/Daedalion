@@ -1,0 +1,23 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Resource" path="res://tests/profile/fixtures/base_stub.tres" id="base"]
+
+[sub_resource type="Resource" id="Entry0"]
+script = ExtResource("entry")
+module_id = "survival.safe_room"
+
+[sub_resource type="Resource" id="Entry1"]
+script = ExtResource("entry")
+module_id = "economy.trade"
+
+[sub_resource type="Resource" id="Entry2"]
+script = ExtResource("entry")
+module_id = "inventory.stock"
+
+[resource]
+script = ExtResource("main")
+id = "conflicting_modules"
+base_profile = ExtResource("base")
+modules = [SubResource("Entry0"), SubResource("Entry1"), SubResource("Entry2")]

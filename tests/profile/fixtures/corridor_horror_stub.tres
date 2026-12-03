@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Resource" path="res://tests/profile/fixtures/base_stub.tres" id="base"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/archetype_entry.gd" id="archetype_entry"]
+
+[sub_resource type="Resource" id="Entry0"]
+script = ExtResource("entry")
+module_id = "survival.safe_room"
+
+[sub_resource type="Resource" id="Entry1"]
+script = ExtResource("entry")
+module_id = "inventory.grid"
+
+[sub_resource type="Resource" id="Entry2"]
+script = ExtResource("entry")
+module_id = "movement.motor"
+settings_patch = {"speed_mps": 3.0}
+
+[sub_resource type="Resource" id="Entry3"]
+script = ExtResource("entry")
+module_id = "movement.swim"
+enabled = false
+
+[sub_resource type="Resource" id="Room"]
+script = ExtResource("archetype_entry")
+archetype_id = "safe_room"
+fragments = PackedStringArray("survival.safe_room", "inventory.grid")
+
+[resource]
+script = ExtResource("main")
+id = "corridor_horror_stub"
+base_profile = ExtResource("base")
+modules = [SubResource("Entry0"), SubResource("Entry1"), SubResource("Entry2"), SubResource("Entry3")]
+archetypes = [SubResource("Room")]
+world_defaults = {"entry_id": "corridor"}

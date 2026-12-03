@@ -7,11 +7,14 @@ const COGITO_SETTINGS_PROJECT_SETTING := "cogito/settings/settings_file"
 var dedicated_export := preload("Networking/dedicated_export.gd").new()
 var parser_plugin: EditorTranslationParserPlugin
 var inspector_plugin: EditorInspectorPlugin
+var profile_inspector := ProfileInspector.new()
 
 
 func _enter_tree():
 	add_export_plugin(dedicated_export)
 	_register_project_settings()
+	preload("res://addons/daedalion/core/framework.gd").register_settings()
+	add_autoload_singleton("Framework", "res://addons/daedalion/core/framework.gd")
 	add_autoload_singleton("CogitoGlobals", "/cogito_globals.gd")
 	add_autoload_singleton("CogitoNet", "res://addons/cogito/Networking/cogito_net.gd")
 	add_autoload_singleton("CogitoGameConfig", "/Scripts/cogito_game_config.gd")
@@ -42,6 +45,7 @@ func _enter_tree():
 		preload("res://addons/cogito/QuestSystem/FlagInspector/flag_inspector_plugin.gd").new()
 	)
 	add_inspector_plugin(inspector_plugin)
+	add_inspector_plugin(profile_inspector)
 	resource_saved.connect(inspector_plugin.on_resource_saved)
 
 
@@ -51,6 +55,7 @@ func _exit_tree():
 	remove_custom_type("FluidArea3D")
 
 	remove_autoload_singleton("InputRouter")
+	remove_autoload_singleton("Framework")
 	remove_autoload_singleton("CogitoQuestManager")
 	remove_autoload_singleton("MenuTemplateManager")
 	remove_autoload_singleton("CogitoSceneManager")
@@ -62,6 +67,7 @@ func _exit_tree():
 	remove_translation_parser_plugin(parser_plugin)
 
 	remove_inspector_plugin(inspector_plugin)
+	remove_inspector_plugin(profile_inspector)
 
 
 func _register_project_settings() -> void:

@@ -18,6 +18,7 @@ Documentation for Daedalion 1.4.0; docs for other versions: browse the docs/ fol
 
 | Guide | Use it to |
 | --- | --- |
+| [Modules and game profiles](modules.md) | Author a 2.0 module manifest, compile a profile and inspect its role plans. |
 | [Player controller](player-controller.md) | Configure movement, the HUD and a custom player. |
 | [Level instances](levels.md) | Find and spawn game content in its own level and save an instance. |
 | [Networking](networking.md) | Start a listen or dedicated server, join a session and inspect the roster. |

@@ -20,7 +20,8 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 
 | Step | What it checks |
 | --- | --- |
-| lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting. Any finding, unformatted script or stale test map fails the check. |
+| lint | [lint.py](../tools/lint.py) checks gdlint, gdformat, 2.0 names, the naming map and the test inventory. Each finding fails the check. |
+| profiles | Compiles every GameProfile using Godot, including text and binary resources. Negative fixtures must produce their exact expected error codes. The tests step runs this check once before sharding, using the existing CI Godot import. |
 | warnings | [gd_warnings.py](../tools/gd_warnings.py) collects the Godot language server's diagnostics. Any warning or error fails the check. |
 | tests | The bundled gdUnit4 runner discovers suites in [tests](../tests). They cover elements, saves, NPCs, items, quests, UI and objects. The wrapper creates a temporary user data directory and deletes it afterwards. |
 | goldens | Both movement runners compare fixed-60-FPS traces against the checked-in references. |
@@ -33,6 +34,10 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 Run `tools/check.sh census` to write the baseline JSON files to `reports/census/`. This step is opt-in. The dedicated Laboratory uses the process fixture and file transport with one admitted client, so it also runs without sockets.
 
 Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. Compare the JSON from two output directories to check repeatability. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
+
+## Naming checks
+
+Regenerate the naming inventory after editing section 2 of `docs/dev/naming.md` with `python3 tools/generate_names_map.py`. Regenerate the native class list with Godot 4.7.2 using `godot --headless --path . --script tools/dump_godot_classes.gd`. Run `python3 tools/names.py` to check the new addon, global name collisions and inventory drift.
 
 ## Test map
 

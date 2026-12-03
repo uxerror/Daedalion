@@ -1,0 +1,37 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+[ext_resource type="Script" path="res://tests/profile/fixtures/stub_motor_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/action_schema.gd" id="action"]
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Move"]
+script = ExtResource("action")
+id = "movement_walk"
+context = "actor"
+kind = "axis"
+default_bindings = PackedStringArray("W", "S")
+
+[sub_resource type="Resource" id="Motion"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.motor"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner", "local_presentation")
+settings_type = SubResource("Settings")
+settings_schema = {"speed_mps": "simulation", "camera_bob": "presentation"}
+provides = [SubResource("Motion")]
+simulation = {"movement.motor.step": "Input"}
+factories = {"offline_authority": PackedStringArray("res://tests/profile/fixtures/authority_stub.tscn"), "server": PackedStringArray("res://tests/profile/fixtures/authority_stub.tscn"), "predicting_owner": PackedStringArray("res://tests/profile/fixtures/owner_stub.tscn")}
+presentation = PackedStringArray("res://tests/profile/fixtures/view_stub.tscn")
+actions = [SubResource("Move")]
+phases = PackedStringArray("movement")
+writes = PackedStringArray("velocity")
+wire_schemas = {"movement.motor.command": 1}
