@@ -19,9 +19,11 @@ jobs:
       - run: pip install gdtoolkit==4.5.0
       - run: python tools/lint.py
 
+  # gdUnit + smoke and the multi-process multiplayer scenarios run as two parallel
+  # jobs: serially they took ~44 min and a slower runner hit the job timeout.
   godot:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
       - name: Cache Godot
@@ -51,15 +53,45 @@ jobs:
         env:
           GODOT_BIN: /home/runner/godot/godot
           NICE: ""
-      - name: Multiplayer
-        run: tools/check.sh multiplayer
-        env:
-          GODOT_BIN: /home/runner/godot/godot
-          NICE: ""
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: gdunit-report
+          path: reports/
+          if-no-files-found: ignore
+
+  multiplayer:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Cache Godot
+        id: cache-godot
+        uses: actions/cache@v6
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}
+      - name: Download Godot
+        if: steps.cache-godot.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot && cd ~/godot
+          curl -sSL -o godot.zip "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && rm godot.zip
+          mv Godot_v${GODOT_VERSION}-stable_linux.x86_64 godot
+      - name: Import project
+        run: |
+          ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
+          ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
+      - name: Multiplayer
+        run: tools/check.sh multiplayer
+        env:
+          GODOT_BIN: /home/runner/godot/godot
+          NICE: ""
+      - name: Upload multiplayer reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: multiplayer-reports
           path: reports/
           if-no-files-found: ignore
