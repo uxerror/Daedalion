@@ -109,7 +109,7 @@ func test_private_meters_public_fraction_and_silent_replica() -> void:
 		var meter: CogitoAttribute = actor.player_attributes.get("visibility")
 		if meter:
 			assert_int(meter.attribute_visibility).is_equal(
-				CogitoAttribute.AttributeVisibility.Hidden
+				CogitoAttribute.AttributeVisibility.HIDDEN
 			)
 	assert_array(deaths).is_empty()
 	assert_bool(replica.is_dead).is_false()

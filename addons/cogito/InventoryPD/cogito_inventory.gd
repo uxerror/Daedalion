@@ -1,5 +1,6 @@
-extends Resource
 class_name CogitoInventory
+
+extends Resource
 
 signal inventory_interact(inventory_data: CogitoInventory, index: int, mouse_button: int)
 signal inventory_button_press(inventory_data: CogitoInventory, index: int, action: String)
@@ -14,10 +15,10 @@ signal picked_up_new_inventory_item(slot_data: InventorySlotPD)
 @export var inventory_size: Vector2i = Vector2i(4, 1)
 @export var inventory_slots: Array[InventorySlotPD]
 
+@export var first_slot: InventorySlotPD
+
 var assigned_quickslots: Array[InventorySlotPD]
 var owner: Node
-
-@export var first_slot: InventorySlotPD
 
 # Cache a valid inventory state. Contains origin_index and rotation state since inventory slots
 # are resources and thus aren't affected by deep copy duplication
@@ -58,14 +59,16 @@ func refresh_valid_state():
 		valid_inventory_state.append(InventoryState.new(slot, slot.origin_index if slot else -1))
 
 
-## If an item cannot be dropped and cannot be returned to the inventory, reset the inventory to its last cached valid state.
+## If an item cannot be dropped and cannot be returned to the inventory, reset the inventory to its
+## last cached valid state.
 func reset_to_valid_state():
 	CogitoGlobals.debug_log(
 		true,
 		"cogito_inventory.gd",
 		"Inventory state is invalid, resetting to previously good state..."
 	)
-	# Rewrite each inventory slot with the state of the original, as well as origin index and rotation state
+	# Rewrite each inventory slot with the state of the original, as well as origin index and rotation
+	# state
 	for index in range(valid_inventory_state.size()):
 		var slot = valid_inventory_state[index].slot
 		inventory_slots[index] = slot
@@ -117,8 +120,7 @@ func get_slot_data(index: int) -> InventorySlotPD:
 	var slot_data = inventory_slots[index]
 	if slot_data:
 		return slot_data
-	else:
-		return null
+	return null
 
 
 func grab_slot_data(index: int) -> InventorySlotPD:
@@ -128,8 +130,7 @@ func grab_slot_data(index: int) -> InventorySlotPD:
 		null_out_slots(slot_data)
 		inventory_updated.emit(self)
 		return slot_data
-	else:
-		return null
+	return null
 
 
 func grab_single_slot_data(index: int) -> InventorySlotPD:
@@ -140,8 +141,7 @@ func grab_single_slot_data(index: int) -> InventorySlotPD:
 			null_out_slots(slot_data)
 		inventory_updated.emit(self)
 		return slot_data
-	else:
-		return null
+	return null
 
 
 func use_slot_data(index: int):
@@ -186,10 +186,9 @@ func remove_slot_data(slot_data_to_remove: InventorySlotPD):
 			true, "cogito_inventory.gd", "Couldn't remove item from inventory as it wasn't found."
 		)
 		return
-	else:
-		print("Removing ", slot_data_to_remove, " at index ", index)
-		null_out_slots(slot_data_to_remove)
-		inventory_updated.emit(self)
+	print("Removing ", slot_data_to_remove, " at index ", index)
+	null_out_slots(slot_data_to_remove)
+	inventory_updated.emit(self)
 
 
 func remove_item_from_stack(slot_data: InventorySlotPD):
@@ -199,19 +198,18 @@ func remove_item_from_stack(slot_data: InventorySlotPD):
 			true, "cogito_inventory.gd", "Couldn't remove item from item stack as it wasn't found."
 		)
 		return
-	else:
-		print("Removing ", slot_data, " at index ", index)
-		inventory_slots[index].quantity -= 1
-		# What happens if last item of stack is removed.
-		if inventory_slots[index].quantity <= 0:
-			null_out_slots(slot_data)
+	print("Removing ", slot_data, " at index ", index)
+	inventory_slots[index].quantity -= 1
+	# What happens if last item of stack is removed.
+	if inventory_slots[index].quantity <= 0:
+		null_out_slots(slot_data)
 
-			# If inventory slot was bind to a quick slot, unbind it.
-			var quickslot_index = assigned_quickslots.find(inventory_slots[index], 0)
-			if quickslot_index > -1:
-				unbind_quickslot_by_index.emit(quickslot_index)
+		# If inventory slot was bind to a quick slot, unbind it.
+		var quickslot_index = assigned_quickslots.find(inventory_slots[index], 0)
+		if quickslot_index > -1:
+			unbind_quickslot_by_index.emit(quickslot_index)
 
-		inventory_updated.emit(self)
+	inventory_updated.emit(self)
 
 
 ## Try to put the grabbed item back into the inventory. Returns a new 'grabbed' item:
@@ -224,9 +222,9 @@ func release_slot_data(grabbed_slot_data: InventorySlotPD, index: int) -> Invent
 	var return_slot_data: InventorySlotPD
 	if slot_data and slot_data.can_fully_merge_with(grabbed_slot_data):
 		slot_data.fully_merge_with(grabbed_slot_data)
-	elif is_enough_space(grabbed_slot_data, index, false):
+	elif _is_enough_space(grabbed_slot_data, index, false):
 		# Swap out item
-		var item_to_swap = get_item_to_swap(grabbed_slot_data, index)
+		var item_to_swap = _get_item_to_swap(grabbed_slot_data, index)
 
 		# If item to swap is being wielded, cancel the swap
 		if (
@@ -254,7 +252,7 @@ func release_slot_data(grabbed_slot_data: InventorySlotPD, index: int) -> Invent
 func release_single_slot_data(grabbed_slot_data: InventorySlotPD, index: int) -> InventorySlotPD:
 	var slot_data = inventory_slots[index]
 
-	if not slot_data and is_enough_space(grabbed_slot_data, index, false):
+	if not slot_data and _is_enough_space(grabbed_slot_data, index, false):
 		inventory_slots[index] = grabbed_slot_data.create_single_slot_data(index)
 		add_adjacent_slots(index)
 		CogitoGlobals.debug_log(
@@ -328,17 +326,17 @@ func release_single_slot_data(grabbed_slot_data: InventorySlotPD, index: int) ->
 
 	if grabbed_slot_data.quantity > 0:
 		return grabbed_slot_data
-	else:
-		return null
+	return null
 
 	#if grabbed_slot_data.quantity > 0:
 	## Swapping items
-	#var item_to_swap = get_item_to_swap(grabbed_slot_data, index)
+	#var item_to_swap = _get_item_to_swap(grabbed_slot_data, index)
 	#null_out_slots(item_to_swap)
 	#return grabbed_slot_data
 	#else:
 	## Placing items
-	#print("cogito_inventory.gd: release_single_slot_data( grabbed item name=", grabbed_slot_data.inventory_item.name, ", ", index, "): Placing items reached.")
+	# print("cogito_inventory.gd: release_single_slot_data( grabbed item name=",
+	# grabbed_slot_data.inventory_item.name, ", ", index, "): Placing items reached.")
 	#return null
 
 
@@ -346,32 +344,30 @@ func release_single_slot_data(grabbed_slot_data: InventorySlotPD, index: int) ->
 ## Will perform an item rotation on the first failed attempt at either strategy.
 func pick_up_slot_data(slot_data: InventorySlotPD) -> bool:
 	# Try and merge slots if they exist, rotate the item on failure
-	var merged = try_merge_slots(slot_data)
+	var merged = _try_merge_slots(slot_data)
 	if not merged:
 		slot_data.inventory_item.rotate()
-		merged = try_merge_slots(slot_data)
+		merged = _try_merge_slots(slot_data)
 	# If merge was successful return true, else rotate the item back to normal
 	if merged:
 		return true
-	else:
-		slot_data.inventory_item.rotate()
+	slot_data.inventory_item.rotate()
 
 	# Try and add slots if there is space, rotate the item on failure
-	var added = try_add_slots(slot_data)
+	var added = _try_add_slots(slot_data)
 	if not added:
 		slot_data.inventory_item.rotate()
-		added = try_add_slots(slot_data)
+		added = _try_add_slots(slot_data)
 	# If add was successful return true, else rotate the item back to normal
 	if added:
 		return true
-	else:
-		slot_data.inventory_item.rotate()
+	slot_data.inventory_item.rotate()
 
 	return false
 
 
 ## Try and merge existing slots if they exist. Return true if this was successful.
-func try_merge_slots(slot_data: InventorySlotPD) -> bool:
+func _try_merge_slots(slot_data: InventorySlotPD) -> bool:
 	for index in inventory_slots.size():
 		slot_data.origin_index = index
 		if inventory_slots[index] and inventory_slots[index].can_fully_merge_with(slot_data):
@@ -383,10 +379,10 @@ func try_merge_slots(slot_data: InventorySlotPD) -> bool:
 
 
 ## Try and add an item if there is existing space. Return true if this was successful.
-func try_add_slots(slot_data: InventorySlotPD) -> bool:
+func _try_add_slots(slot_data: InventorySlotPD) -> bool:
 	for index in inventory_slots.size():
 		slot_data.origin_index = index
-		if not inventory_slots[index] and is_enough_space(slot_data, index, true):
+		if not inventory_slots[index] and _is_enough_space(slot_data, index, true):
 			inventory_slots[index] = slot_data
 			add_adjacent_slots(index)
 			inventory_updated.emit(self)
@@ -435,7 +431,7 @@ func add_adjacent_slots(index: int):
 
 
 # check if an item either has free slots to occupy or can swap one item out
-func is_enough_space(grabbed_slot_data: InventorySlotPD, to_place_index: int, pickup: bool):
+func _is_enough_space(grabbed_slot_data: InventorySlotPD, to_place_index: int, pickup: bool):
 	var swap_origin = -1
 	var size = grabbed_slot_data.inventory_item.item_size if grid else Vector2i(1, 1)
 	# check outside of y bounds
@@ -446,7 +442,7 @@ func is_enough_space(grabbed_slot_data: InventorySlotPD, to_place_index: int, pi
 		return false
 	var right_edge: int = to_place_index + size.x - 1
 	# check row does not shift
-	if int(to_place_index / inventory_size.x) != int(right_edge / inventory_size.x):
+	if int(float(to_place_index) / inventory_size.x) != int(float(right_edge) / inventory_size.x):
 		return false
 	for x in size.x:
 		for y in size.y:
@@ -462,7 +458,7 @@ func is_enough_space(grabbed_slot_data: InventorySlotPD, to_place_index: int, pi
 	return true
 
 
-func get_item_to_swap(grabbed_slot_data: InventorySlotPD, to_place_index: int):
+func _get_item_to_swap(grabbed_slot_data: InventorySlotPD, to_place_index: int):
 	var size = grabbed_slot_data.inventory_item.item_size if grid else Vector2i(1, 1)
 	for x in size.x:
 		for y in size.y:
@@ -479,6 +475,6 @@ func can_pick_up_slot_data(slot_data: InventorySlotPD) -> bool:
 		if inventory_slots[index] and inventory_slots[index].can_fully_merge_with(slot_data):
 			return true
 	for index in inventory_slots.size():
-		if not inventory_slots[index] and is_enough_space(slot_data, index, true):
+		if not inventory_slots[index] and _is_enough_space(slot_data, index, true):
 			return true
 	return false

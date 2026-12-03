@@ -1,5 +1,6 @@
-extends CogitoQuestGroup
 class_name ActiveQuestsGroup
+
+extends CogitoQuestGroup
 
 
 func update_quest(quest_id: int) -> void:

@@ -3,11 +3,14 @@ extends PanelContainer
 signal hot_bar_use(index: int)
 
 const Slot = preload("./Slot.tscn")
-@onready var h_box_container = $MarginContainer/VBoxContainer/TopRow
 
-## The amount of slots displayed in the hotbar. WARNING: This is not properly tested. Will cause errors if it's bigger than the player's inventory. Also gamepad only supports 4 slots.
+## The amount of slots displayed in the hotbar. WARNING: This is not properly tested. Will cause
+## errors if it's bigger than the player's inventory. Also gamepad only supports 4 slots.
 @export_range(1, 8) var hotbar_slot_amount: int = 4
+
 var assigned_indexes = []
+
+@onready var h_box_container = $MarginContainer/VBoxContainer/TopRow
 
 
 func _unhandled_input(event):

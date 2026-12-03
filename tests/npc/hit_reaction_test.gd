@@ -52,17 +52,17 @@ func _frames(count: int) -> void:
 func _enter(state: CogitoNPC.BehaviourState) -> void:
 	var far := _npc.global_position + Vector3(0, 0, 10)
 	match state:
-		B.Patrolling:
+		B.PATROLLING:
 			_npc.state_chart.send_event("patrol")
-		B.Alerted:
+		B.ALERTED:
 			_npc.sight_detection.generate_attention_target(far)
 			_npc.state_chart.send_event("alerted")
-		B.Investigating:
+		B.INVESTIGATING:
 			_npc.state_chart.send_event("patrol")
 			await _frames(1)
 			_npc.sight_detection.generate_attention_target(far)
 			_npc.state_chart.send_event("investigate")
-		B.Searching:
+		B.SEARCHING:
 			_npc.sight_detection.generate_attention_target(far)
 			_npc.state_chart.send_event("alerted")
 			await _frames(1)
@@ -88,22 +88,22 @@ func _hit(object: Node3D) -> void:
 
 func test_hostile_npc_chases_the_player_that_shot_it_in_every_calm_state(
 	state: int,
-	_test_parameters := [[B.Idle], [B.Patrolling], [B.Alerted], [B.Investigating], [B.Searching]]
+	_test_parameters := [[B.IDLE], [B.PATROLLING], [B.ALERTED], [B.INVESTIGATING], [B.SEARCHING]]
 ) -> void:
-	if state != B.Idle:
+	if state != B.IDLE:
 		await _enter(state)
 	await _hit(_projectile(_player, _player.global_position))
-	assert_int(_npc.current_behaviour).is_equal(B.Chasing)
+	assert_int(_npc.current_behaviour).is_equal(B.CHASING)
 	assert_object(_npc.attention_target).is_same(_player)
 
 
 func test_unknown_hit_alerts_again_in_busy_states(
-	state: int, _test_parameters := [[B.Alerted], [B.Investigating], [B.Searching]]
+	state: int, _test_parameters := [[B.ALERTED], [B.INVESTIGATING], [B.SEARCHING]]
 ) -> void:
 	await _enter(state)
 	var from := _npc.global_position + Vector3(5, 0, 0)
 	await _hit(_projectile(null, from))
-	assert_int(_npc.current_behaviour).is_equal(B.Alerted)
+	assert_int(_npc.current_behaviour).is_equal(B.ALERTED)
 	assert_vector(_npc.attention_target.global_position).is_equal_approx(from, Vector3.ONE * 0.01)
 
 
@@ -112,14 +112,14 @@ func test_projectile_without_throw_point_does_not_send_npc_to_world_origin() -> 
 	_level.add_child(projectile)
 	projectile.global_position = _npc.global_position + Vector3(2, 1, 0)
 	await _hit(projectile)
-	assert_int(_npc.current_behaviour).is_equal(B.Alerted)
+	assert_int(_npc.current_behaviour).is_equal(B.ALERTED)
 	assert_vector(_npc.attention_target.global_position).is_not_equal(Vector3.ZERO)
 
 
 func test_neutral_npc_is_alerted_at_the_shooter() -> void:
 	_npc.response_to_player = "Neutral"
 	await _hit(_projectile(_player, _player.global_position))
-	assert_int(_npc.current_behaviour).is_equal(B.Alerted)
+	assert_int(_npc.current_behaviour).is_equal(B.ALERTED)
 	assert_vector(_npc.attention_target.global_position).is_equal_approx(
 		_player.global_position, Vector3.ONE * 0.01
 	)
@@ -127,7 +127,7 @@ func test_neutral_npc_is_alerted_at_the_shooter() -> void:
 
 func test_npc_ignores_its_own_shots() -> void:
 	await _hit(_projectile(_npc, _npc.global_position))
-	assert_int(_npc.current_behaviour).is_equal(B.Idle)
+	assert_int(_npc.current_behaviour).is_equal(B.IDLE)
 
 
 func test_attacker_of_resolves_shooter_wielder_and_direct_attackers() -> void:
@@ -152,7 +152,7 @@ func test_npc_draws_its_weapon_when_a_chase_starts_without_investigating() -> vo
 	assert_bool(raised.active).is_false()
 	assert_bool(blaster.wieldable_mesh.visible).is_false()
 	await _hit(_projectile(_player, _player.global_position))
-	assert_int(_npc.current_behaviour).is_equal(B.Chasing)
+	assert_int(_npc.current_behaviour).is_equal(B.CHASING)
 	assert_bool(raised.active).is_true()
 	# The equip animation shows the mesh.
 	if blaster.animation_player.is_playing():

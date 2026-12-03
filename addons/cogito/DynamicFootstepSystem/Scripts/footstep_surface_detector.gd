@@ -1,6 +1,6 @@
-extends AudioStreamPlayer3D
-
 class_name FootstepSurfaceDetector
+
+extends AudioStreamPlayer3D
 
 ## This thing has a high performance overhead, so only use it if you need to.
 @export var enable_arbitrary_surface_detection: bool = false
@@ -17,6 +17,7 @@ class_name FootstepSurfaceDetector
 @export var footstep_material_library: FootstepMaterialLibrary
 @export var generic_fallback_landing_profile: AudioStreamRandomizer
 @export var landing_material_library: FootstepMaterialLibrary
+
 var last_result
 var parent_rid: RID
 
@@ -48,7 +49,7 @@ func _play_interaction(interaction_type: String, speed: float):
 		if interaction_type == "footstep":
 			if _play_by_footstep_surface(result.collider, interaction_type):
 				return
-			elif _play_by_material(
+			if _play_by_material(
 				result.collider,
 				footstep_material_library,
 				generic_fallback_footstep_profile,
@@ -59,7 +60,7 @@ func _play_interaction(interaction_type: String, speed: float):
 		elif interaction_type == "landing":
 			if _play_by_landing_surface(result.collider, interaction_type):
 				return
-			elif _play_by_material(
+			if _play_by_material(
 				result.collider,
 				landing_material_library,
 				generic_fallback_landing_profile,
@@ -77,7 +78,7 @@ func _play_by_footstep_surface(collider: Node3D, interaction_type: String) -> bo
 		_play_footstep(footstep_surface_child, interaction_type)
 		return true
 	#handle footstep surface settings
-	elif collider is FootstepSurface and collider.footstep_profile:
+	if collider is FootstepSurface and collider.footstep_profile:
 		_play_footstep(collider.footstep_profile, interaction_type)
 		return true
 	return false
@@ -158,59 +159,62 @@ func _get_surface_material(collider: Node3D) -> Material:
 		mesh_instance = meshes[0]
 
 	if mesh_instance and "mesh" in mesh_instance:
-		var mesh = mesh_instance.mesh
-		if mesh.get_surface_count() == 0:
-			return null
-		elif mesh.get_surface_count() == 1:
-			return mesh.surface_get_material(0)
-		else:
-			var face = null
-
-			var ray = last_result["position"] - global_position
-			var faces = mesh.get_faces()
-
-			var aabb = mesh.get_aabb() as AABB
-			var accuracy = round(4 * aabb.size.length_squared())  # dynamically calculate a reasonable grid size
-			var snap = aabb.size / accuracy  # this will be the size of our units to snap to
-
-			var coord = null
-
-			for i in range(len(faces) / 3):
-				# first, figure out what face we're standing on
-				var face_idx = i * 3
-				var a = mesh_instance.to_global(faces[face_idx])
-				var b = mesh_instance.to_global(faces[face_idx + 1])
-				var c = mesh_instance.to_global(faces[face_idx + 2])
-				var ray_t = Geometry3D.ray_intersects_triangle(global_position, ray, a, b, c)
-				if ray_t:
-					face = faces.slice(face_idx, face_idx + 3)
-					# round out vert coordinates to avoid floating point errors
-					coord = [
-						round(faces[face_idx] / snap),
-						round(faces[face_idx + 1] / snap),
-						round(faces[face_idx + 2] / snap)
-					]
-					break
-			var mat = null
-			if face:
-				for surface in range(mesh.get_surface_count()):
-					var surf = mesh.surface_get_arrays(surface)[0]
-					var has_vert_a = false
-					var has_vert_b = false
-					var has_vert_c = false
-					for vert in surf:
-						var vert_coord = round(vert / snap)
-						has_vert_a = has_vert_a or vert_coord == coord[0]
-						has_vert_b = has_vert_b or vert_coord == coord[1]
-						has_vert_c = has_vert_c or vert_coord == coord[2]
-						if has_vert_a and has_vert_b and has_vert_c:
-							# we found it! note the material and break free!
-							mat = mesh.surface_get_material(surface)
-							break
-					if has_vert_a and has_vert_b and has_vert_c:
-						break
-			return mat
+		return _mesh_surface_material(mesh_instance)
 	return null
+
+
+func _mesh_surface_material(mesh_instance) -> Material:
+	var mesh = mesh_instance.mesh
+	if mesh.get_surface_count() == 0:
+		return null
+	if mesh.get_surface_count() == 1:
+		return mesh.surface_get_material(0)
+	var face = null
+
+	var ray = last_result["position"] - global_position
+	var faces = mesh.get_faces()
+
+	var aabb = mesh.get_aabb() as AABB
+	# dynamically calculate a reasonable grid size
+	var accuracy = round(4 * aabb.size.length_squared())
+	var snap = aabb.size / accuracy  # this will be the size of our units to snap to
+
+	var coord = null
+
+	for face_idx in range(0, faces.size() - 2, 3):
+		# First, figure out what face we're standing on.
+		var a = mesh_instance.to_global(faces[face_idx])
+		var b = mesh_instance.to_global(faces[face_idx + 1])
+		var c = mesh_instance.to_global(faces[face_idx + 2])
+		var ray_t = Geometry3D.ray_intersects_triangle(global_position, ray, a, b, c)
+		if ray_t:
+			face = faces.slice(face_idx, face_idx + 3)
+			# round out vert coordinates to avoid floating point errors
+			coord = [
+				round(faces[face_idx] / snap),
+				round(faces[face_idx + 1] / snap),
+				round(faces[face_idx + 2] / snap)
+			]
+			break
+	var mat = null
+	if face:
+		for surface in range(mesh.get_surface_count()):
+			var surf = mesh.surface_get_arrays(surface)[0]
+			var has_vert_a = false
+			var has_vert_b = false
+			var has_vert_c = false
+			for vert in surf:
+				var vert_coord = round(vert / snap)
+				has_vert_a = has_vert_a or vert_coord == coord[0]
+				has_vert_b = has_vert_b or vert_coord == coord[1]
+				has_vert_c = has_vert_c or vert_coord == coord[2]
+				if has_vert_a and has_vert_b and has_vert_c:
+					# we found it! note the material and break free!
+					mat = mesh.surface_get_material(surface)
+					break
+			if has_vert_a and has_vert_b and has_vert_c:
+				break
+	return mat
 
 
 func _spawn_footstep_noise(noise_size):
@@ -220,7 +224,7 @@ func _spawn_footstep_noise(noise_size):
 		return
 	var noise: ObjectNoise = ObjectNoise.new(use_debug_shape_noise)
 	noise.set_parameters(
-		ObjectNoise.NoiseType.Footstep,
+		ObjectNoise.NoiseType.FOOTSTEP,
 		noise_size / sound_reduction_divisor,
 		footstep_noise_duration,
 		footstep_noise_layer

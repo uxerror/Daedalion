@@ -1,5 +1,6 @@
-extends Resource
 class_name CogitoWorldState
+
+extends Resource
 
 @export var world_dict: Dictionary
 

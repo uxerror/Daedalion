@@ -1,16 +1,17 @@
 class_name CogitoDynamicBar
-extends ProgressBar
 
-@onready var timer: Timer = $Timer
-@onready var difference_bar: ProgressBar = $DifferenceBar
+extends ProgressBar
 
 @export var catch_up_time: float = 0.4
 @export var difference_color: Color = Color.WHITE
 
+var value_current: float
+
+@onready var timer: Timer = $Timer
+@onready var difference_bar: ProgressBar = $DifferenceBar
+
 @onready var difference_var_stylebox: StyleBoxFlat = StyleBoxFlat.new()
 @onready var empty_stylebox: StyleBoxEmpty = StyleBoxEmpty.new()
-
-var value_current: float
 
 
 func _ready() -> void:

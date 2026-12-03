@@ -1,14 +1,17 @@
-extends Area3D
-## A volume that keeps exposing everything inside it to an element: campfire, rain, poison gas, a puddle.
+## A volume that keeps exposing everything inside it to an element: campfire, rain, poison gas, a
+## puddle.
 ## Each tick, bodies and areas inside get element buildup through their CogitoProperties
 ## (or their own apply_element(), e.g. other element areas), and anything with a
 ## damage_received signal takes damage of the area's element.
 ## Set collision_mask to the layers that should be affected (e.g. Interactables, Player, NPC).
 class_name CogitoElementArea
 
+extends Area3D
+
 ## Emitted when the area gets switched on or off (interact(), douse, reignite).
 signal enabled_changed(is_enabled: bool)
-## Emitted on reactions with other elements: &"douse" (water put the fire out), &"ignite" (fire relit it).
+## Emitted on reactions with other elements: &"douse" (water put the fire out), &"ignite" (fire
+## relit it).
 signal reaction_triggered(reaction: StringName)
 signal has_become_electric
 signal has_lost_electricity
@@ -51,11 +54,13 @@ const TICK := 0.25
 
 var network_replica := false
 var is_electric: bool = false
+
 var _installing_replica := false
 var _authored_monitoring := true
 var _levels: Dictionary = {}  # Element -> reaction buildup
 var _shock_time_left: float = 0.0
-## Properties electrified by this area. They don't count as sources, so the area can't keep itself charged.
+## Properties electrified by this area. They don't count as sources, so the area can't keep itself
+## charged.
 var _charged_by_me: Dictionary = {}
 var _timer: Timer
 
@@ -144,7 +149,8 @@ func apply_element(applied: CogitoProperties.Element, amount: float, _source: No
 	return 0.0
 
 
-## Returns the runtime state as a dictionary of plain values, see CogitoProperties.get_element_save_data().
+## Returns the runtime state as a dictionary of plain values, see
+## CogitoProperties.get_element_save_data().
 func get_element_save_data() -> Dictionary:
 	var levels := {}
 	for key in _levels:
@@ -152,7 +158,7 @@ func get_element_save_data() -> Dictionary:
 	var charged: Array = []
 	for props in _charged_by_me:
 		if is_instance_valid(props) and props.is_inside_tree():
-			charged.append(CogitoSceneManager.get_element_state_key(props))
+			charged.append(CogitoSceneManager._get_element_state_key(props))
 	return {
 		"v": CogitoProperties.ELEMENT_SAVE_VERSION,
 		"enabled": enabled,
@@ -176,7 +182,7 @@ func apply_element_save_data(data: Dictionary) -> void:
 	_shock_time_left = float(data.get("shock_time_left", 0.0))
 	_charged_by_me.clear()
 	for key in data.get("charged", []):
-		var props := CogitoSceneManager.find_element_state_node(key, self) as CogitoProperties
+		var props := CogitoSceneManager._find_element_state_node(key, self) as CogitoProperties
 		if props:
 			_charged_by_me[props] = true
 	if is_inside_tree():

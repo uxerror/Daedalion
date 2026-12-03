@@ -1,5 +1,6 @@
-extends InteractionComponent
 class_name CogitoCarryableComponent
+
+extends InteractionComponent
 
 signal carry_state_changed(is_being_carried: bool)
 signal thrown(impulse)
@@ -10,11 +11,13 @@ signal thrown(impulse)
 @export var drop_sound: AudioStream
 ##Sets whether the object can be carried while wielding a weapon
 @export var is_carryable_while_wielding: bool = false
-## Use this to adjust the carry position distance from the player. Per default it's the interaction raycast length. Negative values are closer, positive values are further away.
+## Use this to adjust the carry position distance from the player. Per default it's the interaction
+## raycast length. Negative values are closer, positive values are further away.
 @export var carry_distance_offset: float = 0
 ## Set if the object should not rotate when being carried. Usually true is preferred.
 @export var lock_rotation_when_carried: bool = true
-## Sets how fast the carriable is being pulled towards the carrying position. The lower, the "floatier" it will feel.
+## Sets how fast the carriable is being pulled towards the carrying position. The lower, the
+## "floatier" it will feel.
 @export var carrying_velocity_multiplier: float = 10
 ## Sets how far away the carried object needs to be from the carry_position before it gets dropped.
 @export var drop_distance: float = 1.5
@@ -75,7 +78,8 @@ func carry(_player_interaction_component: PlayerInteractionComponent):
 		if is_carryable_while_wielding:
 			hold()
 		elif !player_interaction_component.wieldables.is_changing_wieldables:
-			# Unequip and store the current wieldable when carrying, and automatically reequip it after carrying
+			# Unequip and store the current wieldable when carrying, and automatically reequip it after
+			# carrying
 			player_interaction_component.wieldables.setup_wieldable_to_auto_equip()
 			hold()
 	else:
@@ -86,7 +90,8 @@ func _physics_process(_delta):
 	if is_being_carried:
 		if has_meta(&"net_contact_grip"):
 			return
-		#carry_position = player_interaction_component.targeting.get_interaction_raycast_tip(carry_distance_offset)
+		# carry_position =
+		# player_interaction_component.targeting.get_interaction_raycast_tip(carry_distance_offset)
 		carry_position = player_interaction_component.carrying.get_carryable_destination_point(
 			carry_distance_offset
 		)

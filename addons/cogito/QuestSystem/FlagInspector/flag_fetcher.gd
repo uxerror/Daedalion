@@ -1,4 +1,5 @@
-## Utility script for fetching all flag names from CogitoQuest .tres files and SceneTree CogitoQuestUpdater instances.
+## Utility script for fetching all flag names from CogitoQuest .tres files and SceneTree
+## CogitoQuestUpdater instances.
 @tool
 extends Node
 
@@ -21,7 +22,8 @@ static func fetch_all_flags(tree: SceneTree) -> Array:
 	return dict.keys()
 
 
-## Get all flag names defined (with duplicates) in CogitoQuestUpdater instances in the current scene.
+## Get all flag names defined (with duplicates) in CogitoQuestUpdater instances in the current
+## scene.
 static func get_all_updater_flags(tree: SceneTree) -> Array[String]:
 	var flag_names: Array[String] = []
 	var quest_updaters = tree.edited_scene_root.find_children("", "CogitoQuestUpdater")

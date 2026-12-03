@@ -286,7 +286,7 @@ func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
 			saw_capture
 			or (
 				_authority.actor.current_moving_state
-				== CogitoPlayerAdvanced.MovingState.LedgeClimbing
+				== CogitoPlayerAdvanced.MovingState.LEDGE_CLIMBING
 			)
 		)
 	assert_bool(saw_capture).is_true()

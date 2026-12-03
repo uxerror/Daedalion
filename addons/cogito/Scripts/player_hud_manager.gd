@@ -26,19 +26,24 @@ extends CogitoHud
 @export var ui_attribute_prefab: PackedScene
 ## Reference to PackedScene that gets instantiated for each player currency.
 @export var ui_currency_prefab: PackedScene
-## If you want to have the stamina bar outside of the other attributes, you can set a reference here. This will remove it from the main attribute container
+## If you want to have the stamina bar outside of the other attributes, you can set a reference
+## here. This will remove it from the main attribute container
 @export var fixed_stamina_bar: CogitoAttributeUi
-## If you want to have the oxygen bar outside of the other attributes, you can set a reference here. This will remove it from the main attribute container
+## If you want to have the oxygen bar outside of the other attributes, you can set a reference here.
+## This will remove it from the main attribute container
 @export var fixed_oxygen_bar: CogitoAttributeUi
-## Element state icons and screen overlay (optional). Bound to the player's CogitoProperties on setup.
+## Element state icons and screen overlay (optional). Bound to the player's CogitoProperties on
+## setup.
 @export var element_status_hud: CogitoElementStatusHud
 @export var default_crosshair: Texture2D
-## Crosshair that appears when a interactable object is detected. Leave empty if you don't want to use an interaction crosshair.
+## Crosshair that appears when a interactable object is detected. Leave empty if you don't want to
+## use an interaction crosshair.
 @export var interaction_crosshair: Texture2D
 
 @export_group("Interface Screen")
 @export var ui_currency_area: Control
-## If you want to display the playeres attributes (like a Stats menu), put a reference here. If not, leave blank.
+## If you want to display the playeres attributes (like a Stats menu), put a reference here. If not,
+## leave blank.
 @export var attribute_display_node: Control
 @export var ui_attribute_display_prefab: PackedScene
 ## If checked, only attributes that have their visibility set to "Interface" will be shown.
@@ -52,14 +57,17 @@ var previous_crosshair_texture: Texture
 
 @onready var damage_overlay = $DamageOverlay
 @onready var inventory_interface: CogitoInventoryInterface = $InventoryInterface
-@onready var wieldable_hud: PanelContainer = $MarginContainer_BottomUI/WieldableHud  # Displays wieldable icons and data. Hides when no wieldable equipped.
+# Displays wieldable icons and data. Hides when no wieldable equipped.
+@onready var wieldable_hud: PanelContainer = $MarginContainer_BottomUI/WieldableHud
 @onready var prompt_area: Control = $PromptUI/PromptArea
 @onready var hint_area: Control = $HintArea
-@onready
-var ui_attribute_area: BoxContainer = $MarginContainer_BottomUI/PlayerAttributes/MarginContainer/VBoxContainer
+@onready var ui_attribute_area: BoxContainer = get_node(
+	^"MarginContainer_BottomUI/PlayerAttributes/MarginContainer/VBoxContainer"
+)
 @onready var crosshair: Control = $Crosshair
 @onready var crosshair_texture: TextureRect = crosshair.get_child(0)
-@onready var hold_ui: UiHoldComponent = $PromptUI/HoldUI  # Displays DualInteraction progress wheel when holding input action.
+# Displays DualInteraction progress wheel when holding input action.
+@onready var hold_ui: UiHoldComponent = $PromptUI/HoldUI
 
 #endregion
 
@@ -131,7 +139,8 @@ func instantiate_player_attribute_ui():
 		elif fixed_oxygen_bar and attribute.attribute_name == "oxygen":
 			fixed_oxygen_bar.initiate_attribute_ui(attribute)
 		else:
-			if attribute.attribute_visibility == 0 or attribute.attribute_visibility == 1:  # Only instantiates Attributes that have visibility set to HUD
+			# Only instantiates Attributes that have visibility set to HUD
+			if attribute.attribute_visibility == 0 or attribute.attribute_visibility == 1:
 				var spawned_attribute_ui = ui_attribute_prefab.instantiate()
 				ui_attribute_area.add_child(spawned_attribute_ui)
 				if attribute.attribute_name == "health":
@@ -150,7 +159,8 @@ func instantiate_interface_attributes():
 
 	# Only spawn attributes set to visibility "Interface"
 	for attribute in player.player_attributes.values():
-		if attribute.attribute_visibility == 1 or attribute.attribute_visibility == 2:  # Only instantiates Attributes that have visibility set to HUD
+		# Only instantiates Attributes that have visibility set to HUD
+		if attribute.attribute_visibility == 1 or attribute.attribute_visibility == 2:
 			var spawned_interface_attribute = ui_attribute_display_prefab.instantiate()
 			attribute_display_node.add_child(spawned_interface_attribute)
 			spawned_interface_attribute.initiate_interface_ui(attribute)
@@ -192,8 +202,7 @@ func _is_steam_deck() -> bool:
 		or OS.get_processor_name().contains("AMD CUSTOM APU 0405")
 	):
 		return true
-	else:
-		return false
+	return false
 
 
 func _on_input_device_change(_device, _device_index):
@@ -201,11 +210,13 @@ func _on_input_device_change(_device, _device_index):
 	pass
 
 
-func set_inventory_visibility(visible: bool, external_inventory: CogitoContainer = null) -> void:
+func set_inventory_visibility(
+	show_inventory_ui: bool, external_inventory: CogitoContainer = null
+) -> void:
 	if !inventory_interface:
 		return
 
-	if visible and !inventory_interface.is_inventory_open:
+	if show_inventory_ui and !inventory_interface.is_inventory_open:
 		inventory_interface.open_inventory()
 		_on_external_ui_toggle(true)
 		inventory_interface.inventory_open.connect(_on_inventory_toggled)
@@ -213,7 +224,7 @@ func set_inventory_visibility(visible: bool, external_inventory: CogitoContainer
 			inventory_interface.set_external_inventory(external_inventory)
 			external_inventory.open()
 		show_inventory.emit()
-	elif !visible and inventory_interface.is_inventory_open:
+	elif !show_inventory_ui and inventory_interface.is_inventory_open:
 		inventory_interface.close_inventory()
 		_on_external_ui_toggle(false)
 		hide_inventory.emit()
@@ -313,7 +324,8 @@ func set_interaction_prompts(passed_interaction_nodes: Array[Node]):
 			continue
 		if node.is_disabled:
 			continue
-		if node.attribute_check == 2 and !node.check_attribute(player.player_interaction_component):  # Hide if attribute check is set to Hide Interaction and the check doesn't pass
+		# Hide if attribute check is set to Hide Interaction and the check doesn't pass
+		if node.attribute_check == 2 and !node.check_attribute(player.player_interaction_component):
 			continue
 
 		var instanced_prompt: UiPromptComponent = prompt_component.instantiate()
@@ -321,8 +333,8 @@ func set_interaction_prompts(passed_interaction_nodes: Array[Node]):
 		instanced_prompt.set_prompt(node.interaction_text, node.input_map_action)
 
 
-func _on_update_crosshair(is_visible: bool):
-	if is_visible:
+func _on_update_crosshair(show_crosshair: bool):
+	if show_crosshair:
 		crosshair.show()
 	else:
 		crosshair.hide()
@@ -369,7 +381,8 @@ func set_drop_prompt(_carrying_node):
 		instanced_secondary_prompt.set_prompt(tr("INTERACT_rotate"), "action_secondary")
 
 
-#What happens when an external UI is shown (like inventory, readbale document, keypad, external inventory)
+# What happens when an external UI is shown (like inventory, readbale document, keypad, external
+# inventory)
 func _on_external_ui_toggle(is_showing: bool):
 	if is_showing:
 		prompt_area.hide()
@@ -383,7 +396,6 @@ func _on_external_ui_toggle(is_showing: bool):
 func _on_set_use_prompt(_passed_use_text):
 	print("Player HUD manager: _on_set_use_prompt called")
 	# DEPRECATED: Showing these prompts felt increasingly useless.
-	pass
 
 
 # Updating HUD wieldable data, used for stuff like flashlight battery charge, ammo display, etc
@@ -434,5 +446,5 @@ func _on_player_death():
 
 
 # On Inventory UI Item Drop
-func _on_inventory_interface_drop_slot_data(slot_data: InventorySlotPD):
+func _on_inventory_interface_drop_slot_data(_slot_data: InventorySlotPD):
 	pass

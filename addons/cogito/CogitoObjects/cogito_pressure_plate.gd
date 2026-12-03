@@ -4,9 +4,9 @@ extends Node3D
 
 ## Authoritative change observed by the bound level's replication endpoint.
 signal net_changed(event: StringName)
-signal object_state_updated(interaction_text: String)  #used to display correct interaction prompts
 signal plate_activated
 signal plate_deactivated
+@warning_ignore("unused_signal")
 signal damage_received(damage_value: float)
 
 ## Sets this pressure plate as active (can be activated etc)

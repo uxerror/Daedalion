@@ -1,7 +1,9 @@
 @tool
+
+class_name SingleFlagGroup
+
 ## Single flag group for simple logic when updating quest objectives
 extends CogitoFlagGroup
-class_name SingleFlagGroup
 
 @export var flag: CogitoFlag
 

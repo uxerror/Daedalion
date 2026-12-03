@@ -1,11 +1,14 @@
-extends CogitoQuickslotView
 class_name CogitoQuickslots
 
 ## Coordinates the player's quickslots: owns the inventory quickslot set, handles quickslot input
 ## and displays the set with its quickslot containers (the default quickslot bar).
-## The number of quickslots equals the number of quickslot_containers, each container's input_action activates it.
+## The number of quickslots equals the number of quickslot_containers, each container's input_action
+## activates it.
 ## The bindings are stored in CogitoInventory.assigned_quickslots, which is what gets saved.
-### This script directly references the player inventory a lot, so make sure that reference is set correctly before using.
+### This script directly references the player inventory a lot, so make sure that reference is set
+### correctly before using.
+
+extends CogitoQuickslotView
 
 enum SlotInputMode {
 	## Pressing a quickslot action activates the slot right away.
@@ -16,27 +19,11 @@ enum SlotInputMode {
 
 ## If true, the player can assign the same item to multiple quickslots.
 @export var allow_multiple_quickslot_binds: bool = true
-## When multiple wieldables are quickslotted, cycling will unequip the last wieldable found before cycling back to the first wieldable found
+## When multiple wieldables are quickslotted, cycling will unequip the last wieldable found before
+## cycling back to the first wieldable found
 @export var allow_unequip_when_cycling_wieldables: bool = true
 ## One container per quickslot. Each container's input_action activates its quickslot.
 @export var quickslot_containers: Array[CogitoQuickslotContainer]
-var player_interaction_component: PlayerInteractionComponent:
-	set(value):
-		if (
-			player_interaction_component
-			and player_interaction_component.equipped_wieldable_node_changed.is_connected(
-				_on_equipped_wieldable_node_changed
-			)
-		):
-			player_interaction_component.equipped_wieldable_node_changed.disconnect(
-				_on_equipped_wieldable_node_changed
-			)
-		player_interaction_component = value
-		if player_interaction_component:
-			player_interaction_component.equipped_wieldable_node_changed.connect(
-				_on_equipped_wieldable_node_changed
-			)
-		refresh_view_sets()
 
 @export var inventory_reference: CogitoInventory:
 	set(passed_inventory):
@@ -59,7 +46,8 @@ var player_interaction_component: PlayerInteractionComponent:
 		refresh_view_sets()
 
 @export_group("Input")
-## ACTIVATE_ON_PRESS: quickslot actions activate their slot. SELECT_THEN_CONFIRM: they select it and confirm_action activates it.
+## ACTIVATE_ON_PRESS: quickslot actions activate their slot. SELECT_THEN_CONFIRM: they select it and
+## confirm_action activates it.
 @export var slot_input_mode: SlotInputMode = SlotInputMode.ACTIVATE_ON_PRESS
 ## Activates the selected quickslot when slot_input_mode is SELECT_THEN_CONFIRM.
 @export var confirm_action: String = ""
@@ -68,9 +56,28 @@ var player_interaction_component: PlayerInteractionComponent:
 ## Equips the next quickslotted wieldable.
 @export var next_wieldable_action: String = "quickslot_next_wieldable"
 @export_group("")
-## Additional views (for example a CogitoQuickslotWheel) that display a quickslot set (see get_view_set()).
+## Additional views (for example a CogitoQuickslotWheel) that display a quickslot set (see
+## get_view_set()).
 ## They get the player's quickslot input first through CogitoQuickslotView.handle_quickslot_input().
 @export var views: Array[CogitoQuickslotView]
+
+var player_interaction_component: PlayerInteractionComponent:
+	set(value):
+		if (
+			player_interaction_component
+			and player_interaction_component.equipped_wieldable_node_changed.is_connected(
+				_on_equipped_wieldable_node_changed
+			)
+		):
+			player_interaction_component.equipped_wieldable_node_changed.disconnect(
+				_on_equipped_wieldable_node_changed
+			)
+		player_interaction_component = value
+		if player_interaction_component:
+			player_interaction_component.equipped_wieldable_node_changed.connect(
+				_on_equipped_wieldable_node_changed
+			)
+		refresh_view_sets()
 
 ## The quickslot set of the player inventory, displayed by this node's containers.
 var inventory_set: CogitoQuickslotSet = CogitoQuickslotSet.new()
@@ -240,7 +247,8 @@ func on_input(event: InputEvent) -> void:
 		inventory_set.activate_selected(_get_activation_context())
 		return
 
-	# This can get called before assigning the reference, such as when loading, so check if player_interaction_component is null first
+	# This can get called before assigning the reference, such as when loading, so check if
+	# player_interaction_component is null first
 	if player_interaction_component and player_interaction_component.can_cycle_quickslots:
 		if _is_action_released(event, previous_wieldable_action):
 			_cycle_through_quickslotted_wieldables(false)
@@ -248,20 +256,24 @@ func on_input(event: InputEvent) -> void:
 			_cycle_through_quickslotted_wieldables(true)
 
 
-## Returns the set a view displays: the inventory set. Override this to route other sets, and call refresh_view_sets().
+## Returns the set a view displays: the inventory set. Override this to route other sets, and call
+## refresh_view_sets().
 func get_view_set(_view: CogitoQuickslotView) -> CogitoQuickslotSet:
 	return inventory_set
 
 
-## Returns the context set of a view: the equipped wieldable's set (see get_wieldable_set()) for views with
-## shows_wieldable_set, otherwise null. Override this to route other sets, and call refresh_view_sets().
+## Returns the context set of a view: the equipped wieldable's set (see get_wieldable_set()) for
+## views with
+## shows_wieldable_set, otherwise null. Override this to route other sets, and call
+## refresh_view_sets().
 func get_view_context_set(view: CogitoQuickslotView) -> CogitoQuickslotSet:
 	if view and view.shows_wieldable_set:
 		return get_wieldable_set()
 	return null
 
 
-## Returns the quickslot set offered by the equipped wieldable (CogitoWieldable.get_quickslot_set()), or null.
+## Returns the quickslot set offered by the equipped wieldable
+## (CogitoWieldable.get_quickslot_set()), or null.
 func get_wieldable_set() -> CogitoQuickslotSet:
 	if !player_interaction_component:
 		return null
@@ -349,7 +361,8 @@ func _on_slot_changed(index: int) -> void:
 		quickslot_containers[index].display_entry(inventory_set.get_entry(index))
 
 
-# Keeps CogitoInventory.assigned_quickslots (the saved form of the inventory set) in sync with the set.
+# Keeps CogitoInventory.assigned_quickslots (the saved form of the inventory set) in sync with the
+# set.
 func _store_assigned_quickslot(index: int) -> void:
 	if !inventory_reference:
 		return
@@ -371,7 +384,8 @@ func _disconnect_inventory_signals(inventory: CogitoInventory) -> void:
 		inventory.picked_up_new_inventory_item.disconnect(on_auto_quickslot_new_item)
 
 
-# Deferred: the signal fires as soon as the node gets assigned, before the wieldable is fully set up.
+# Deferred: the signal fires as soon as the node gets assigned, before the wieldable is fully set
+# up.
 func _on_equipped_wieldable_node_changed(_wieldable_node: CogitoWieldable) -> void:
 	refresh_view_sets.call_deferred()
 
@@ -425,7 +439,8 @@ func _cycle_wieldables(cycle_up: bool, current_equipped_wieldable: WieldableItem
 	if quickslotted_wieldable_indexes.is_empty():  # No quickslotted wieldables, do nothing
 		return
 
-	# Select the quickslot of the currently equipped wieldable (the last one if it's quickslotted multiple times).
+	# Select the quickslot of the currently equipped wieldable (the last one if it's quickslotted
+	# multiple times).
 	var current_wieldable_quickslot_index: int = -1
 	for i in quickslotted_wieldable_indexes:
 		if (
@@ -435,7 +450,8 @@ func _cycle_wieldables(cycle_up: bool, current_equipped_wieldable: WieldableItem
 			current_wieldable_quickslot_index = i
 	inventory_set.select(current_wieldable_quickslot_index)
 
-	if current_wieldable_quickslot_index == -1:  # Not wielding, equip the first/last quickslotted wieldable
+	# Not wielding, equip the first/last quickslotted wieldable
+	if current_wieldable_quickslot_index == -1:
 		var first_index: int = (
 			inventory_set.select_next(_is_wieldable_entry)
 			if cycle_up
@@ -444,17 +460,19 @@ func _cycle_wieldables(cycle_up: bool, current_equipped_wieldable: WieldableItem
 		inventory_set.activate(first_index, _get_activation_context())
 		return
 
-	if quickslotted_wieldable_indexes.size() == 1:  # Wielding the only quickslotted wieldable, unequip it
+	# Wielding the only quickslotted wieldable, unequip it
+	if quickslotted_wieldable_indexes.size() == 1:
 		inventory_set.select(-1)
 		current_equipped_wieldable.put_away()
 		return
 
-	# Cycle to the prev/next quickslotted wieldable. Past the last/first one, either unequip or wrap around.
-	var wrap: bool = !allow_unequip_when_cycling_wieldables
+	# Cycle to the prev/next quickslotted wieldable. Past the last/first one, either unequip or wrap
+	# around.
+	var wrap_selection: bool = !allow_unequip_when_cycling_wieldables
 	var cycle_to_index: int = (
-		inventory_set.select_next(_is_wieldable_entry, wrap)
+		inventory_set.select_next(_is_wieldable_entry, wrap_selection)
 		if cycle_up
-		else inventory_set.select_previous(_is_wieldable_entry, wrap)
+		else inventory_set.select_previous(_is_wieldable_entry, wrap_selection)
 	)
 	if cycle_to_index == -1:
 		current_equipped_wieldable.put_away()

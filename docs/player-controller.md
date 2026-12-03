@@ -35,7 +35,7 @@ posture. The main velocity carries rise, dive and idle sink momentum between tic
 Each solve receives fresh room-local volume observations. A held jump toward a static ledge can enter
 `LEDGE_CLIMBING` from a jump or swim. Rise, middle and final advance by hull height,
 with one crouch request between rise and final. Jump release cancels rise. The last
-solve checks distance to the top, then applies AUTO_STAND_AFTER_CLIMB and clearance.
+solve checks distance to the top, then applies auto_stand_after_climb and clearance.
 A hard landing enters `ROLLING` unless disable_roll_anim is set. The online profile
 derives its duration in ticks from the authored first-person clip. Offline still
 exits on animation_finished at its existing chart callback. With the shipped clip and

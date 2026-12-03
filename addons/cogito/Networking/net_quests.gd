@@ -77,8 +77,8 @@ func state_of(quest: CogitoQuest, subject_id := "") -> CogitoQuest.QuestState:
 	if quest.scope == CogitoQuest.Scope.PERSONAL:
 		ledger = personal.get(subject_id)
 	if not ledger or not multiplayer.is_server():
-		return STATE.NotStarted
-	return ledger.quests.get(quest.resource_path, {}).get("state", STATE.NotStarted)
+		return STATE.NOT_STARTED
+	return ledger.quests.get(quest.resource_path, {}).get("state", STATE.NOT_STARTED)
 
 
 ## World loot uses active shared quests. Override the predicate for game-specific drop rules.
@@ -86,9 +86,9 @@ func allows_world_drop(entry: LootDropEntry) -> bool:
 	if world_drop_policy.is_valid():
 		return world_drop_policy.call(entry, self)
 	if entry.quest_definition:
-		return state_of(entry.quest_definition) == STATE.Active
+		return state_of(entry.quest_definition) == STATE.ACTIVE
 	for path: String in world.quests:
-		if world.quests[path].state == STATE.Active:
+		if world.quests[path].state == STATE.ACTIVE:
 			var quest := load(path) as CogitoQuest
 			if "id" in quest and quest.get("id") == entry.quest_id:
 				return true
@@ -144,15 +144,15 @@ func _advance(
 		return
 	var path := quest.resource_path
 	var row: Dictionary = ledger.quests.get(path, {})
-	var state: int = row.get("state", STATE.NotStarted)
-	if state in [STATE.Completed, STATE.Failed] or (op == OP.Start and state == STATE.Active):
+	var state: int = row.get("state", STATE.NOT_STARTED)
+	if state in [STATE.COMPLETED, STATE.FAILED] or (op == OP.START and state == STATE.ACTIVE):
 		return
 	var working := Ledger.instance(quest, row)
-	if state == STATE.NotStarted:
-		if op != OP.Start and not (op == OP.Update and start_if_available):
+	if state == STATE.NOT_STARTED:
+		if op != OP.START and not (op == OP.UPDATE and start_if_available):
 			return
 		_publish(owner_id, ledger, {path: Ledger.record(quest, working)}, {}, &"start")
-	if op != OP.Start:
+	if op != OP.START:
 		if not receipt.is_empty():
 			ledger.triggers[receipt] = true
 		_update(quest, working, op, additions, owner_id, ledger, subject_id)
@@ -174,8 +174,8 @@ func _update(
 	var changes := {}
 	var flags := world.flags.duplicate()
 	flags.merge(ledger.flags, true)
-	if op == OP.Fail:
-		working.quest_state = STATE.Failed
+	if op == OP.FAIL:
+		working.quest_state = STATE.FAILED
 	else:
 		for flag in additions:
 			var value: Variant = flag.value
@@ -186,12 +186,12 @@ func _update(
 		working.evaluate(flags, evaluation_context(definition.scope, subject_id))
 	var path := definition.resource_path
 	var row := Ledger.record(definition, working)
-	if op == OP.Complete and row == ledger.quests[path]:
+	if op == OP.COMPLETE and row == ledger.quests[path]:
 		return
 	var event := &"update"
-	if working.quest_state == STATE.Completed:
+	if working.quest_state == STATE.COMPLETED:
 		event = &"complete"
-	elif working.quest_state == STATE.Failed:
+	elif working.quest_state == STATE.FAILED:
 		event = &"fail"
 	_publish(owner_id, ledger, {path: row}, changes, event)
 

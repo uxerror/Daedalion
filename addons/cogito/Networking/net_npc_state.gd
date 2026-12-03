@@ -199,8 +199,8 @@ func listener(id: String) -> Vector3i:
 	if hearing:
 		var threshold := maxf(0.001, hearing.suspicion_threshold_before_investigating)
 		noise = roundi(100 * row.hearing / threshold)
-	var combat := id == target_id and npc.in_state([BEHAVIOUR.Chasing, BEHAVIOUR.Attacking])
-	if npc.current_behaviour == BEHAVIOUR.Searching and memory.search_id == id:
+	var combat := id == target_id and npc.in_state([BEHAVIOUR.CHASING, BEHAVIOUR.ATTACKING])
+	if npc.current_behaviour == BEHAVIOUR.SEARCHING and memory.search_id == id:
 		combat = true
 	return Vector3i(looking, noise, int(combat))
 

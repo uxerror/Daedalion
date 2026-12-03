@@ -1,6 +1,8 @@
 extends Node3D
-## Generic mesh look effect (used by the frozen and charred looks). Spawned by CogitoProperties as a child of the object:
-## while in the tree it puts overlay_material on the object's meshes, and restores their previous overlays when it leaves.
+## Generic mesh look effect (used by the frozen and charred looks). Spawned by CogitoProperties as a
+## child of the object:
+## while in the tree it puts overlay_material on the object's meshes, and restores their previous
+## overlays when it leaves.
 
 ## Material put into material_overlay of every MeshInstance3D of the parent.
 @export var overlay_material: Material

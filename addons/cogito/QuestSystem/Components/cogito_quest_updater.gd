@@ -1,7 +1,8 @@
-extends Node3D
 class_name CogitoQuestUpdater
 
-enum UpdateType { Start, Update, Complete, Fail }
+extends Node3D
+
+enum UpdateType { START, UPDATE, COMPLETE, FAIL }
 
 const Quests := preload("../../Networking/net_quests.gd")
 
@@ -21,7 +22,7 @@ func update_quest(actor: CogitoPlayer = null) -> void:
 		if subject.is_empty():
 			subject = endpoint.signal_subject
 		var receipt := ""
-		if update_type == UpdateType.Update:
+		if update_type == UpdateType.UPDATE:
 			var level_key: String = endpoint.get_parent().world.entities.level_key
 			receipt = str([level_key, CogitoPersistentId.of(self)])
 		endpoint.advance(quest_to_update, update_type, world_flag, subject, receipt, true)
@@ -32,17 +33,17 @@ func update_quest(actor: CogitoPlayer = null) -> void:
 		true, "cogito_quest_updater.gd", "Attempting to update quest " + quest_to_update.quest_name
 	)
 	match update_type:
-		UpdateType.Start:
+		UpdateType.START:
 			CogitoQuestManager.start_quest(quest_to_update)
-		UpdateType.Complete:
+		UpdateType.COMPLETE:
 			quest_to_update.update()
 			CogitoQuestManager.complete_quest(quest_to_update)
-		UpdateType.Fail:
+		UpdateType.FAIL:
 			CogitoGlobals.debug_log(
 				true, "cogito_quest_updater.gd", "Failing quest " + quest_to_update.quest_name
 			)
 			CogitoQuestManager.fail_quest(quest_to_update)
-		UpdateType.Update:
+		UpdateType.UPDATE:
 			if has_been_triggered:
 				return
 			if !CogitoQuestManager.is_quest_active(quest_to_update):

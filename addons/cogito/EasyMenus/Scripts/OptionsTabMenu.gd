@@ -1,6 +1,12 @@
 class_name OptionsTabMenu
+
 extends Control
+
 signal options_updated
+
+const HSliderWLabel = preload("res://addons/cogito/EasyMenus/Scripts/slider_w_labels.gd")
+
+const WINDOW_OPERATIONS_DELAY = 0.25
 
 ## Apply the saved window mode and resolution when this menu first loads options. An
 ## in-game menu turns this off: opening it must not move or resize the window. Later loads
@@ -8,17 +14,22 @@ signal options_updated
 ## window the player resized by hand.
 @export var apply_display_on_load := true
 
+# INPUT BINDING
+@export var remap_entry: PackedScene
+@export var separator_entry: PackedScene
+
+@export var rebind_dictionary: Dictionary
+
+var config = ConfigFile.new()
+
+var have_options_changed := false
+var has_windowed_resolution_changed := false
+
 var _display_loaded := false
 var _display_changed := false
 
 # Grabbing TabContainer node for gamepad navigation
 @onready var tab_container: CogitoTabMenu = $VBoxContainer/TabContainer
-
-const HSliderWLabel = preload("res://addons/cogito/EasyMenus/Scripts/slider_w_labels.gd")
-var config = ConfigFile.new()
-
-var have_options_changed := false
-var has_windowed_resolution_changed := false
 
 # GAMEPLAY
 @onready var invert_y_check_button: CheckBox = %InvertYAxisCheckButton
@@ -48,15 +59,7 @@ var h_box_container_fullscreen_resolution: HBoxContainer = %HBoxContainer_Fullsc
 @onready var anti_aliasing_3d_option_button: OptionButton = $%AntiAliasing3DOptionButton
 @onready var fullscreen_mode_check_button: CheckBox = %FullscreenModeCheckButton
 
-const window_operations_delay = 0.25
-
-# INPUT BINDING
-@export var remap_entry: PackedScene
-@export var separator_entry: PackedScene
-
 @onready var bindings_container: VBoxContainer = %BindingsContainer
-
-@export var rebind_dictionary: Dictionary
 
 
 func _ready() -> void:
@@ -93,9 +96,9 @@ func _ready() -> void:
 	vsync_check_button.toggled.connect(_on_v_sync_check_button_toggled)
 
 	# AUDIO
-	CogitoGameConfig.master_bus_index = AudioServer.get_bus_index(OptionsConstants.master_bus_name)
-	CogitoGameConfig.sfx_bus_index = AudioServer.get_bus_index(OptionsConstants.sfx_bus_name)
-	CogitoGameConfig.music_bus_index = AudioServer.get_bus_index(OptionsConstants.music_bus_name)
+	CogitoGameConfig.master_bus_index = AudioServer.get_bus_index(OptionsConstants.MASTER_BUS_NAME)
+	CogitoGameConfig.sfx_bus_index = AudioServer.get_bus_index(OptionsConstants.SFX_BUS_NAME)
+	CogitoGameConfig.music_bus_index = AudioServer.get_bus_index(OptionsConstants.MUSIC_BUS_NAME)
 	master_volume_slider.hslider.value_changed.connect(_on_master_volume_slider_value_changed)
 	sfx_volume_slider.hslider.value_changed.connect(_on_sfx_volume_slider_value_changed)
 	music_volume_slider.hslider.value_changed.connect(_on_music_volume_slider_value_changed)
@@ -113,12 +116,12 @@ func on_open():
 #region GAMEPLAY OPTIONS
 # Adding headbob options to the button
 func add_headbob_items() -> void:
-	for headbob_option in CogitoGameConfig.HEADBOB_DICTIONARY:
+	for headbob_option in CogitoGameConfig.headbob_dictionary:
 		headbob_option_button.add_item(headbob_option)
 
 
 func on_headbob_selected(index: int) -> void:
-	CogitoGameConfig.set_headbob_strength(CogitoGameConfig.HEADBOB_DICTIONARY.values()[index])
+	CogitoGameConfig.set_headbob_strength(CogitoGameConfig.headbob_dictionary.values()[index])
 
 
 func _on_mouse_sens_slider_value_changed(value):
@@ -149,7 +152,7 @@ func init_fullscreen_mode() -> void:
 
 # Initialize all windowed resolutions and set the current windowed resolution on the button
 func init_windowed_resolution() -> void:
-	for resolution_text in CogitoGameConfig.RESOLUTION_DICTIONARY:
+	for resolution_text in CogitoGameConfig.resolution_dictionary:
 		windowed_resolution_option_button.add_item(resolution_text)
 
 	CogitoGameConfig.windowed_resolution = get_window().size
@@ -162,7 +165,7 @@ func init_windowed_resolution() -> void:
 
 func get_gui_scale_max_value(resolution_y):
 	var scale_max_value = (
-		(resolution_y / CogitoGameConfig.resolutions_min_y) * CogitoGameConfig.max_gui_scale_ratio
+		(resolution_y / CogitoGameConfig.resolutions_min_y) * CogitoGameConfig.MAX_GUI_SCALE_RATIO
 	)
 	var remainder = fmod(scale_max_value, gui_scale_slider.step)
 	if remainder < gui_scale_slider.step - 0.0001:
@@ -190,15 +193,15 @@ func _on_fullscreen_mode_toggled(button_pressed: bool) -> void:
 			gui_scale_slider.value = scale_max_value
 		apply_gui_scale_value()
 
-		await get_tree().create_timer(window_operations_delay).timeout
+		await get_tree().create_timer(WINDOW_OPERATIONS_DELAY).timeout
 		CogitoGameConfig.apply_windowed_size(CogitoGameConfig.windowed_resolution)
 
 	refresh_resolution_controls()
 
 
 func _on_fullscreen_resolution_slider_value_changed(value: float) -> void:
-	var scale = value / 100.00
-	CogitoGameConfig.fullscreen_resolution_scale_val = scale
+	var resolution_scale = value / 100.00
+	CogitoGameConfig.fullscreen_resolution_scale_val = resolution_scale
 	update_fullscreen_resolution_slider_label()
 	have_options_changed = true
 
@@ -215,7 +218,8 @@ func _on_music_volume_slider_value_changed(value):
 	CogitoGameConfig.set_volume(CogitoGameConfig.music_bus_index, value)
 
 
-# Loads options and sets the controls values to loaded values. Uses default values if config file does not exist
+# Loads options and sets the controls values to loaded values. Uses default values if config file
+# does not exist
 func _on_options_loaded(skip_applying: bool):
 	# LOADING GAMEPLAY CFG
 	invert_y_check_button.set_pressed_no_signal(CogitoGameConfig.invert_y)
@@ -323,11 +327,11 @@ func update_fullscreen_resolution_slider_value() -> void:
 
 
 func update_fullscreen_resolution_slider_label() -> void:
-	var scale = CogitoGameConfig.fullscreen_resolution_scale_val
+	var resolution_scale = CogitoGameConfig.fullscreen_resolution_scale_val
 	var window_size = DisplayServer.screen_get_size()
-	var pct = roundi(scale * 100.0)
-	var res_x = roundi(window_size.x * scale)
-	var res_y = roundi(window_size.y * scale)
+	var pct = roundi(resolution_scale * 100.0)
+	var res_x = roundi(window_size.x * resolution_scale)
+	var res_y = roundi(window_size.y * resolution_scale)
 	fullscreen_resolution_current_value_label.text = "%d%% - %dx%d" % [pct, res_x, res_y]
 
 
@@ -365,7 +369,7 @@ func _on_anti_aliasing_3d_option_button_item_selected(index):
 
 
 func load_keybindings_from_config():
-	var err = config.load(OptionsConstants.config_file_name)
+	var err = config.load(OptionsConstants.CONFIG_FILE_NAME)
 	if err != 0:
 		CogitoGlobals.debug_log(
 			true, "OptionsTabMenu.gd", "Keybindings: Loading options config failed."
@@ -373,9 +377,9 @@ func load_keybindings_from_config():
 		#save_keybindings_to_config()
 
 	var serialized_inputs = config.get_value(
-		OptionsConstants.key_binds,
-		OptionsConstants.input_helper_string,
-		CogitoGameConfig.serialized_default_inputs
+		OptionsConstants.KEY_BINDS,
+		OptionsConstants.INPUT_HELPER_STRING,
+		CogitoGameConfig.SERIALIZED_DEFAULT_INPUTS
 	)
 	if serialized_inputs:
 		InputHelper.deserialize_inputs_for_actions(serialized_inputs)
@@ -386,9 +390,9 @@ func load_keybindings_from_config():
 func save_keybindings_to_config():
 	var serialized_inputs = InputHelper.serialize_inputs_for_actions()
 	config.set_value(
-		OptionsConstants.key_binds, OptionsConstants.input_helper_string, serialized_inputs
+		OptionsConstants.KEY_BINDS, OptionsConstants.INPUT_HELPER_STRING, serialized_inputs
 	)
-	config.save(OptionsConstants.config_file_name)
+	config.save(OptionsConstants.CONFIG_FILE_NAME)
 
 
 func create_action_remap_items() -> void:

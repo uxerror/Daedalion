@@ -1,12 +1,8 @@
-extends InteractionComponent
 class_name ReadableComponent
 
-signal has_been_read
+extends InteractionComponent
 
-@onready var label_title: Label = $ReadableUi/Bindings/ScrollContainer/VBoxContainer/ReadableTitle
-@onready
-var label_content: RichTextLabel = $ReadableUi/Bindings/ScrollContainer/VBoxContainer/ReadableContent
-@onready var readable_ui: Control = $ReadableUi
+signal has_been_read
 
 @export_group("Readable Settings")
 @export var interact_sound: AudioStream
@@ -15,6 +11,12 @@ var label_content: RichTextLabel = $ReadableUi/Bindings/ScrollContainer/VBoxCont
 @export var rich_text: bool
 
 var player: PlayerInteractionComponent
+
+@onready var label_title: Label = $ReadableUi/Bindings/ScrollContainer/VBoxContainer/ReadableTitle
+@onready var label_content: RichTextLabel = get_node(
+	^"ReadableUi/Bindings/ScrollContainer/VBoxContainer/ReadableContent"
+)
+@onready var readable_ui: Control = $ReadableUi
 
 
 func _ready():

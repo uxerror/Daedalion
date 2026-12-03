@@ -1,7 +1,9 @@
-extends Area3D
 class_name Ladder
 
+extends Area3D
+
 @export var ladder_collision: CollisionObject3D
+
 var original_process_mode: ProcessMode
 
 
@@ -19,8 +21,8 @@ func _on_body_shape_entered(_body_rid, body, _body_shape_idx, local_shape_idx):
 		var local_shape_owner = shape_find_owner(local_shape_idx)
 		var local_shape_node = shape_owner_get_owner(local_shape_owner) as CollisionShape3D
 
-		var ladderDir := outward(local_shape_node)
-		body.enter_ladder(local_shape_node, ladderDir)
+		var ladder_dir := outward(local_shape_node)
+		body.enter_ladder(local_shape_node, ladder_dir)
 		if body.on_ladder and ladder_collision:
 			original_process_mode = ladder_collision.process_mode
 			#ladder_collision.process_mode = Node.PROCESS_MODE_DISABLED

@@ -1,5 +1,6 @@
-extends CogitoAttribute
 class_name CogitoStaminaAttribute
+
+extends CogitoAttribute
 
 @export var stamina_regen_speed: float = 1
 @export var run_exhaustion_speed: float = 1
@@ -56,7 +57,7 @@ func _process(delta):
 	if (
 		player.is_in_sprinting_state()
 		and CogitoMovementStep.Stamina.spends_on_run(
-			player.current_speed, player.WALKING_SPEED, player.velocity
+			player.current_speed, player.walking_speed, player.velocity
 		)
 	):
 		regen_timer.stop()

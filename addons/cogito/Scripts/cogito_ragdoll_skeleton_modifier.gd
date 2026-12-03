@@ -1,5 +1,6 @@
-extends SkeletonModifier3D
 class_name CogitoRagdollSkeletonModifier
+
+extends SkeletonModifier3D
 
 var skeleton: Skeleton3D
 var physical_bone_simulator_3d: PhysicalBoneSimulator3D
@@ -21,7 +22,7 @@ func _ready() -> void:
 			physical_bone_simulator_3d = physical_bone_simulator_3ds[0]
 
 
-func _process_modification_with_delta(delta: float) -> void:
+func _process_modification_with_delta(_delta: float) -> void:
 	if not skeleton:
 		return
 

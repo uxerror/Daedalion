@@ -2,7 +2,8 @@ extends StateProcessor
 
 @export var alerted_bark: AudioStream
 @export var must_have_been_the_wind_bark: AudioStream
-## How long should it take once alerted should they start moving? Allows them to turn around during that time
+## How long should it take once alerted should they start moving? Allows them to turn around during
+## that time
 @export var initial_shock_time: float = 1.5
 ## Once they navigate to the source of the alert (or can't), how long to wait for?
 @export var wait_time_once_reached: float = 5.0

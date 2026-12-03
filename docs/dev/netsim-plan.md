@@ -558,7 +558,7 @@ motion/save fingerprints, plus the ladder and swim digests. Do not regenerate th
 `tests/player/golden/precision.csv:1–19`, `tests/player/volume_golden_runner.gd:4–7,37–45`.
 
 NS7 changes offline exit placement as specified in section 0. Install the registry, histories, proxies and effect ledger only
-for an online role. Preserve offline `PLAYER_PUSH_FORCE`, `move_and_slide`, carry, plate slider/load, door
+for an online role. Preserve offline `player_push_force`, `move_and_slide`, carry, plate slider/load, door
 timing, animation-finished roll, saves and mod callbacks. Keep existing shared math in its original order.
 The deliberate nonidentities are **online**: a swept grip, bounded shove, driven plate, tick-clock reload/roll,
 approximate contact physics and a historical PvP hit can differ from a solo Jolt/chart run.

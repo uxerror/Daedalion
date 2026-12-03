@@ -155,7 +155,7 @@ func test_rotating_segment_follows_authored_physics_callback(
 	door.open_rotation = Vector3(-91, 0, 0) if forced else Vector3(0, 95, 0)
 	door.door_speed = 3.6 if forced else 1.0
 	if forced:
-		door.forced_rotation_axis = CogitoDoor.ForcedRotationAxis.AxisX
+		door.forced_rotation_axis = CogitoDoor.ForcedRotationAxis.AXIS_X
 	var other := native.duplicate() as Node3D
 	root.add_child(native)
 	root.add_child(other)

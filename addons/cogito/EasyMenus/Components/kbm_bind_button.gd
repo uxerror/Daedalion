@@ -1,14 +1,15 @@
-extends Button
 class_name KbmBindButton
+
+extends Button
 
 @export var action: String:
 	set(value):
 		action = value
 		update_icon()
 
-@onready var kbm_input_icon: Sprite2D = $MarginContainer/DynamicInputIcon
-
 var is_remapping: bool = false
+
+@onready var kbm_input_icon: Sprite2D = $MarginContainer/DynamicInputIcon
 
 
 func _init():
@@ -21,9 +22,9 @@ func _ready():
 	update_icon()
 
 
-func _toggled(button_pressed):
-	is_remapping = button_pressed
-	if button_pressed:
+func _toggled(remapping_requested):
+	is_remapping = remapping_requested
+	if remapping_requested:
 		text = "..."
 		kbm_input_icon.visible = false
 		release_focus()

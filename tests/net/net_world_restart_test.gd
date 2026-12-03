@@ -90,7 +90,7 @@ func test_offline_profiles_zero_players_death_and_blocked_pose() -> void:
 	gun.charge_current = 3
 	first.player_currencies.credits.value_current = 14
 	second.player_currencies.credits.value_current = 29
-	players.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.Start, [], ada)
+	players.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.START, [], ada)
 	first.decrease_attribute("health", 1000)
 	var buried := Vector3(6, -0.5, -12)
 	second.position = buried
@@ -391,7 +391,7 @@ func test_departure_burst_reconnect_and_takeover_before_publication() -> void:
 	var actor := players.avatar_for(ada).actor
 	actor.player_currencies.credits.value_current = 19
 	actor.position = Vector3(9, 2, 4)
-	players.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.Start, [], ada)
+	players.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.START, [], ada)
 	a.disconnect_session()
 	_pump()
 	_poll_at(150)

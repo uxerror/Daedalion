@@ -1,7 +1,9 @@
 @tool
+
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
-extends Node3D
 class_name CogitoObject
+
+extends Node3D
 
 signal damage_received(damage_value: float)
 signal object_exits_tree
@@ -9,15 +11,19 @@ signal object_exits_tree
 signal entered_to_fluid(Vector3)
 signal exited_to_fluid(Vector3)
 
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
+
 @export var cogito_name: String = self.name
 ## Name that will displayed when interacting. Leave blank to hide
 @export var display_name: String
 
-enum PromptPositionMode {
-	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
-}
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -43,25 +49,28 @@ enum PromptPositionMode {
 @export var fluid_influence_enabled := true
 @export var use_collision_shapes := true
 @export var fluid_damp := 4.0
-@onready var fluid_interactor := FluidInteractor3D.new()
 
 @export_group("Environment Interactions")
 @export_flags_3d_physics var noise_collision_layer = 512
 ## This determines the sound this object makes when scaled with velocity
 @export var noise_magnitude_when_impacting: float = 0.0
-## How much damage does this object do when it collides with other objects while airborne? Ignored if the object is projectile
+## How much damage does this object do when it collides with other objects while airborne? Ignored
+## if the object is projectile
 @export var damage_dealt_when_airborne: float = 0.0
 ## When true, the faster the object, the more damage it deals and vice versa
 @export var damage_scales_with_velocity: bool = true
 ## When true, the heavier the object, the more damage it deals and vice versa
 @export var damage_scales_with_mass: bool = true
-## How fast must the object be moving to inflict damage? Protects the player from being damaged while pushing objects
+## How fast must the object be moving to inflict damage? Protects the player from being damaged
+## while pushing objects
 @export var minimum_velocity_to_inflict_damage: float = 2
 ## When true, the object also takes damage when colliding with other objects
 @export var self_damage_when_airborne: bool = true
 ## Show the noise created as a debug mesh
 @export var show_noise_as_debug_mesh: bool = true
-## This is the location that the object was thrown from. If an NPC is hit by the object then they will navigate to this point.
+
+## This is the location that the object was thrown from. If an NPC is hit by the object then they
+## will navigate to this point.
 var throw_point: Vector3
 ## Who threw or fired this object (a player or an NPC). NPCs hit by it react to the shooter.
 var shooter: Node3D
@@ -74,6 +83,8 @@ var interaction_nodes: Array[Node]
 var cogito_properties: CogitoProperties = null
 var properties: int
 var spawned_loot_item: bool = false
+
+@onready var fluid_interactor := FluidInteractor3D.new()
 
 
 func _ready():
@@ -110,14 +121,14 @@ func get_aabb() -> AABB:
 
 		var child_aabb: AABB = child.get_aabb()
 
-		var transform = child.transform
+		var relative_transform = child.transform
 
 		var current = child.get_parent()
 		while current != self:
-			transform = current.transform * transform
+			relative_transform = current.transform * relative_transform
 			current = current.get_parent()
 
-		child_aabb = transform * child_aabb
+		child_aabb = relative_transform * child_aabb
 
 		if is_first:
 			aabb = child_aabb
@@ -135,15 +146,15 @@ func set_state():
 	if spawned_loot_item:
 		add_to_group("spawned_loot_items")
 
-	pass
-
 
 func find_interaction_nodes():
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 
 func find_cogito_properties():
-	var property_nodes = find_children("", "CogitoProperties", true)  #Grabs all attached property components
+	# Grabs all attached property components
+	var property_nodes = find_children("", "CogitoProperties", true)
 	if property_nodes:
 		cogito_properties = property_nodes[0]
 
@@ -168,14 +179,14 @@ func save():
 	}
 
 	# If the node is a RigidBody3D, then save the physics properties of it
-	var rigid_body = find_rigid_body()
-	if rigid_body:
-		node_data["linear_velocity_x"] = rigid_body.linear_velocity.x
-		node_data["linear_velocity_y"] = rigid_body.linear_velocity.y
-		node_data["linear_velocity_z"] = rigid_body.linear_velocity.z
-		node_data["angular_velocity_x"] = rigid_body.angular_velocity.x
-		node_data["angular_velocity_y"] = rigid_body.angular_velocity.y
-		node_data["angular_velocity_z"] = rigid_body.angular_velocity.z
+	var body_to_save = find_rigid_body()
+	if body_to_save:
+		node_data["linear_velocity_x"] = body_to_save.linear_velocity.x
+		node_data["linear_velocity_y"] = body_to_save.linear_velocity.y
+		node_data["linear_velocity_z"] = body_to_save.linear_velocity.z
+		node_data["angular_velocity_x"] = body_to_save.angular_velocity.x
+		node_data["angular_velocity_y"] = body_to_save.angular_velocity.y
+		node_data["angular_velocity_z"] = body_to_save.angular_velocity.z
 	return node_data
 
 
@@ -250,7 +261,7 @@ func _on_body_entered(body: Node) -> void:
 		var noise = ObjectNoise.new(show_noise_as_debug_mesh)
 		noise.source_id = get_meta(&"net_damage_owner", "")
 		noise.set_parameters(
-			ObjectNoise.NoiseType.Impact,
+			ObjectNoise.NoiseType.IMPACT,
 			noise_magnitude_when_impacting * physics_frame_velocity_scalar,
 			0.5,
 			noise_collision_layer
@@ -278,7 +289,8 @@ func _on_body_entered(body: Node) -> void:
 
 
 func _on_body_exited(body: Node) -> void:
-	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better check...
+	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better
+	# check...
 	if body.has_method("save") and cogito_properties:
 		cogito_properties.check_for_reaction_timer_interrupt(body)
 

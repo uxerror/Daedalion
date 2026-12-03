@@ -1,18 +1,24 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
-extends Node3D
 class_name CogitoStaticInteractable
 
-signal damage_received(damage_value: float)
+extends Node3D
 
-## Name that will displayed when interacting. Leave blank to hide
-@export var display_name: String
+@warning_ignore("unused_signal")
+signal damage_received(damage_value: float)
 
 enum PromptPositionMode {
 	ORIGIN,
 	MARKER,
 	AABB_CENTER,
 }
-## This sets where interaction prompt gets displayed on the object. ORIGIN = at the objects origin point. Recommended for smaller objects. MARKER = at the position of an assigned Marker3D node. Recommended for big objects/doors. AABB_CENTER = at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+
+## Name that will displayed when interacting. Leave blank to hide
+@export var display_name: String
+
+## This sets where interaction prompt gets displayed on the object. ORIGIN = at the objects origin
+## point. Recommended for smaller objects. MARKER = at the position of an assigned Marker3D node.
+## Recommended for big objects/doors. AABB_CENTER = at the center of the calculated AABoundingBox.
+## Works well but has a slight performance impact.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
 
@@ -28,11 +34,13 @@ func _ready():
 
 
 func find_interaction_nodes():
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 
 func find_cogito_properties():
-	var property_nodes = find_children("", "CogitoProperties", true)  #Grabs all attached property components
+	# Grabs all attached property components
+	var property_nodes = find_children("", "CogitoProperties", true)
 	if property_nodes:
 		cogito_properties = property_nodes[0]
 
@@ -40,16 +48,17 @@ func find_cogito_properties():
 # Future method to set object state when a scene state file is loaded.
 func set_state():
 	find_cogito_properties()
-	pass
 
 
 func _on_body_entered(body: Node) -> void:
-	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better check...
+	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better
+	# check...
 	if body.has_method("save") and cogito_properties:
 		cogito_properties.start_reaction_threshold_timer(body)
 
 
 func _on_body_exited(body: Node) -> void:
-	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better check...
+	# Using this check to only call interactions on other Cogito Objects. #TODO: could be a better
+	# check...
 	if body.has_method("save") and cogito_properties:
 		cogito_properties.check_for_reaction_timer_interrupt(body)

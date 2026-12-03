@@ -1,9 +1,10 @@
-#extends InteractionComponent
+extends Node3D
 ## Interaction to use with Dialogue Manager Addon for Godot Engine 4
 ## Installation Instructions:
 ## 1. Install Dialogue Manager
-## 2. Uncomment everything below the dotted lines (Ctrl + K)
-## 3. Add the Dialogue Manager Interaction component to your object and assing the correct dialogue resource.
+## 2. Extend InteractionComponent and uncomment the example below.
+## 3. Add the Dialogue Manager Interaction component to your object and assing the correct dialogue
+## resource.
 ## ............................................................................
 #
 #@export var dialogue_resource : DialogueResource
@@ -31,7 +32,8 @@
 #
 #player_interaction_component.get_parent().toggled_interface.emit(true)
 #if !player_interaction_component.get_parent().menu_pressed.is_connected(abort_dialogue):
-#player_interaction_component.get_parent().menu_pressed.connect(abort_dialogue) #Connecting input action menu to close function.
+# player_interaction_component.get_parent().menu_pressed.connect(abort_dialogue) #Connecting input
+# action menu to close function.
 #DialogueManager.show_dialogue_balloon(dialogue_resource, dialogue_cue)
 #DialogueManager.dialogue_ended.connect(stop_dialogue)
 #

@@ -8,11 +8,13 @@ extends TabContainer
 @export var nodes_to_focus: Array[Control]
 
 @export_group("Inventory Settings")
-## If one of the tabs is a Cogito Inventory, set the tab index here. This makes sure that gamepad focus is set on an inventory slot. Leave empty if no inventory is present.
+## If one of the tabs is a Cogito Inventory, set the tab index here. This makes sure that gamepad
+## focus is set on an inventory slot. Leave empty if no inventory is present.
 @export var tab_index_of_inventory: int
 @export var inventory_interface_reference: Control
 @export_group("Input Bindings Settings")
-## If one of the tabs is a Cogito Inventory, set the tab index here. This makes sure that gamepad focus is set on an inventory slot. Leave empty if no inventory is present.
+## If one of the tabs is a Cogito Inventory, set the tab index here. This makes sure that gamepad
+## focus is set on an inventory slot. Leave empty if no inventory is present.
 @export var tab_index_of_bindings: int
 @export var bindings_container_node: Control
 
@@ -63,7 +65,8 @@ func _input(event):
 			inventory_interface_reference.inventory_ui.slot_array[0].grab_focus.call_deferred()
 			return
 
-		# When navigating to an input bindings tab, this makes sure that the first remap entry grabs focus.
+		# When navigating to an input bindings tab, this makes sure that the first remap entry grabs
+		# focus.
 		if (
 			InputHelper.device_index != -1
 			and bindings_container_node != null
@@ -78,9 +81,8 @@ func _input(event):
 				)
 				temp_button.grab_focus.call_deferred()
 				return
-			else:
-				CogitoGlobals.debug_log(true, "tab_menu.gd", "first_input_bind_button was null.")
-				return
+			CogitoGlobals.debug_log(true, "tab_menu.gd", "first_input_bind_button was null.")
+			return
 
 		# If no special case is found, grab focus on whats set in the nodes_to_focus Control array:
 		if nodes_to_focus[current_tab]:
@@ -105,7 +107,8 @@ func find_input_bind_focus_node() -> Button:
 	return null
 
 
-# Processing gamepad inputo to switch back and forth between player inventory and external inventory focus
+# Processing gamepad inputo to switch back and forth between player inventory and external inventory
+# focus
 func process_input_for_external_inventory_screen(event: InputEvent) -> void:
 	if (event.is_action_pressed("ui_next_tab")) or (event.is_action_pressed("ui_prev_tab")):
 		if focus_currently_on_external_inventory:

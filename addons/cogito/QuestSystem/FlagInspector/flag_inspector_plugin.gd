@@ -1,12 +1,14 @@
 ## Inspector helper plugin to show flag names in a dropdown when setting the flag_name
 ## property in either a CogitoFlag resource or CogitoQuestUpdater node.
-## Adapted from the Godot State Charts event inspector plugin but with the refactor part trimmed out.
+## Adapted from the Godot State Charts event inspector plugin but with the refactor part trimmed
+## out.
 @tool
 extends EditorInspectorPlugin
 
 # The UI control for handling the flag list
 const FlagDropdown = preload("flag_dropdown.gd")
-# The utility script for fetching flags present in CogitoQuestUpdaters and CogitoQuest resource files
+# The utility script for fetching flags present in CogitoQuestUpdaters and CogitoQuest resource
+# files
 const FlagFetcher = preload("flag_fetcher.gd")
 
 
@@ -25,7 +27,6 @@ func _can_handle(_object) -> bool:
 func inspected_type_check(object: Object):
 	if not object:
 		return false
-	var script: Script = object.get_script()
 	return object is BooleanFlag or object is NumericFlag or object is WorldFlag
 
 
@@ -50,5 +51,4 @@ func _parse_property(object, type, name, _hint_type, _hint_string, _usage_flags,
 		# Inform the editor to remove the default property editor for
 		# this property type.
 		return true
-	else:
-		return false
+	return false

@@ -1,7 +1,12 @@
+# gdlint: disable=max-file-lines,max-public-methods
+# 2.0a: split this file
+## This class handles systeminc properties. Needs to be attached to a CogitoObject to work properly.
+## For proper processing, said Object needs to have a signal hooked up to call
+## check_for_systemic_interactions(collider).
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoProperties.svg")
-extends Node3D
-## This class handles systeminc properties. Needs to be attached to a CogitoObject to work properly. For proper processing, said Object needs to have a signal hooked up to call check_for_systemic_interactions(collider).
 class_name CogitoProperties
+
+extends Node3D
 
 ## Presentation-only notification after a network sample, including silent interest entry.
 signal replica_updated
@@ -26,15 +31,18 @@ signal has_been_poisoned
 signal has_been_cured
 ## Emitted when an element was applied through apply_element() (after resistances).
 signal element_applied(element: Element, amount: float, source: Node)
-## Emitted when two elements react with each other, e.g. &"steam" (fire on wet), &"douse" (water on fire),
+## Emitted when two elements react with each other, e.g. &"steam" (fire on wet), &"douse" (water on
+## fire),
 ## &"freeze" (cold on wet), &"thaw" (fire on frozen), &"quench" (cold on fire).
 signal reaction_triggered(reaction: StringName)
 ## Emitted when a burning object ran out of fuel (see fuel and burn_out_result).
 signal burned_out
-## Emitted when deal_elemental_damage() dealt damage to the object (after resistances), with its element.
+## Emitted when deal_elemental_damage() dealt damage to the object (after resistances), with its
+## element.
 signal elemental_damage_taken(amount: float, element: Element, source: Node)
 ## Emitted after apply_element_save_data() restored the element states from a save.
-## The single state signals (has_ignited, ...) are not emitted by a restore, so listeners refresh on this one.
+## The single state signals (has_ignited, ...) are not emitted by a restore, so listeners refresh on
+## this one.
 signal element_state_restored
 
 ## Elements used for buildup, reactions, resistances and damage types.
@@ -64,12 +72,35 @@ enum MaterialProperties {
 	SOFT = 1,
 }
 
-## Bitflag for elemental properties. Gets handled when a collision calls "check_for_systemic_interactions(collider)".
+## Interval of heat radiation ticks, in seconds.
+const HEAT_TICK := 0.25
+
+## Meta key used to tag spawned VFX with the state that spawned them, so clearing one state keeps
+## the others.
+const VFX_KIND_META := &"cogito_vfx_kind"
+const VFX_FIRE := &"fire"
+const VFX_WET := &"wet"
+const VFX_ELECTRIC := &"electric"
+const VFX_CHILLED := &"chilled"
+const VFX_FROZEN := &"frozen"
+const VFX_POISONED := &"poisoned"
+const VFX_CHARRED := &"charred"
+
+## Group of nodes whose element states are saved with the scene (see
+## CogitoSceneManager.save_scene_state()).
+const ELEMENT_STATE_GROUP := &"cogito_element_state"
+## Version of the dictionary returned by get_element_save_data().
+const ELEMENT_SAVE_VERSION := 1
+
+## Bitflag for elemental properties. Gets handled when a collision calls
+## "check_for_systemic_interactions(collider)".
 @export_flags("CONDUCTIVE", "FLAMABLE", "WET") var elemental_properties: int = 0
-## Bitflag for material properites. Gets handled when a projectile or similar damage call applies. SOFT materials can get damaged by SOFT projectiles.
+## Bitflag for material properites. Gets handled when a projectile or similar damage call applies.
+## SOFT materials can get damaged by SOFT projectiles.
 @export_flags("SOFT") var material_properties: int = 0
 
-## Time it takes for a property state change to happen. E.g. an object only ignites if exposed to fire for at least 1 second.
+## Time it takes for a property state change to happen. E.g. an object only ignites if exposed to
+## fire for at least 1 second.
 @export var reaction_threshold_time: float = 1.0
 ## The maximum amount of spawned vfx. Lower this to reduce potential performance issues.
 @export var max_spawned_vfx: int = 5
@@ -81,13 +112,15 @@ enum MaterialProperties {
 @export var burn_damage_amount: float
 ## Interval the burn damage is applied in seconds.
 @export var burn_damage_interval: float = 1.0
-## FIRE damage per second dealt to the object while it burns. Unlike burn_damage_amount it goes through
+## FIRE damage per second dealt to the object while it burns. Unlike burn_damage_amount it goes
+## through
 ## deal_elemental_damage(), so it reaches HitboxComponents and players and keeps its damage type.
 ## Ticks with state_damage_interval.
 @export var fire_damage_per_second: float = 0.0
 
 @export_group("Heat and Fuel")
-## Radius in meters in which a burning object heats up its surroundings, so fire can spread. 0 = off.
+## Radius in meters in which a burning object heats up its surroundings, so fire can spread. 0 =
+## off.
 @export var heat_radius: float = 0.0
 ## FIRE buildup per second applied to everything inside heat_radius while burning.
 ## Has to be higher than the neighbours' buildup_decay_per_second to ignite them.
@@ -118,22 +151,26 @@ enum MaterialProperties {
 @export var wet_shock_damage_multiplier: float = 1.5
 
 @export_group("Cold and Poison")
-## Seconds a chill of one buildup_threshold lasts. While chilled the COLD level decays at buildup_threshold / chill_time.
+## Seconds a chill of one buildup_threshold lasts. While chilled the COLD level decays at
+## buildup_threshold / chill_time.
 @export var chill_time: float = 5.0
 ## Seconds a freeze caused by buildup lasts before it thaws by itself. 0 = never thaws by itself.
 ## Objects frozen with freeze() stay frozen until thaw() or fire.
 @export var freeze_time: float = 15.0
 ## COLD damage per second dealt to the object while it is chilled or frozen.
 @export var cold_damage_per_second: float = 0.0
-## While frozen, incoming COLD refreshes the freeze (adds to the COLD level). Turn off for actors (CogitoActorElements does)
-## so they can struggle free inside a cold source: COLD applied to a frozen object is then ignored and the freeze only
+## While frozen, incoming COLD refreshes the freeze (adds to the COLD level). Turn off for actors
+## (CogitoActorElements does)
+## so they can struggle free inside a cold source: COLD applied to a frozen object is then ignored
+## and the freeze only
 ## wears off (freeze_time), melts (fire) or is struggled away.
 @export var frozen_absorbs_cold: bool = true
 ## Seconds one buildup_threshold of poison lasts while poisoned.
 @export var poison_time: float = 10.0
 ## POISON damage per second dealt to the object while it is poisoned.
 @export var poison_damage_per_second: float = 2.0
-## Interval of cold and poison damage ticks in seconds. Damage per tick = damage per second * interval.
+## Interval of cold and poison damage ticks in seconds. Damage per tick = damage per second *
+## interval.
 @export var state_damage_interval: float = 1.0
 
 @export_group("Resistances")
@@ -160,7 +197,8 @@ enum MaterialProperties {
 @export var spawn_on_frozen: PackedScene
 ## PackedScene of VFX etc that gets spawned when object gets poisoned.
 @export var spawn_on_poisoned: PackedScene
-## PackedScene of VFX etc that gets spawned when the object burns out as CHAR. It stays for good and is never cleared.
+## PackedScene of VFX etc that gets spawned when the object burns out as CHAR. It stays for good and
+## is never cleared.
 @export var spawn_on_charred: PackedScene
 
 @export_group("Audio")
@@ -170,7 +208,8 @@ enum MaterialProperties {
 @export var audio_extinguishing: AudioStream
 
 @export_group("Debuging")
-## If turned on, this object will print log messages (only if the global is_logging is turned on as well!)
+## If turned on, this object will print log messages (only if the global is_logging is turned on as
+## well!)
 @export var is_logging: bool = true
 
 ## True for a presentation copy bound to a remote authority.
@@ -187,7 +226,8 @@ var is_chilled: bool = false
 var is_frozen: bool = false
 var is_poisoned: bool = false
 ## Runtime flag, not exported. While true, COLD can chill the object but never freeze it
-## (a wet chilled object just stays chilled). CogitoActorElements sets it for a while after a freeze ended.
+## (a wet chilled object just stays chilled). CogitoActorElements sets it for a while after a freeze
+## ended.
 var freeze_immune: bool = false
 ## True after the object burned out with BurnOutResult.CHAR.
 var is_charred: bool = false
@@ -198,14 +238,18 @@ var reaction_bodies: Array[Node3D]  #Used to keep track of bodies with systemic 
 
 ## Current buildup per element (Element -> float). Read with get_element_level().
 var element_levels: Dictionary = {}
+
+## Seconds of burning left (only used when fuel >= 0).
+var fuel_remaining: float = -1.0
+
 ## Elements whose state was caused by buildup and wears off by itself (Element -> true).
 ## States set directly (contact, on ready, set_on_fire() etc.) are sustained and don't wear off.
 var _timed_states: Dictionary = {}
-## Seconds of burning left (only used when fuel >= 0).
-var fuel_remaining: float = -1.0
+
 var _heat_sensor: Area3D = null
 var _heat_tick: float = 0.0
-## COLD buildup against a fire (separate from the FIRE level). Reaching buildup_threshold puts the fire out.
+## COLD buildup against a fire (separate from the FIRE level). Reaching buildup_threshold puts the
+## fire out.
 var _cold_vs_fire: float = 0.0
 ## Whether the wetness an object had before freezing was sustained (and has to be restored as such).
 var _frozen_wet_sustained: bool = false
@@ -213,24 +257,6 @@ var _rigid_freeze_before: bool = false
 var _state_tick: float = 0.0
 var _replica_clock_offset := 0.0
 var _authored_elemental_properties := 0
-
-## Interval of heat radiation ticks, in seconds.
-const HEAT_TICK := 0.25
-
-## Meta key used to tag spawned VFX with the state that spawned them, so clearing one state keeps the others.
-const VFX_KIND_META := &"cogito_vfx_kind"
-const VFX_FIRE := &"fire"
-const VFX_WET := &"wet"
-const VFX_ELECTRIC := &"electric"
-const VFX_CHILLED := &"chilled"
-const VFX_FROZEN := &"frozen"
-const VFX_POISONED := &"poisoned"
-const VFX_CHARRED := &"charred"
-
-## Group of nodes whose element states are saved with the scene (see CogitoSceneManager.save_scene_state()).
-const ELEMENT_STATE_GROUP := &"cogito_element_state"
-## Version of the dictionary returned by get_element_save_data().
-const ELEMENT_SAVE_VERSION := 1
 
 @onready var damage_timer: Timer = $DamageTimer
 @onready var reaction_timer: Timer = $ReactionTimer
@@ -553,7 +579,8 @@ func extinguish(play_sound: bool = true):
 	has_been_extinguished.emit()
 
 
-## Frees spawned VFX. With a kind (VFX_FIRE, VFX_WET, VFX_ELECTRIC, VFX_CHILLED, ...) only that state's VFX are cleared.
+## Frees spawned VFX. With a kind (VFX_FIRE, VFX_WET, VFX_ELECTRIC, VFX_CHILLED, ...) only that
+## state's VFX are cleared.
 func clear_spawned_effects(kind: StringName = &""):
 	var kept: Array[Node] = []
 	for node in spawned_effects:
@@ -662,8 +689,6 @@ func recheck_systemic_reactions():
 
 
 #region Elements: buildup, reactions, resistances
-
-
 ## Wet objects conduct electricity like CONDUCTIVE ones. Frozen objects don't conduct.
 func can_conduct() -> bool:
 	if is_frozen:
@@ -677,20 +702,21 @@ func get_element_level(element: Element) -> float:
 
 ## Resistance in percent for an element (see the Resistances export group).
 func get_resistance(element: Element) -> float:
+	var resistance := 0.0
 	match element:
 		Element.FIRE:
-			return resist_fire
+			resistance = resist_fire
 		Element.COLD:
-			return resist_cold
+			resistance = resist_cold
 		Element.SHOCK:
-			return resist_shock
+			resistance = resist_shock
 		Element.WATER:
-			return resist_water
+			resistance = resist_water
 		Element.POISON:
-			return resist_poison
+			resistance = resist_poison
 		Element.PHYSICAL:
-			return resist_physical
-	return 0.0
+			resistance = resist_physical
+	return resistance
 
 
 ## Multiplier applied to element buildup: 100% resistance = 0, -100% = 2.
@@ -707,7 +733,8 @@ func get_damage_multiplier(element: Element) -> float:
 
 
 ## Exposes this object to an element. Amount is measured in buildup_threshold units:
-## reaching the threshold ignites, wets, electrifies, chills (freezes if wet) or poisons the object. States caused this way wear off
+## reaching the threshold ignites, wets, electrifies, chills (freezes if wet) or poisons the object.
+## States caused this way wear off
 ## (wetness dries, applied charge runs out); a fire keeps burning until extinguished.
 ## Returns the amount that was actually applied after resistances and reactions.
 func apply_element(element: Element, amount: float, source: Node = null) -> float:
@@ -738,7 +765,8 @@ func apply_element(element: Element, amount: float, source: Node = null) -> floa
 
 ## Deals damage of an element to a target, scaled by the target's resistances and states.
 ## Works with anything that has a damage_received signal (CogitoObject, CogitoNPC, ...) or a
-## receive_elemental_damage(amount, element, source, hit_direction, hit_position) method (e.g. CogitoPlayer),
+## receive_elemental_damage(amount, element, source, hit_direction, hit_position) method (e.g.
+## CogitoPlayer),
 ## which gets the damage type too. Returns the damage that was dealt.
 static func deal_elemental_damage(
 	target: Node,
@@ -775,7 +803,8 @@ static func deal_elemental_damage(
 	return amount
 
 
-## Applies an element to any node: its CogitoProperties, or its own apply_element() (e.g. CogitoElementArea).
+## Applies an element to any node: its CogitoProperties, or its own apply_element() (e.g.
+## CogitoElementArea).
 ## Returns the amount that was actually applied.
 static func apply_element_to(
 	target: Node, element: Element, amount: float, source: Node = null
@@ -823,7 +852,7 @@ func burn_out():
 			)
 			return
 		# Lets a save remember that the object is gone, also when it isn't a Persist node.
-		CogitoSceneManager.register_destroyed_node(get_parent())
+		CogitoSceneManager._register_destroyed_node(get_parent())
 		get_parent().queue_free()
 
 
@@ -984,7 +1013,8 @@ func _warm_up() -> void:
 	has_warmed_up.emit()
 
 
-## Freezes a wet object and keeps it frozen until thaw() or fire. Does nothing if the object isn't wet.
+## Freezes a wet object and keeps it frozen until thaw() or fire. Does nothing if the object isn't
+## wet.
 func freeze() -> void:
 	if network_replica:
 		return
@@ -1049,8 +1079,10 @@ func thaw() -> void:
 	_update_processing()
 
 
-## Lowers the buildup of an element, e.g. a frozen actor struggling free (see CogitoActorElements.struggle()).
-## When the level runs out the state ends as if it had worn off: a frozen object thaws (and is wet again),
+## Lowers the buildup of an element, e.g. a frozen actor struggling free (see
+## CogitoActorElements.struggle()).
+## When the level runs out the state ends as if it had worn off: a frozen object thaws (and is wet
+## again),
 ## a chill warms up, poison ends. Returns the new level.
 func reduce_element(element: Element, amount: float) -> float:
 	if network_replica or amount <= 0.0:
@@ -1122,10 +1154,11 @@ func _is_decaying(element: Element) -> bool:
 		Element.SHOCK:
 			return !is_electric or _timed_states.has(Element.SHOCK)
 		Element.COLD:
-			if is_frozen:
-				return _timed_states.has(Element.COLD) and freeze_time > 0.0
-			if is_chilled:
-				return chill_time > 0.0
+			return (
+				(_timed_states.has(Element.COLD) and freeze_time > 0.0)
+				if is_frozen
+				else (not is_chilled or chill_time > 0.0)
+			)
 		Element.POISON:
 			if is_poisoned:
 				return poison_time > 0.0
@@ -1249,9 +1282,8 @@ func _on_level_depleted(element: Element) -> void:
 
 #endregion
 
+
 #region Saving
-
-
 ## Returns the runtime element state as a dictionary of plain values (safe for resources and JSON),
 ## so apply_element_save_data() can continue it after a load.
 func get_element_save_data() -> Dictionary:
@@ -1295,8 +1327,10 @@ func reset_element_state() -> void:
 	)
 
 
-## Restores element states saved with get_element_save_data(). States, levels and timers continue where they were.
-## Nothing reacts to the restore: no reactions, damage, burn out or state signals, only element_state_restored.
+## Restores element states saved with get_element_save_data(). States, levels and timers continue
+## where they were.
+## Nothing reacts to the restore: no reactions, damage, burn out or state signals, only
+## element_state_restored.
 func apply_element_save_data(data: Dictionary) -> void:
 	if network_replica:
 		return

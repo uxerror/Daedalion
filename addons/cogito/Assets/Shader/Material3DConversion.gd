@@ -1,7 +1,8 @@
-extends BaseMaterial3D
 class_name Material3DConversion
 
-const shader_names = {
+extends BaseMaterial3D
+
+const SHADER_NAMES = {
 	"albedo_color": "albedo",
 	"metallic_specular": "specular",
 	"roughness": "roughness",
@@ -82,14 +83,14 @@ static func convert_to_shadermat(
 	shader_mat.cache(mat)
 	shader_mat.shader = Shader.new()
 	shader_mat.shader.code = create_shader_code(mat, injected_vars, injected_vertex)
-	for property in shader_names:
+	for property in SHADER_NAMES:
 		if property == "texture_names":
-			for texture in shader_names[property]:
+			for texture in SHADER_NAMES[property]:
 				shader_mat.set_shader_parameter(
-					shader_names[property][texture], mat.get_texture(texture)
+					SHADER_NAMES[property][texture], mat.get_texture(texture)
 				)
 		else:
-			shader_mat.set_shader_parameter(shader_names[property], mat.get(property))
+			shader_mat.set_shader_parameter(SHADER_NAMES[property], mat.get(property))
 
 	return shader_mat
 
@@ -97,7 +98,8 @@ static func convert_to_shadermat(
 static func write_texture_channel(
 	var_name: String, texture_channel: TextureChannel, prefix = "uniform"
 ):
-	# fun fact: Godot engine (as of right now) does not do these correctly, and implementation varies per feature. Yay. *sigh*
+	# fun fact: Godot engine (as of right now) does not do these correctly, and implementation varies
+	# per feature. Yay. *sigh*
 	var code = prefix + " vec4 " + var_name + " = vec4("
 	match texture_channel:
 		TEXTURE_CHANNEL_RED:
@@ -310,7 +312,10 @@ static func create_shader_code(
 		code += write_texture_channel("refraction_texture_channel", mat.refraction_texture_channel)
 
 	if mat.get_feature(FEATURE_REFRACTION):
-		code += "uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, filter_linear_mipmap;"
+		code += (
+			"uniform sampler2D screen_texture : hint_screen_texture, repeat_disable, "
+			+ "filter_linear_mipmap;"
+		)
 
 	if mat.proximity_fade_enabled:
 		code += "uniform sampler2D depth_texture : hint_depth_texture, repeat_disable, filter_nearest;"
@@ -404,7 +409,10 @@ static func create_shader_code(
 	code += "void vertex() {\n"
 	if mat.get_flag(FLAG_SRGB_VERTEX_COLOR):
 		code += "	if (!OUTPUT_IS_SRGB) {\n"
-		code += "		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));\n"
+		code += (
+			"		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)), vec3(2.4)), "
+			+ "COLOR.rgb * (1.0 / 12.92), lessThan(COLOR.rgb, vec3(0.04045)));\n"
+		)
 		code += "	}\n"
 
 	if mat.get_flag(FLAG_USE_POINT_SIZE):
@@ -420,26 +428,56 @@ static func create_shader_code(
 		BILLBOARD_DISABLED:
 			pass
 		BILLBOARD_ENABLED:
-			code += "	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(MAIN_CAM_INV_VIEW_MATRIX[0], MAIN_CAM_INV_VIEW_MATRIX[1], MAIN_CAM_INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);\n"
+			code += (
+				"	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(MAIN_CAM_INV_VIEW_MATRIX[0], "
+				+ "MAIN_CAM_INV_VIEW_MATRIX[1], MAIN_CAM_INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);\n"
+			)
 			if mat.get_flag(FLAG_BILLBOARD_KEEP_SCALE):
-				code += "	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				code += (
+					"	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, "
+					+ "0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, "
+					+ "length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				)
 			code += "	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);\n"
 		BILLBOARD_FIXED_Y:
-			code += "	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(cross(vec3(0.0, 1.0, 0.0), MAIN_CAM_INV_VIEW_MATRIX[2].xyz)), 0.0), vec4(0.0, 1.0, 0.0, 0.0), vec4(normalize(cross(MAIN_CAM_INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0), MODEL_MATRIX[3]);\n"
+			code += (
+				"	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(vec4(normalize(cross(vec3(0.0, 1.0, 0.0), "
+				+ "MAIN_CAM_INV_VIEW_MATRIX[2].xyz)), 0.0), vec4(0.0, 1.0, 0.0, 0.0), "
+				+ "vec4(normalize(cross(MAIN_CAM_INV_VIEW_MATRIX[0].xyz, vec3(0.0, 1.0, 0.0))), 0.0), "
+				+ "MODEL_MATRIX[3]);\n"
+			)
 			if mat.get_flag(FLAG_BILLBOARD_KEEP_SCALE):
-				code += "	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				code += (
+					"	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, "
+					+ "0.0), vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, "
+					+ "length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				)
 			code += "	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);\n"
 		BILLBOARD_PARTICLES:
-			code += "	mat4 mat_world = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]) ,normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);\n"
-			code += "	mat_world = mat_world * mat4(vec4(cos(INSTANCE_CUSTOM.x), -sin(INSTANCE_CUSTOM.x), 0.0, 0.0), vec4(sin(INSTANCE_CUSTOM.x), cos(INSTANCE_CUSTOM.x), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+			code += (
+				"	mat4 mat_world = mat4(normalize(INV_VIEW_MATRIX[0]), normalize(INV_VIEW_MATRIX[1]) ,"
+				+ "normalize(INV_VIEW_MATRIX[2]), MODEL_MATRIX[3]);\n"
+			)
+			code += (
+				"	mat_world = mat_world * mat4(vec4(cos(INSTANCE_CUSTOM.x), -sin(INSTANCE_CUSTOM.x), 0.0, "
+				+ "0.0), vec4(sin(INSTANCE_CUSTOM.x), cos(INSTANCE_CUSTOM.x), 0.0, 0.0), vec4(0.0, 0.0, 1.0, "
+				+ "0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+			)
 			code += "	MODELVIEW_MATRIX = VIEW_MATRIX * mat_world;\n"
 			if mat.get_flag(FLAG_BILLBOARD_KEEP_SCALE):
-				code += "	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				code += (
+					"	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, "
+					+ "0.0),vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, "
+					+ "length(MODEL_MATRIX[2].xyz), 0.0), vec4(0.0, 0.0, 0.0, 1.0));\n"
+				)
 			code += "	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);\n"
 
 			code += "	float h_frames = float(particles_anim_h_frames);\n"
 			code += "	float v_frames = float(particles_anim_v_frames);\n"
-			code += "	float particle_total_frames = float(particles_anim_h_frames * particles_anim_v_frames);\n"
+			code += (
+				"	float particle_total_frames = float(particles_anim_h_frames * "
+				+ "particles_anim_v_frames);\n"
+			)
 			code += "	float particle_frame = floor(INSTANCE_CUSTOM.z * float(particle_total_frames));\n"
 			code += "	if (!particles_anim_loop) {\n"
 			code += "		particle_frame = clamp(particle_frame, 0.0, particle_total_frames - 1.0);\n"
@@ -447,7 +485,10 @@ static func create_shader_code(
 			code += "		particle_frame = mod(particle_frame, particle_total_frames);\n"
 			code += "	}\n"
 			code += "	UV /= vec2(h_frames, v_frames);\n"
-			code += "	UV += vec2(mod(particle_frame, h_frames) / h_frames, floor((particle_frame + 0.5) / h_frames) / v_frames);\n"
+			code += (
+				"	UV += vec2(mod(particle_frame, h_frames) / h_frames, floor((particle_frame + 0.5) / "
+				+ "h_frames) / v_frames);\n"
+			)
 
 	if mat.get_flag(FLAG_FIXED_SIZE):
 		code += "	if (PROJECTION_MATRIX[3][3] != 0.0) {\n"
@@ -491,7 +532,10 @@ static func create_shader_code(
 	if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
 		if mat.get_flag(FLAG_UV1_USE_WORLD_TRIPLANAR):
 			code += "	uv1_power_normal=pow(abs(normal),vec3(uv1_blend_sharpness));\n"
-			code += "	uv1_triplanar_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0f)).xyz * uv1_scale + uv1_offset;\n"
+			code += (
+				"	uv1_triplanar_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0f)).xyz * uv1_scale + "
+				+ "uv1_offset;\n"
+			)
 		else:
 			code += "	uv1_power_normal=pow(abs(NORMAL),vec3(uv1_blend_sharpness));\n"
 			code += "	uv1_triplanar_pos = VERTEX * uv1_scale + uv1_offset;\n"
@@ -501,7 +545,10 @@ static func create_shader_code(
 	if mat.get_flag(FLAG_UV2_USE_TRIPLANAR):
 		if mat.get_flag(FLAG_UV2_USE_WORLD_TRIPLANAR):
 			code += "	uv2_power_normal=pow(abs(mat3(MODEL_MATRIX) * NORMAL), vec3(uv2_blend_sharpness));\n"
-			code += "	uv2_triplanar_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0f)).xyz * uv2_scale + uv2_offset;\n"
+			code += (
+				"	uv2_triplanar_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0f)).xyz * uv2_scale + "
+				+ "uv2_offset;\n"
+			)
 		else:
 			code += "	uv2_power_normal=pow(abs(NORMAL), vec3(uv2_blend_sharpness));\n"
 			code += "	uv2_triplanar_pos = VERTEX * uv2_scale + uv2_offset;\n"
@@ -545,10 +592,16 @@ static func create_shader_code(
 
 	if mat.get_feature(FEATURE_HEIGHT_MAPPING) && !mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
 		code += "	{\n"
-		code += "		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));\n"
+		code += (
+			"		vec3 view_dir = normalize(normalize(-VERTEX + EYE_OFFSET) * mat3(TANGENT * "
+			+ "heightmap_flip.x, -BINORMAL * heightmap_flip.y, NORMAL));\n"
+		)
 
 		if mat.heightmap_deep_parallax:
-			code += "		float num_layers = mix(float(heightmap_max_layers),float(heightmap_min_layers), abs(dot(vec3(0.0, 0.0, 1.0), view_dir)));\n"
+			code += (
+				"		float num_layers = mix(float(heightmap_max_layers),float(heightmap_min_layers), "
+				+ "abs(dot(vec3(0.0, 0.0, 1.0), view_dir)));\n"
+			)
 			code += "		float layer_depth = 1.0 / num_layers;\n"
 			code += "		float current_layer_depth = 0.0;\n"
 			code += "		vec2 P = view_dir.xy * heightmap_scale * 0.01;\n"
@@ -570,9 +623,15 @@ static func create_shader_code(
 			code += "		vec2 prev_ofs = ofs + delta;\n"
 			code += "		float after_depth  = depth - current_depth;\n"
 			if mat.get_flag(FLAG_INVERT_HEIGHTMAP):
-				code += "		float before_depth = texture(texture_heightmap, prev_ofs).r - current_depth + layer_depth;\n"
+				code += (
+					"		float before_depth = texture(texture_heightmap, prev_ofs).r - current_depth + "
+					+ "layer_depth;\n"
+				)
 			else:
-				code += "		float before_depth = (1.0 - texture(texture_heightmap, prev_ofs).r) - current_depth + layer_depth;\n"
+				code += (
+					"		float before_depth = (1.0 - texture(texture_heightmap, prev_ofs).r) - current_depth + "
+					+ "layer_depth;\n"
+				)
 			code += "		float weight = after_depth / (after_depth - before_depth);\n"
 			code += "		ofs = mix(ofs, prev_ofs, weight);\n"
 
@@ -593,13 +652,20 @@ static func create_shader_code(
 		code += "	vec4 albedo_tex = texture(texture_albedo, POINT_COORD);\n"
 	else:
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec4 albedo_tex = triplanar_texture(texture_albedo, uv1_power_normal, uv1_triplanar_pos);\n"
+			code += (
+				"	vec4 albedo_tex = triplanar_texture(texture_albedo, uv1_power_normal, "
+				+ "uv1_triplanar_pos);\n"
+			)
 		else:
 			code += "	vec4 albedo_tex = texture(texture_albedo, base_uv);\n"
 
 	if mat.get_flag(FLAG_ALBEDO_TEXTURE_MSDF):
 		code += "	{\n"
-		code += "		albedo_tex.rgb = mix(vec3(1.0 + 0.055) * pow(albedo_tex.rgb, vec3(1.0 / 2.4)) - vec3(0.055), vec3(12.92) * albedo_tex.rgb.rgb, lessThan(albedo_tex.rgb, vec3(0.0031308)));\n"
+		code += (
+			"		albedo_tex.rgb = mix(vec3(1.0 + 0.055) * pow(albedo_tex.rgb, vec3(1.0 / 2.4)) - "
+			+ "vec3(0.055), vec3(12.92) * albedo_tex.rgb.rgb, lessThan(albedo_tex.rgb, "
+			+ "vec3(0.0031308)));\n"
+		)
 		code += "		vec2 msdf_size = vec2(msdf_pixel_range) / vec2(textureSize(texture_albedo, 0));\n"
 		if mat.get_flag(FLAG_USE_POINT_SIZE):
 			code += "		vec2 dest_size = vec2(1.0) / fwidth(POINT_COORD);\n"
@@ -611,7 +677,10 @@ static func create_shader_code(
 		code += "		float px_size = max(0.5 * dot(msdf_size, dest_size), 1.0);\n"
 		code += "		float d = msdf_median(albedo_tex.r, albedo_tex.g, albedo_tex.b, albedo_tex.a) - 0.5;\n"
 		code += "		if (msdf_outline_size > 0.0) {\n"
-		code += "			float cr = clamp(msdf_outline_size, 0.0, msdf_pixel_range / 2.0) / msdf_pixel_range;\n"
+		code += (
+			"			float cr = clamp(msdf_outline_size, 0.0, msdf_pixel_range / 2.0) / "
+			+ "msdf_pixel_range;\n"
+		)
 		code += "			albedo_tex.a = clamp((d + cr) * px_size, 0.0, 1.0);\n"
 		code += "		} else {\n"
 		code += "			albedo_tex.a = clamp(d * px_size + 0.5, 0.0, 1.0);\n"
@@ -619,28 +688,43 @@ static func create_shader_code(
 		code += "		albedo_tex.rgb = vec3(1.0);\n"
 		code += "	}\n"
 	elif mat.get_flag(FLAG_ALBEDO_TEXTURE_FORCE_SRGB):
-		code += "	albedo_tex.rgb = mix(pow((albedo_tex.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)),vec3(2.4)),albedo_tex.rgb.rgb * (1.0 / 12.92),lessThan(albedo_tex.rgb,vec3(0.04045)));\n"
+		code += (
+			"	albedo_tex.rgb = mix(pow((albedo_tex.rgb + vec3(0.055)) * (1.0 / (1.0 + 0.055)),"
+			+ "vec3(2.4)),albedo_tex.rgb.rgb * (1.0 / 12.92),lessThan(albedo_tex.rgb,vec3(0.04045)));\n"
+		)
 
 	if mat.get_flag(FLAG_ALBEDO_FROM_VERTEX_COLOR):
 		code += "	albedo_tex *= COLOR;\n"
 	code += "	ALBEDO = albedo.rgb * albedo_tex.rgb;\n"
 
 	if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-		code += "	float metallic_tex = dot(triplanar_texture(texture_metallic,uv1_power_normal,uv1_triplanar_pos),metallic_texture_channel);\n"
+		code += (
+			"	float metallic_tex = dot(triplanar_texture(texture_metallic,uv1_power_normal,"
+			+ "uv1_triplanar_pos),metallic_texture_channel);\n"
+		)
 	else:
 		code += "	float metallic_tex = dot(texture(texture_metallic,base_uv),metallic_texture_channel);\n"
 	code += "	METALLIC = metallic_tex * metallic;\n"
 
 	if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-		code += "	float roughness_tex = dot(triplanar_texture(texture_roughness,uv1_power_normal,uv1_triplanar_pos),roughness_texture_channel);\n"
+		code += (
+			"	float roughness_tex = dot(triplanar_texture(texture_roughness,uv1_power_normal,"
+			+ "uv1_triplanar_pos),roughness_texture_channel);\n"
+		)
 	else:
-		code += "	float roughness_tex = dot(texture(texture_roughness,base_uv),roughness_texture_channel);\n"
+		code += (
+			"	float roughness_tex = dot(texture(texture_roughness,base_uv),"
+			+ "roughness_texture_channel);\n"
+		)
 	code += "	ROUGHNESS = roughness_tex * roughness;\n"
 	code += "	SPECULAR = specular;\n"
 
 	if mat.get_feature(FEATURE_NORMAL_MAPPING):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	NORMAL_MAP = triplanar_texture(texture_normal,uv1_power_normal,uv1_triplanar_pos).rgb;\n"
+			code += (
+				"	NORMAL_MAP = triplanar_texture(texture_normal,uv1_power_normal,"
+				+ "uv1_triplanar_pos).rgb;\n"
+			)
 		else:
 			code += "	NORMAL_MAP = texture(texture_normal,base_uv).rgb;\n"
 		code += "	NORMAL_MAP_DEPTH = normal_scale;\n"
@@ -648,12 +732,18 @@ static func create_shader_code(
 	if mat.get_feature(FEATURE_EMISSION):
 		if mat.get_flag(FLAG_EMISSION_ON_UV2):
 			if mat.get_flag(FLAG_UV2_USE_TRIPLANAR):
-				code += "	vec3 emission_tex = triplanar_texture(texture_emission,uv2_power_normal,uv2_triplanar_pos).rgb;\n"
+				code += (
+					"	vec3 emission_tex = triplanar_texture(texture_emission,uv2_power_normal,"
+					+ "uv2_triplanar_pos).rgb;\n"
+				)
 			else:
 				code += "	vec3 emission_tex = texture(texture_emission,base_uv2).rgb;\n"
 		else:
 			if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-				code += "	vec3 emission_tex = triplanar_texture(texture_emission,uv1_power_normal,uv1_triplanar_pos).rgb;\n"
+				code += (
+					"	vec3 emission_tex = triplanar_texture(texture_emission,uv1_power_normal,"
+					+ "uv1_triplanar_pos).rgb;\n"
+				)
 			else:
 				code += "	vec3 emission_tex = texture(texture_emission,base_uv).rgb;\n"
 
@@ -666,18 +756,33 @@ static func create_shader_code(
 		if mat.get_feature(FEATURE_NORMAL_MAPPING):
 			code += "	vec3 unpacked_normal = NORMAL_MAP;\n"
 			code += "	unpacked_normal.xy = unpacked_normal.xy * 2.0 - 1.0;\n"
-			code += "	unpacked_normal.z = sqrt(max(0.0, 1.0 - dot(unpacked_normal.xy, unpacked_normal.xy)));\n"
-			code += "	vec3 ref_normal = normalize( mix(NORMAL,TANGENT * unpacked_normal.x + BINORMAL * unpacked_normal.y + NORMAL * unpacked_normal.z,NORMAL_MAP_DEPTH) );\n"
+			code += (
+				"	unpacked_normal.z = sqrt(max(0.0, 1.0 - dot(unpacked_normal.xy, "
+				+ "unpacked_normal.xy)));\n"
+			)
+			code += (
+				"	vec3 ref_normal = normalize( mix(NORMAL,TANGENT * unpacked_normal.x + BINORMAL * "
+				+ "unpacked_normal.y + NORMAL * unpacked_normal.z,NORMAL_MAP_DEPTH) );\n"
+			)
 		else:
 			code += "	vec3 ref_normal = NORMAL;\n"
 
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec2 ref_ofs = SCREEN_UV - ref_normal.xy * dot(triplanar_texture(texture_refraction,uv1_power_normal,uv1_triplanar_pos),refraction_texture_channel) * refraction;\n"
+			code += (
+				"	vec2 ref_ofs = SCREEN_UV - ref_normal.xy * dot(triplanar_texture(texture_refraction,"
+				+ "uv1_power_normal,uv1_triplanar_pos),refraction_texture_channel) * refraction;\n"
+			)
 		else:
-			code += "	vec2 ref_ofs = SCREEN_UV - ref_normal.xy * dot(texture(texture_refraction,base_uv),refraction_texture_channel) * refraction;\n"
+			code += (
+				"	vec2 ref_ofs = SCREEN_UV - ref_normal.xy * dot(texture(texture_refraction,base_uv),"
+				+ "refraction_texture_channel) * refraction;\n"
+			)
 
 		code += "	float ref_amount = 1.0 - albedo.a * albedo_tex.a;\n"
-		code += "	EMISSION += textureLod(screen_texture,ref_ofs,ROUGHNESS * 8.0).rgb * ref_amount * EXPOSURE;\n"
+		code += (
+			"	EMISSION += textureLod(screen_texture,ref_ofs,ROUGHNESS * 8.0).rgb * ref_amount * "
+			+ "EXPOSURE;\n"
+		)
 		code += "	ALBEDO *= 1.0 - ref_amount;\n"
 		code += "	ALPHA = 1.0;\n"
 
@@ -708,7 +813,10 @@ static func create_shader_code(
 		code += "	float depth_tex = textureLod(depth_texture,SCREEN_UV,0.0).r;\n"
 		code += "	vec4 world_pos = INV_PROJECTION_MATRIX * vec4(SCREEN_UV*2.0-1.0,depth_tex,1.0);\n"
 		code += "	world_pos.xyz/=world_pos.w;\n"
-		code += "	ALPHA*=clamp(1.0-smoothstep(world_pos.z+proximity_fade_distance,world_pos.z,VERTEX.z),0.0,1.0);\n"
+		code += (
+			"	ALPHA*=clamp(1.0-smoothstep(world_pos.z+proximity_fade_distance,world_pos.z,VERTEX.z),0.0,"
+			+ "1.0);\n"
+		)
 
 	if mat.distance_fade_mode != DISTANCE_FADE_DISABLED:
 		if (
@@ -723,7 +831,10 @@ static func create_shader_code(
 				code += "		float fade_distance = length(VERTEX);\n"
 
 			code += "		const vec3 magic = vec3(0.06711056, 0.00583715, 52.9829189);\n"
-			code += "		float fade = clamp(smoothstep(distance_fade_min, distance_fade_max, fade_distance), 0.0, 1.0);\n"
+			code += (
+				"		float fade = clamp(smoothstep(distance_fade_min, distance_fade_max, fade_distance), 0.0,"
+				+ " 1.0);\n"
+			)
 			code += "		if (fade < 0.001 || fade < fract(magic.z * fract(dot(FRAGCOORD.xy, magic.xy)))) {\n"
 			code += "			discard;\n"
 			code += "		}\n"
@@ -732,7 +843,10 @@ static func create_shader_code(
 
 	if mat.get_feature(FEATURE_RIM):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec2 rim_tex = triplanar_texture(texture_rim, uv1_power_normal, uv1_triplanar_pos).xy;\n"
+			code += (
+				"	vec2 rim_tex = triplanar_texture(texture_rim, uv1_power_normal, "
+				+ "uv1_triplanar_pos).xy;\n"
+			)
 		else:
 			code += "	vec2 rim_tex = texture(texture_rim, base_uv).xy;\n"
 		code += "	RIM = rim * rim_tex.x;\n"
@@ -740,7 +854,10 @@ static func create_shader_code(
 
 	if mat.get_feature(FEATURE_CLEARCOAT):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec2 clearcoat_tex = triplanar_texture(texture_clearcoat, uv1_power_normal, uv1_triplanar_pos).xy;\n"
+			code += (
+				"	vec2 clearcoat_tex = triplanar_texture(texture_clearcoat, uv1_power_normal, "
+				+ "uv1_triplanar_pos).xy;\n"
+			)
 		else:
 			code += "	vec2 clearcoat_tex = texture(texture_clearcoat, base_uv).xy;\n"
 		code += "	CLEARCOAT = clearcoat * clearcoat_tex.x;\n"
@@ -748,7 +865,10 @@ static func create_shader_code(
 
 	if mat.get_feature(FEATURE_ANISOTROPY):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec3 anisotropy_tex = triplanar_texture(texture_flowmap, uv1_power_normal, uv1_triplanar_pos).rga;\n"
+			code += (
+				"	vec3 anisotropy_tex = triplanar_texture(texture_flowmap, uv1_power_normal, "
+				+ "uv1_triplanar_pos).rga;\n"
+			)
 		else:
 			code += "	vec3 anisotropy_tex = texture(texture_flowmap, base_uv).rga;\n"
 		code += "	ANISOTROPY = anisotropy_ratio * anisotropy_tex.b;\n"
@@ -757,26 +877,38 @@ static func create_shader_code(
 	if mat.get_feature(FEATURE_AMBIENT_OCCLUSION):
 		if mat.get_flag(FLAG_AO_ON_UV2):
 			if mat.get_flag(FLAG_UV2_USE_TRIPLANAR):
-				code += "	AO = dot(triplanar_texture(texture_ambient_occlusion, uv2_power_normal, uv2_triplanar_pos), ao_texture_channel);\n"
+				code += (
+					"	AO = dot(triplanar_texture(texture_ambient_occlusion, uv2_power_normal, "
+					+ "uv2_triplanar_pos), ao_texture_channel);\n"
+				)
 			else:
 				code += "	AO = dot(texture(texture_ambient_occlusion, base_uv2), ao_texture_channel);\n"
 		else:
 			if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-				code += "	AO = dot(triplanar_texture(texture_ambient_occlusion, uv1_power_normal, uv1_triplanar_pos), ao_texture_channel);\n"
+				code += (
+					"	AO = dot(triplanar_texture(texture_ambient_occlusion, uv1_power_normal, "
+					+ "uv1_triplanar_pos), ao_texture_channel);\n"
+				)
 			else:
 				code += "	AO = dot(texture(texture_ambient_occlusion, base_uv), ao_texture_channel);\n"
 		code += "	AO_LIGHT_AFFECT = ao_light_affect;\n"
 
 	if mat.get_feature(FEATURE_SUBSURFACE_SCATTERING):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	float sss_tex = triplanar_texture(texture_subsurface_scattering, uv1_power_normal, uv1_triplanar_pos).r;\n"
+			code += (
+				"	float sss_tex = triplanar_texture(texture_subsurface_scattering, uv1_power_normal, "
+				+ "uv1_triplanar_pos).r;\n"
+			)
 		else:
 			code += "	float sss_tex = texture(texture_subsurface_scattering, base_uv).r;\n"
 		code += "	SSS_STRENGTH = subsurface_scattering_strength * sss_tex;\n"
 
 	if mat.get_feature(FEATURE_SUBSURFACE_TRANSMITTANCE):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec4 trans_color_tex = triplanar_texture(texture_subsurface_transmittance, uv1_power_normal, uv1_triplanar_pos);\n"
+			code += (
+				"	vec4 trans_color_tex = triplanar_texture(texture_subsurface_transmittance, "
+				+ "uv1_power_normal, uv1_triplanar_pos);\n"
+			)
 		else:
 			code += "	vec4 trans_color_tex = texture(texture_subsurface_transmittance, base_uv);\n"
 		code += "	SSS_TRANSMITTANCE_COLOR = transmittance_color * trans_color_tex;\n"
@@ -785,7 +917,10 @@ static func create_shader_code(
 
 	if mat.get_feature(FEATURE_BACKLIGHT):
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec3 backlight_tex = triplanar_texture(texture_backlight, uv1_power_normal, uv1_triplanar_pos).rgb;\n"
+			code += (
+				"	vec3 backlight_tex = triplanar_texture(texture_backlight, uv1_power_normal, "
+				+ "uv1_triplanar_pos).rgb;\n"
+			)
 		else:
 			code += "	vec3 backlight_tex = texture(texture_backlight, base_uv).rgb;\n"
 		code += "	BACKLIGHT = backlight.rgb + backlight_tex;\n"
@@ -818,7 +953,10 @@ static func create_shader_code(
 			code += "	vec4 detail_norm_tex = texture(texture_detail_normal," + det_uv + ");\n"
 
 		if mat.get_flag(FLAG_UV1_USE_TRIPLANAR):
-			code += "	vec4 detail_mask_tex = triplanar_texture(texture_detail_mask,uv1_power_normal,uv1_triplanar_pos);\n"
+			code += (
+				"	vec4 detail_mask_tex = triplanar_texture(texture_detail_mask,uv1_power_normal,"
+				+ "uv1_triplanar_pos);\n"
+			)
 		else:
 			code += "	vec4 detail_mask_tex = texture(texture_detail_mask,base_uv);\n"
 

@@ -1,12 +1,14 @@
-extends Area3D
 class_name ImpactZone
+
+extends Area3D
 
 ## How much damage to apply to the target on impact
 @export var damage_on_impact: int
 ## Impact sound from the hit
 @export var impact_sound: AudioStream
 ## Allows the damage zone to handle the logic of detecting bodies/areas and applying damage.
-## If enabled, would recommend creating a subclass and overriding the _outgoing_body_entered and _outgoing_area_entered functions.
+## If enabled, would recommend creating a subclass and overriding the _outgoing_body_entered and
+## _outgoing_area_entered functions.
 @export var outgoing: bool = false
 
 
@@ -37,5 +39,5 @@ func _outgoing_body_entered(node: Node3D):
 		play_impact_sound()
 
 
-func _outgoing_area_entered(area: Area3D):
+func _outgoing_area_entered(_area: Area3D):
 	pass

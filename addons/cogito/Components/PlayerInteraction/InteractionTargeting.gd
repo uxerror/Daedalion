@@ -1,18 +1,19 @@
-extends Node3D
 class_name InteractionTargeting
-## Part of PlayerInteractionComponent: tracks the interactable the player is looking at and keeps the interaction prompts up to date.
+## Part of PlayerInteractionComponent: tracks the interactable the player is looking at and keeps
+## the interaction prompts up to date.
 
-@onready var pic: PlayerInteractionComponent = get_parent()
+extends Node3D
 
 var interactable:  # Updated via signals from InteractionRayCast
 	set = _set_interactable
+
+@onready var pic: PlayerInteractionComponent = get_parent()
 
 
 func is_interaction_raycast_colliding() -> bool:
 	if pic.interaction_raycast.is_colliding():
 		return true
-	else:
-		return false
+	return false
 
 
 ## Makes the target detection ignore this object, for example while it is carried.
@@ -48,8 +49,7 @@ func get_interaction_raycast_tip(distance_offset: float) -> Vector3:
 	if interaction_raycast.is_colliding():
 		#if destination_point == interaction_raycast.get_collision_point():
 		return interaction_raycast.get_collision_point()
-	else:
-		return destination_point
+	return destination_point
 
 
 # Function to get a normalised vector3 in direction the player is looking.

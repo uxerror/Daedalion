@@ -1,14 +1,17 @@
-## NPC Wieldable class. This extends the CogitoWieldable class but is built specifically for npc behaviours when wielding the weapon.
-## This current implementation exists only for ranged weapons, can be extended to support melee weapons in future if needed.
-extends CogitoWieldable
+## NPC Wieldable class. This extends the CogitoWieldable class but is built specifically for npc
+## behaviours when wielding the weapon.
+## This current implementation exists only for ranged weapons, can be extended to support melee
+## weapons in future if needed.
 class_name NpcWieldable
+
+extends CogitoWieldable
 
 ## Determines what kind of ranged attack is performed when firing the weapon.
 enum AttackType {
 	## Fires a projectile towards the target
-	Projectile,
+	PROJECTILE,
 	## If the target is visible, fires a ray at the target
-	Hitscan
+	HITSCAN
 }
 
 @export_group("NPC Wieldable Settings")
@@ -19,9 +22,7 @@ enum AttackType {
 ## Determines delay between shots aka fire rate.
 @export var firing_delay: float = 0.2
 ## Determines what type of Attack is used
-@export var attack_type: AttackType = AttackType.Hitscan
-## Node for the projectile or hitscan origin
-@onready var bullet_point: Node3D = %Bullet_Point
+@export var attack_type: AttackType = AttackType.HITSCAN
 
 ## Settings if Projectile is selected as Attack Type
 @export_group("Projectile Settings")
@@ -31,8 +32,6 @@ enum AttackType {
 @export var projectile_velocity: float = 80
 ## How many projectiles can exist as part of this wieldable before they begin to disappear/be-reused
 @export_range(0, 1000) var pool_size: int = 0
-var projectile_pool := []
-var _last_index := -1
 
 ## Settings if Hitscan is selected as Attack Type
 @export_group("Hitscan Settings")
@@ -56,11 +55,18 @@ var _last_index := -1
 @export var sound_secondary_use: AudioStream
 @export var sound_reload: AudioStream
 
+var projectile_pool := []
+
 var npc_wielding: bool = false
 var spawn_node: Node
 var is_firing: bool = false
 var firing_cooldown: float
 var wielding_rid: RID
+
+var _last_index := -1
+
+## Node for the projectile or hitscan origin
+@onready var bullet_point: Node3D = %Bullet_Point
 
 
 func _ready():
@@ -121,7 +127,7 @@ func npc_do_attack(attacking_npc: CogitoNPC):
 		return
 	var player_sight_collision_point = attacking_npc.sight_detection.player_sight_collision_point
 	if player_sight_collision_point != Vector3.ZERO:
-		if attack_type == AttackType.Hitscan:
+		if attack_type == AttackType.HITSCAN:
 			hit_scan_collision(player_sight_collision_point)  #Do the hitscan
 		else:
 			fire_projectile(player_sight_collision_point)
@@ -140,9 +146,11 @@ func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool)
 		is_firing = true
 
 
-## Secondary action is not necessary for NPCs since its usually a player action like ADS. Could be overriden if
-## weapon has two weapon functions depending on scenario (like primary shoots bullets, secondary fires a grenade like an M16A4)
-func action_secondary(is_released: bool):
+## Secondary action is not necessary for NPCs since its usually a player action like ADS. Could be
+## overriden if
+## weapon has two weapon functions depending on scenario (like primary shoots bullets, secondary
+## fires a grenade like an M16A4)
+func action_secondary(_is_released: bool):
 	pass
 
 
@@ -254,4 +262,5 @@ func hit_scan_damage(collider, bullet_direction, bullet_position):
 	elif collider is CogitoPlayer:
 		var player = collider as CogitoPlayer
 		player.decrease_attribute("health", npc_wieldable_damage, self)
+
 #endregion

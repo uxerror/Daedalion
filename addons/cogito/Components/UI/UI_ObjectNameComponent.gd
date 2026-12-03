@@ -1,5 +1,6 @@
-extends Control
 class_name UiObjectNameComponent
+
+extends Control
 
 @onready var object_name_text: RichTextLabel = $HBoxContainer/ObjectNameText
 

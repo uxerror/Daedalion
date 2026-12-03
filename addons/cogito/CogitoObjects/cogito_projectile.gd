@@ -1,15 +1,15 @@
 @tool
+
+## Derived from CogitoObject, this class handles additional information for projectiles like
+## lifespan, damage, destroy_on_impact. Some of these are inherited from the Wieldable that spawns
+## this projectile.
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
-extends CogitoObject
-## Derived from CogitoObject, this class handles additional information for projectiles like lifespan, damage, destroy_on_impact. Some of these are inherited from the Wieldable that spawns this projectile.
 class_name CogitoProjectile
 
-# Lifespan is being set by the Lifespan timer.
-@onready var lifespan = $Lifespan
-# Damage is being set by the wieldable.
-var damage_amount: int = 0
+extends CogitoObject
 
-## Determine what happens if the projectile hits something. Keep this false for stuff like Arrows. True for stuff like bullets or rockets.
+## Determine what happens if the projectile hits something. Keep this false for stuff like Arrows.
+## True for stuff like bullets or rockets.
 @export var destroy_on_impact: bool = false
 ## Sound that gets played when the projectile dies.
 @export var sound_on_death: AudioStream
@@ -19,20 +19,29 @@ var damage_amount: int = 0
 @export var spawn_on_death: Array[PackedScene] = []
 ## This prevents being able to auto pick up projectiles that have just been fired
 @export_range(0.1, 3.0, 0.1, "or_greater") var pick_up_delay: float = 0.5
-var can_pick_up: bool = false
 
 @export_group("Element on Impact")
-## Element applied to whatever the projectile hits (its CogitoProperties or element area). PHYSICAL = none.
+## Element applied to whatever the projectile hits (its CogitoProperties or element area). PHYSICAL
+## = none.
 @export var impact_element: CogitoProperties.Element = CogitoProperties.Element.PHYSICAL
-## Element buildup applied on impact, in buildup_threshold units of the target (1.0 = exactly enough to change its state).
+## Element buildup applied on impact, in buildup_threshold units of the target (1.0 = exactly enough
+## to change its state).
 @export var impact_element_amount: float = 1.0
 ## Extra damage of impact_element dealt on impact. Scaled by the target's resistances. 0 = none.
 @export var impact_damage: float = 0.0
 
+# Damage is being set by the wieldable.
+var damage_amount: int = 0
+
+var can_pick_up: bool = false
+
+var direction
+
 ## True once the impact element was applied, so a bouncing projectile applies it only once.
 var _impact_element_applied: bool = false
 
-var direction
+# Lifespan is being set by the Lifespan timer.
+@onready var lifespan = $Lifespan
 
 
 func _ready():
@@ -76,7 +85,7 @@ func _on_body_entered(collider: Node):
 	if rigid_body and noise_magnitude_when_impacting > 0:
 		var noise = ObjectNoise.new(show_noise_as_debug_mesh)
 		noise.set_parameters(
-			ObjectNoise.NoiseType.Impact, noise_magnitude_when_impacting, 0.5, noise_collision_layer
+			ObjectNoise.NoiseType.IMPACT, noise_magnitude_when_impacting, 0.5, noise_collision_layer
 		)
 		CogitoLevel.spawn_parent(self).add_child(noise)
 
@@ -84,7 +93,8 @@ func _on_body_entered(collider: Node):
 	var bullet_direction = self.linear_velocity.normalized()
 	var player := CogitoLevel.local_player(self)
 	if player:
-		bullet_direction = (collision_point - player.get_global_transform().origin).normalized()  ##This is hacky TODO needs to be fixed for Multiplayer support
+		## This is hacky TODO needs to be fixed for Multiplayer support
+		bullet_direction = (collision_point - player.get_global_transform().origin).normalized()
 
 	if stick_on_impact:
 		self.linear_velocity = Vector3.ZERO
@@ -92,7 +102,8 @@ func _on_body_entered(collider: Node):
 		stick_to_object(collider)
 
 	if collider.has_signal("damage_received"):
-		if !collider.cogito_properties && !cogito_properties:  # Case where neither projectile nor the object hit have properties defined.
+		# Case where neither projectile nor the object hit have properties defined.
+		if !collider.cogito_properties && !cogito_properties:
 			CogitoGlobals.debug_log(
 				true,
 				"CogitoProjectile",
@@ -109,7 +120,8 @@ func _on_body_entered(collider: Node):
 			)
 			deal_damage(collider, bullet_direction, collision_point)
 
-		if !collider.cogito_properties && cogito_properties:  # Case where only the projectile has properties defined.
+		# Case where only the projectile has properties defined.
+		if !collider.cogito_properties && cogito_properties:
 			match cogito_properties.material_properties:
 				CogitoProperties.MaterialProperties.SOFT:
 					# Defining what happens if a soft projectile hits an object with no properties.
@@ -120,7 +132,8 @@ func _on_body_entered(collider: Node):
 						die()
 					return
 
-		if collider.cogito_properties && cogito_properties:  # Case where both projectile and the object hit have properties defined.
+		# Case where both projectile and the object hit have properties defined.
+		if collider.cogito_properties && cogito_properties:
 			if (
 				cogito_properties.material_properties == CogitoProperties.MaterialProperties.SOFT
 				&& (
@@ -134,7 +147,8 @@ func _on_body_entered(collider: Node):
 				)
 				deal_damage(collider, bullet_direction, collision_point)
 
-			# Manually setting the reaction collider and calling reactions on object hit, skipping the reaction threshold time.
+			# Manually setting the reaction collider and calling reactions on object hit, skipping the
+			# reaction threshold time.
 			collider.cogito_properties.reaction_collider = self
 			collider.cogito_properties.check_for_systemic_reactions()
 

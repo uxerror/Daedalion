@@ -1,9 +1,10 @@
-extends Label3D
 ## Debug readout of an object's elemental state, shown as a billboard above it: active states
 ## (FIRE, WET, SHOCK, CHILL, FROZEN, POISON), element buildup levels and health.
 ## Also works on a CogitoElementArea (element, ON/OFF, ELECTRIC).
 ## Updates a few times per second with a Timer, so it costs nothing while the scene has none.
 class_name CogitoElementDebugLabel
+
+extends Label3D
 
 ## Node to watch: an object with CogitoProperties, a CogitoProperties node or a CogitoElementArea.
 ## Defaults to the parent.

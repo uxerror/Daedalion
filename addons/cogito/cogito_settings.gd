@@ -1,10 +1,11 @@
 @tool
 class_name CogitoSettings extends Resource
 
-const settings_path := "res://addons/cogito/"
-const settings_filename := "CogitoSettings"
+const SETTINGS_PATH := "res://addons/cogito/"
+const SETTINGS_FILENAME := "CogitoSettings"
 
-## When this is checked, most Cogito scripts and objects will print messages in the output. Turn this on if you want to track and understand certain behaviors or have issues.
+## When this is checked, most Cogito scripts and objects will print messages in the output. Turn
+## this on if you want to track and understand certain behaviors or have issues.
 @export var is_logging: bool = false
 ## When this is checked, StateChartDebugger UI will be enabled in player HUD.
 @export var is_state_chart_debugger_enabled: bool = false
@@ -23,9 +24,11 @@ const settings_filename := "CogitoSettings"
 @export var quest_start_sound: Resource
 @export var quest_complete_sound: Resource
 @export var quest_failed_sound: Resource
-## The prefix used in scene state save files, followed by the save slot name. Be aware that changing this will impact if/how Cogito detects existing save files.
+## The prefix used in scene state save files, followed by the save slot name. Be aware that changing
+## this will impact if/how Cogito detects existing save files.
 @export var scene_state_prefix: String = "COGITO_scene_state_"
-## The prefix used in player state save files, followed by the save slot name. Be aware that changing this will impact if/how Cogito detects existing save files.
+## The prefix used in player state save files, followed by the save slot name. Be aware that
+## changing this will impact if/how Cogito detects existing save files.
 @export var player_state_prefix: String = "COGITO_player_state_"
 
 @export var auto_save_name: String = "autosave"
@@ -36,7 +39,8 @@ const settings_filename := "CogitoSettings"
 @export var screenshot_scale: float = 0.25
 
 @export_group("Input Map Settings")
-## These entries are used to generate rebindable inputs in the Options Rebind menu. Key is input_map_action, value is localized string to display. Need to be string-string pairs.
+## These entries are used to generate rebindable inputs in the Options Rebind menu. Key is
+## input_map_action, value is localized string to display. Need to be string-string pairs.
 @export var rebind_entries: Dictionary = {
 	"separator_movement": "SEPARATOR_MOVEMENT",
 	"forward": "INPUT_move_forward",
@@ -88,23 +92,25 @@ const settings_filename := "CogitoSettings"
 @export var lootable_container_debug: bool = false
 
 @export_group("Danger Zone")
-## WARNING: If you press this, your projects input map settings will be reset/overwritten! You need to manually restart your project for this to take effect.
+## WARNING: If you press this, your projects input map settings will be reset/overwritten! You need
+## to manually restart your project for this to take effect.
 @export_tool_button("Reset Project Input Map")
 var reset_input_map_action = _on_btn_reset_input_map_pressed
 
 #func save_settings(file_path: String) -> void:
-#var full_settings_filepath = settings_path + settings_filename + ".tres"
+#var full_settings_filepath = SETTINGS_PATH + SETTINGS_FILENAME + ".tres"
 #ResourceSaver.save(self, file_path, ResourceSaver.FLAG_CHANGE_PATH)
 #print("CogitoSettingsFile: Cogito Settings saved as ", file_path)
 
 #func settings_exist() -> bool:
 ##var player_state_file = str(player_state_dir + state_slot + ".res")
-#var full_settings_filepath = settings_path + settings_filename + ".tres"
+#var full_settings_filepath = SETTINGS_PATH + SETTINGS_FILENAME + ".tres"
 #return ResourceLoader.exists(full_settings_filepath)
 
 #func load_settings(state_slot : String) -> Resource:
-#var full_settings_filepath = settings_path + settings_filename + ".tres"
-#return ResourceLoader.load(full_settings_filepath, "CogitoSettings", ResourceLoader.CACHE_MODE_IGNORE)
+#var full_settings_filepath = SETTINGS_PATH + SETTINGS_FILENAME + ".tres"
+# return ResourceLoader.load(full_settings_filepath, "CogitoSettings",
+# ResourceLoader.CACHE_MODE_IGNORE)
 
 
 func _on_btn_reset_input_map_pressed() -> void:
@@ -341,7 +347,8 @@ func save_input_action_to_settings(
 	)
 
 
-## The world variables a new game starts with, or an empty dictionary if new_game_world_state isn't set.
+## The world variables a new game starts with, or an empty dictionary if new_game_world_state isn't
+## set.
 func get_new_game_world_dict() -> Dictionary:
 	if new_game_world_state:
 		return new_game_world_state.get_world_dict()

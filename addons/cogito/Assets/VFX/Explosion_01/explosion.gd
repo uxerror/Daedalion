@@ -76,10 +76,12 @@ func finish():
 	self.queue_free()
 
 
-func _apply_scale(scale: Vector3, obj: Node3D):
-	var transform = obj.transform
-	transform.basis = transform.basis.scaled(scale / transform.basis.get_scale())
-	obj.transform = transform
+func _apply_scale(scale_value: Vector3, obj: Node3D):
+	var target_transform = obj.transform
+	target_transform.basis = target_transform.basis.scaled(
+		scale_value / target_transform.basis.get_scale()
+	)
+	obj.transform = target_transform
 
 
 func _on_body_entered(collider: Node3D) -> void:

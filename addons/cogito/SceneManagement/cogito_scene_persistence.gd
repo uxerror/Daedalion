@@ -14,8 +14,8 @@ func _init(manager: Manager) -> void:
 
 ## Reads and applies one level file from a slot.
 func load_scene_state(level_name: String, slot: String, level_root: Node = null) -> void:
-	var path := _manager.scene_file(slot, level_name)
-	var legacy := _manager.legacy_scene_file(slot, level_name)
+	var path := _manager._scene_file(slot, level_name)
+	var legacy := _manager._legacy_scene_file(slot, level_name)
 	if FileAccess.file_exists(path) or FileAccess.file_exists(legacy):
 		var report := Manager.PreparedSlot.new()
 		var resource := _manager._slot_files.read_state(path, legacy, "scene", report)

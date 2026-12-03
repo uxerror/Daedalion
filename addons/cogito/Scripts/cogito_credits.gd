@@ -1,25 +1,27 @@
 @tool
+
 extends Control
 
 signal end_reached
 signal closed
-signal opened
 
 @export var auto_scroll_speed: float = 60.0
 @export var input_scroll_speed: float = 400.0
 @export var scroll_restart_delay: float = 1.5
 
+## Path to your credits txt. Supports BBCode.
+@export_file("*.txt") var credits_text_file: String
+
 var timer: Timer = Timer.new()
-var _current_scroll_position: float = 0.0
+
 var scroll_paused: bool = false
+
+var _current_scroll_position: float = 0.0
 
 @onready var header_space: Control = %Header
 @onready var footer_space: Control = %Footer
 @onready var credits_label: Control = %CreditsRTL
 @onready var scroll_container: ScrollContainer = %ScrollContainer
-
-## Path to your credits txt. Supports BBCode.
-@export_file("*.txt") var credits_text_file: String
 
 
 func set_header_and_footer() -> void:
@@ -37,7 +39,7 @@ func set_header_and_footer() -> void:
 	credits_label.custom_minimum_size.x = size.x
 
 
-func load_file(file_path) -> String:
+func load_file(_file_path) -> String:
 	var file = FileAccess.open(credits_text_file, FileAccess.READ)
 	var file_text = file.get_as_text()
 	if file_text == null:
@@ -58,8 +60,8 @@ func _end_reached() -> void:
 
 
 func is_end_reached() -> bool:
-	var _end_of_credits_vertical = credits_label.size.y + header_space.size.y
-	return scroll_container.scroll_vertical > _end_of_credits_vertical
+	var end_of_credits_vertical = credits_label.size.y + header_space.size.y
+	return scroll_container.scroll_vertical > end_of_credits_vertical
 
 
 func _check_end_reached() -> void:

@@ -1,13 +1,15 @@
 class_name HoldInteraction
+
 extends InteractionComponent
 
+@warning_ignore("unused_signal")
 signal is_being_held(time_left: float, delta_time: float)
 
 @export var hold_time: float = 3.0
 
-@onready var parent_node = get_parent()  #Grabbing reference to door
-
 var player_interaction_component
+
+@onready var parent_node = get_parent()  #Grabbing reference to door
 
 
 # Called when the node enters the scene tree for the first time.

@@ -1,8 +1,14 @@
-## Generates a bag of loot after death. This inventory is not a grid inventory, each dropped item will have its own slot.
+## Generates a bag of loot after death. This inventory is not a grid inventory, each dropped item
+## will have its own slot.
 class_name LootComponent extends Node3D
 
-## Enables the debug prints. There are quite a few so output may be crowded.
-@onready var debug_prints: bool = CogitoGlobals.cogito_settings.loot_component_debug
+enum SpawningLogic {
+	## Default spawning logic, will not actually spawn anything even if component is enabled.
+	NONE = 0,
+	## Spawns an item defined in the InventoryItemPD's drop_scene variable instead of a container.
+	SPAWN_ITEM = 1,
+	SPAWN_CONTAINER = 2,  ## Spawns a loot drop container to fill up with rolled items.
+}
 
 @export_category("Master Control")
 ## Enables or disables the loot components functionality.
@@ -17,7 +23,10 @@ class_name LootComponent extends Node3D
 @export_category("Loot Table Configuration")
 ## Specifies which loot table should be used to spawn items from.
 @export var loot_table: LootTable
-## Variable that determines how many items will be dropped from the chance and quest items specified in the loot table. Chance and quest drop items will be joined and rolled this many times. Guaranteed items do not count towards this limit and will always drop regardless. Note that you can run out of screen space in containers if you add more than 64 items total.
+## Variable that determines how many items will be dropped from the chance and quest items specified
+## in the loot table. Chance and quest drop items will be joined and rolled this many times.
+## Guaranteed items do not count towards this limit and will always drop regardless. Note that you
+## can run out of screen space in containers if you add more than 64 items total.
 @export var amount_of_items_to_drop: int = 1
 
 @export_category("Scene Object Configuration")
@@ -31,11 +40,8 @@ class_name LootComponent extends Node3D
 # Internal variables to player
 var _player_hud: CogitoHud
 
-enum SpawningLogic {
-	NONE = 0,  ## Default spawning logic, will not actually spawn anything even if component is enabled.
-	SPAWN_ITEM = 1,  ## Spawns an item defined in the InventoryItemPD's drop_scene variable instead of a container.
-	SPAWN_CONTAINER = 2,  ## Spawns a loot drop container to fill up with rolled items.
-}
+## Enables the debug prints. There are quite a few so output may be crowded.
+@onready var debug_prints: bool = CogitoGlobals.cogito_settings.loot_component_debug
 
 
 func _get_configuration_warnings() -> PackedStringArray:
@@ -133,7 +139,8 @@ func _spawn_loot():
 								)
 							)
 						elif child.slot_data.quantity == 1:
-							item.display_name = str(child.slot_data.inventory_item.name)  # This really should be set in the resource itself but for testing purposes this is fine.
+							# This really should be set in the resource itself but for testing purposes this is fine.
+							item.display_name = str(child.slot_data.inventory_item.name)
 
 
 ## Spawns the loot container defined in the loot_bag_scene variable.
@@ -146,8 +153,6 @@ func _spawn_loot_container():
 	var inventory_to_populate: CogitoInventory
 	## Contains the finalized array which will be sent to roll items.
 	var finalized_items: Array[LootDropEntry]
-	## Array to merge chance and quest drops in.
-	var merged_array: Array[Dictionary]
 
 	if enabled and amount_of_items_to_drop > 0:
 		if _network_loot(true):
@@ -213,39 +218,39 @@ func _network_loot(bag: bool) -> bool:
 ## Populates the spawned container with the rolled items.
 func _populate_the_container(_inventory: CogitoInventory, _items: Array[LootDropEntry]):
 	## Index value that is iterated independently of the for loops it is used inside.
-	var _index: int = 0
+	var slot_index: int = 0
 	## Dictionary array's size which is passed to the function during call.
-	var _item_count: int = _items.size()
+	var item_count: int = _items.size()
 	## InventorySlotPD count of the inventory that is passed during function call.
 	var slots: Array[InventorySlotPD] = _inventory.inventory_slots
 
-	slots.resize(_item_count)
+	slots.resize(item_count)
 	_inventory.inventory_size.x = 8
-	_inventory.inventory_size.y = maxi(1, ceili(_item_count / 8.0))
-	if _item_count:
+	_inventory.inventory_size.y = maxi(1, ceili(item_count / 8.0))
+	if item_count:
 		_inventory.first_slot = slots[0]
 	CogitoGlobals.debug_log(
 		debug_prints, "Loot Component", "Inventory size set to: " + str(slots.size())
 	)
 
-	for i in _item_count:
+	for i in item_count:
 		slots[i] = InventorySlotPD.new()
 
 	for item in _items:
-		slots[_index].inventory_item = item.inventory_item
-		slots[_index].set_quantity(randi_range(item.quantity_min, item.quantity_max))
-		slots[_index].origin_index = _index
-		slots[_index].resource_local_to_scene = true
-		slots[_index].inventory_item.resource_local_to_scene = true
-		_index += 1
+		slots[slot_index].inventory_item = item.inventory_item
+		slots[slot_index].set_quantity(randi_range(item.quantity_min, item.quantity_max))
+		slots[slot_index].origin_index = slot_index
+		slots[slot_index].resource_local_to_scene = true
+		slots[slot_index].inventory_item.resource_local_to_scene = true
+		slot_index += 1
 
-	_index = 0
+	slot_index = 0
 
 	if debug_prints:
 		for i in slots:
 			CogitoGlobals.debug_log(
 				debug_prints,
 				"Loot Component",
-				"Slot number: " + str(_index) + " holds item: " + str(slots[_index])
+				"Slot number: " + str(slot_index) + " holds item: " + str(slots[slot_index])
 			)
-			_index += 1
+			slot_index += 1

@@ -155,18 +155,18 @@ func advance_eye(actor: CogitoPlayerAdvanced, mode: int, moving: bool, dt: float
 	if moving and mode in [MODE.WALKING, MODE.SPRINTING, MODE.SNEAKING]:
 		desired.x = (sin(cadence / 2) + 0.5) * intensity
 		desired.y = sin(cadence) * intensity * 0.5
-	eye_offset = eye_offset.lerp(desired, dt * actor.LERP_SPEED)
+	eye_offset = eye_offset.lerp(desired, dt * actor.lerp_speed)
 	match mode:
 		MODE.WALKING:
-			intensity = actor.WIGGLE_ON_WALKING_INTENSITY * actor.HEADBOBBLE
-			cadence += actor.WIGGLE_ON_WALKING_SPEED * dt
+			intensity = actor.wiggle_on_walking_intensity * actor.headbobble
+			cadence += actor.wiggle_on_walking_speed * dt
 		MODE.SPRINTING:
-			intensity = actor.WIGGLE_ON_SPRINTING_INTENSITY * actor.HEADBOBBLE
-			cadence += actor.WIGGLE_ON_SPRINTING_SPEED * dt
+			intensity = actor.wiggle_on_sprinting_intensity * actor.headbobble
+			cadence += actor.wiggle_on_sprinting_speed * dt
 		MODE.SNEAKING:
-			intensity = actor.WIGGLE_ON_CROUCHING_INTENSITY
-			cadence += actor.WIGGLE_ON_CROUCHING_SPEED * dt
-			eye_offset *= 1.0 - dt * actor.LERP_SPEED
+			intensity = actor.wiggle_on_crouching_intensity
+			cadence += actor.wiggle_on_crouching_speed * dt
+			eye_offset *= 1.0 - dt * actor.lerp_speed
 
 
 func remember(command: CogitoPlayerCommand, intent: Intent) -> void:

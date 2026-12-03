@@ -1,22 +1,28 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
 class_name CogitoTurnwheel
+
 extends AnimatableBody3D
 
 ## Publishes wheel pose and hold audio edges.
 signal net_changed(event: StringName)
 
+@warning_ignore("unused_signal")
 signal object_state_updated(interaction_text: String)
+
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
 
 @export var audio_stream_player_3d: AudioStreamPlayer3D
 
 ## Name that will displayed when interacting. Leave blank to hide
 @export var display_name: String
 
-enum PromptPositionMode {
-	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
-}
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -25,7 +31,8 @@ enum PromptPositionMode {
 @export var rotation_axis: Vector3 = Vector3(1, 0, 0)
 ## Rotation speed in radians per second.
 @export var rotation_speed: float = 1
-## Drag the nodes you want to get triggered in here from your scene hierarchy. Their interact func will be called when hold is complete.
+## Drag the nodes you want to get triggered in here from your scene hierarchy. Their interact func
+## will be called when hold is complete.
 @export var nodes_to_trigger: Array[Node]
 ## AudioStream to play while holding.
 @export var hold_audio_stream: AudioStream
@@ -33,6 +40,7 @@ enum PromptPositionMode {
 var has_been_turned: bool = false
 var interaction_nodes: Array[Node]
 var cogito_properties: CogitoProperties = null
+
 var _net_motion: Tween
 var _net_rotation := Quaternion.IDENTITY
 var _has_net_rotation := false
@@ -42,7 +50,8 @@ func _ready():
 	self.add_to_group("save_object_state")
 	self.add_to_group("interactable")
 
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 	if !audio_stream_player_3d:
 		var players = find_children("", "AudioStreamPlayer3D")

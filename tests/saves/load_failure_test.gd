@@ -18,14 +18,14 @@ func _record_load() -> void:
 
 func test_missing_player_is_empty() -> void:
 	assert_int(CogitoSceneState.new().write_state("missing", "A")).is_equal(OK)
-	assert_int(manager.prepare_slot("missing").status).is_equal(manager.SlotStatus.EMPTY)
+	assert_int(manager._prepare_slot("missing").status).is_equal(manager.SlotStatus.EMPTY)
 	var button := make_button("missing")
 	assert_str(button.slot_name_label.text).is_equal(tr("TXT_EMPTY_SLOT"))
 
 
 func test_truncated_player_shows_broken_slot() -> void:
 	make_slot("B")
-	var file := FileAccess.open(manager.legacy_player_file("B"), FileAccess.READ_WRITE)
+	var file := FileAccess.open(manager._legacy_player_file("B"), FileAccess.READ_WRITE)
 	assert_int(file.resize(4)).is_equal(OK)
 	file.close()
 	var button := make_button("B")
@@ -36,14 +36,14 @@ func test_truncated_player_shows_broken_slot() -> void:
 
 func test_wrong_player_resource_class() -> void:
 	make_slot("B")
-	var path := manager.legacy_player_file("B")
+	var path := manager._legacy_player_file("B")
 	assert_int(ResourceSaver.save(CogitoSceneState.new(), path)).is_equal(OK)
-	assert_int(manager.prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
+	assert_int(manager._prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
 
 
 func test_removed_simple_player_state_v2_shows_broken_slot() -> void:
 	make_slot("B")
-	var path := manager.player_file("B")
+	var path := manager._player_file("B")
 	var doc := {
 		"format": "daedalion-save",
 		"version": 2,
@@ -60,7 +60,7 @@ func test_removed_simple_player_state_v2_shows_broken_slot() -> void:
 		],
 	}
 	write_text(path, JSON.stringify(doc))
-	var slot := manager.prepare_slot("B")
+	var slot := manager._prepare_slot("B")
 	assert_array(slot.warnings).contains_exactly(
 		[{"path": SIMPLE_STATE_SCRIPT, "uid": SIMPLE_STATE_UID, "field": "player.script"}]
 	)
@@ -68,12 +68,12 @@ func test_removed_simple_player_state_v2_shows_broken_slot() -> void:
 
 
 func test_removed_simple_player_state_legacy_shows_broken_slot() -> void:
-	var path := manager.legacy_player_file("B")
+	var path := manager._legacy_player_file("B")
 	assert_int(DirAccess.make_dir_recursive_absolute(path.get_base_dir())).is_equal(OK)
 	# Godot ResourceSaver wrote this CogitoPlayerSimpleState before the script was removed.
 	assert_int(FileAccess.get_file_as_bytes(RETIRED_STATE_FIXTURE).size()).is_greater(0)
 	assert_int(DirAccess.copy_absolute(RETIRED_STATE_FIXTURE, path)).is_equal(OK)
-	_assert_unreadable_player_slot(manager.prepare_slot("B"))
+	_assert_unreadable_player_slot(manager._prepare_slot("B"))
 
 
 func _assert_unreadable_player_slot(slot: CogitoSceneManager.PreparedSlot) -> void:
@@ -91,8 +91,8 @@ func test_unavailable_target_level(
 ) -> void:
 	var state := make_slot("B")
 	state.player_current_scene_path = path
-	assert_int(ResourceSaver.save(state, manager.legacy_player_file("B"))).is_equal(OK)
-	assert_str(manager.prepare_slot("B").reason).is_equal("Saved level is unavailable.")
+	assert_int(ResourceSaver.save(state, manager._legacy_player_file("B"))).is_equal(OK)
+	assert_str(manager._prepare_slot("B").reason).is_equal("Saved level is unavailable.")
 
 
 func test_bad_scene_preserves_active_slot_temp_and_level() -> void:
@@ -101,35 +101,35 @@ func test_bad_scene_preserves_active_slot_temp_and_level() -> void:
 	make_slot("B")
 	make_slot("temp")
 	var previous_level := get_tree().current_scene
-	var temp_hash := FileAccess.get_sha256(manager.legacy_player_file("temp"))
-	write_text(manager.scene_file("B", "CogitoPlayer"), "invalid binary resource")
-	assert_int(manager.prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
+	var temp_hash := FileAccess.get_sha256(manager._legacy_player_file("temp"))
+	write_text(manager._scene_file("B", "CogitoPlayer"), "invalid binary resource")
+	assert_int(manager._prepare_slot("B").status).is_equal(manager.SlotStatus.BROKEN)
 	var button := make_button("B")
 	assert_int(await button.load_from_slot()).is_not_equal(OK)
 	assert_str(button.save_time_label.text).is_equal("Cannot read level state.")
 	assert_str(manager._active_slot).is_equal("A")
 	assert_object(manager._player_state).is_same(previous_state)
 	assert_object(get_tree().current_scene).is_same(previous_level)
-	assert_str(FileAccess.get_sha256(manager.legacy_player_file("temp"))).is_equal(temp_hash)
+	assert_str(FileAccess.get_sha256(manager._legacy_player_file("temp"))).is_equal(temp_hash)
 
 
 func test_failed_temp_copy_preserves_running_game() -> void:
 	make_slot("B")
 	make_slot("temp")
 	var previous_level := get_tree().current_scene
-	var temp_hash := FileAccess.get_sha256(manager.legacy_player_file("temp"))
+	var temp_hash := FileAccess.get_sha256(manager._legacy_player_file("temp"))
 	manager.storage.fail_before = func(step: String) -> bool: return step.begins_with("copy ")
 	assert_int(await manager.loading_saved_game("B")).is_not_equal(OK)
 	assert_str(manager._active_slot).is_equal("A")
 	assert_object(get_tree().current_scene).is_same(previous_level)
-	assert_str(FileAccess.get_sha256(manager.legacy_player_file("temp"))).is_equal(temp_hash)
+	assert_str(FileAccess.get_sha256(manager._legacy_player_file("temp"))).is_equal(temp_hash)
 
 
 func test_requested_player_only_slot_applied_once() -> void:
 	manager._player_state = make_slot("A")
 	make_slot("B")
 	make_slot("temp")
-	var stale := manager.scene_file("temp", "OldLevel")
+	var stale := manager._scene_file("temp", "OldLevel")
 	write_text(stale, "old level")
 	_signals.clear()
 	get_tree().node_added.connect(_observe_player)
@@ -138,7 +138,7 @@ func test_requested_player_only_slot_applied_once() -> void:
 	get_tree().node_added.disconnect(_observe_player)
 	assert_str(manager._active_slot).is_equal("B")
 	assert_bool(FileAccess.file_exists(stale)).is_false()
-	assert_str(manager.get_existing_player_state("temp").player_state_slot_name).is_equal("B")
+	assert_str(manager._get_existing_player_state("temp").player_state_slot_name).is_equal("B")
 	assert_array(_signals).contains_exactly(["B"])
 
 
@@ -146,7 +146,7 @@ func test_missing_png_and_legacy_external_png() -> void:
 	var state := make_slot("B")
 	var filename := manager.cogito_player_state_prefix + "B.png"
 	state.player_state_screenshot_file = manager.cogito_state_dir.path_join(filename)
-	assert_int(ResourceSaver.save(state, manager.legacy_player_file("B"))).is_equal(OK)
+	assert_int(ResourceSaver.save(state, manager._legacy_player_file("B"))).is_equal(OK)
 	var button := make_button("B")
 	assert_int(button.slot_status).is_equal(manager.SlotStatus.OK)
 	assert_object(button.screenshot_spot.texture).is_same(button.empty_slot_screenshot)
@@ -196,15 +196,15 @@ func test_failed_saved_level_thread_preserves_menu_and_temp() -> void:
 	write_text(level_path, "[gd_scene format=3]\n[ext_resource")
 	state.player_current_scene_path = level_path
 	assert_int(state.write_state("B")).is_equal(OK)
-	assert_int(manager.prepare_slot("B").status).is_equal(manager.SlotStatus.OK)
+	assert_int(manager._prepare_slot("B").status).is_equal(manager.SlotStatus.OK)
 	var previous_level := get_tree().current_scene
-	var hash_before := FileAccess.get_sha256(manager.legacy_player_file("temp"))
+	var hash_before := FileAccess.get_sha256(manager._legacy_player_file("temp"))
 	var button := make_button("B")
 	assert_int(await button.load_from_slot()).is_not_equal(OK)
 	assert_str(button.save_time_label.text).is_equal("Cannot open saved level.")
 	assert_object(get_tree().current_scene).is_same(previous_level)
 	assert_str(manager._active_slot).is_equal("A")
-	assert_str(FileAccess.get_sha256(manager.legacy_player_file("temp"))).is_equal(hash_before)
+	assert_str(FileAccess.get_sha256(manager._legacy_player_file("temp"))).is_equal(hash_before)
 	assert_bool(manager.is_currently_loading).is_false()
 	make_slot("working")
 	assert_int(await manager.loading_saved_game("working")).is_equal(OK)

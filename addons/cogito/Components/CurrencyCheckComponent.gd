@@ -1,5 +1,6 @@
-extends Node
 class_name CurrencyCheck
+
+extends Node
 
 signal transaction_success(purchaser: Node)
 signal transaction_failed
@@ -41,6 +42,5 @@ func check_for_currency(player: Node) -> bool:
 			found_currency.value_current -= currency_cost
 		transaction_success.emit(player)
 		return true
-	else:
-		transaction_failed.emit()
-		return false
+	transaction_failed.emit()
+	return false

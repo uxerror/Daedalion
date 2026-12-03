@@ -1,10 +1,13 @@
-extends Resource
 class_name CogitoQuickslotEntry
 
-## Base class for anything that can sit in a quickslot (an inventory item, a spell, an ability, an ammo type...).
+## Base class for anything that can sit in a quickslot (an inventory item, a spell, an ability, an
+## ammo type...).
 ## Extend this class and override the virtual methods below to put your own things into quickslots.
-## Call emit_changed() whenever the displayed data changes (icon, count, availability...) so views refresh.
+## Call emit_changed() whenever the displayed data changes (icon, count, availability...) so views
+## refresh.
 ## This is a Resource so entries can also be authored in the inspector (e.g. a list of spells).
+
+extends Resource
 
 
 ## Icon that views display for this entry.
@@ -27,7 +30,8 @@ func is_available() -> bool:
 	return true
 
 
-## If true, the quickslot set removes this entry the next time it emits changed (for example an empty item stack).
+## If true, the quickslot set removes this entry the next time it emits changed (for example an
+## empty item stack).
 func is_expired() -> bool:
 	return false
 
@@ -38,8 +42,11 @@ func activate(_context: Object) -> bool:
 	return false
 
 
-## Set that the quickslot wheel opens as a submenu of this entry (for example the ammo types of a quickslotted gun), or null.
-## The wheel marks entries with a non-empty submenu, confirm (or hovering, see CogitoQuickslotWheel.submenu_hover_time)
-## enters it, releasing the wheel over the entry still activates the entry itself. Return the same set object every time.
+## Set that the quickslot wheel opens as a submenu of this entry (for example the ammo types of a
+## quickslotted gun), or null.
+## The wheel marks entries with a non-empty submenu, confirm (or hovering, see
+## CogitoQuickslotWheel.submenu_hover_time)
+## enters it, releasing the wheel over the entry still activates the entry itself. Return the same
+## set object every time.
 func get_submenu() -> CogitoQuickslotSet:
 	return null

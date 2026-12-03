@@ -1,12 +1,14 @@
-extends InteractionComponent
 class_name LockpickInteraction
+
+extends InteractionComponent
 
 ## Gets emitted when the lockpick interaction succeeds
 signal lockpick_success
 ## Publishes prompt availability when an authored door locks or unlocks.
 signal net_changed(event: StringName)
 
-## PackedScene reference to the lockpick minigame. Uses its signals to control cancel / success / lockpick breaking.
+## PackedScene reference to the lockpick minigame. Uses its signals to control cancel / success /
+## lockpick breaking.
 @export var lockpick_minigame: PackedScene
 ## Item that is required to initialize the interaction. Will check player inventory for it.
 @export var required_lockpick_item: InventoryItemPD
@@ -23,13 +25,19 @@ signal net_changed(event: StringName)
 
 var spawned_lockpick_game
 var player_interaction_component: PlayerInteractionComponent
+
 var _net_game: CogitoLockpickGame
 
 @onready var lockpick_ui: Control = $LockpickUI
-@onready
-var label_amount_lockpicks: Label = $LockpickUI/MarginContainer/PanelContainer/MarginContainer/HBoxContainer/AmountLockpicks
-@onready
-var item_icon_texture: TextureRect = $LockpickUI/MarginContainer/PanelContainer/MarginContainer/HBoxContainer/MarginContainer/ItemIconTexture
+@onready var label_amount_lockpicks: Label = get_node(
+	^"LockpickUI/MarginContainer/PanelContainer/MarginContainer/HBoxContainer/AmountLockpicks"
+)
+@onready var item_icon_texture: TextureRect = get_node(
+	(
+		"LockpickUI/MarginContainer/PanelContainer/MarginContainer/HBoxContainer/MarginContainer/"
+		+ "ItemIconTexture"
+	)
+)
 
 
 func _ready() -> void:

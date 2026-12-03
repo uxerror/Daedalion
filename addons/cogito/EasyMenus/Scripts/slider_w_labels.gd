@@ -1,10 +1,8 @@
 @tool
-extends BoxContainer
-signal value_changed(value: float)
 
-@onready var title_label: Label = $Title
-@onready var hslider: HSlider = $HSlider
-@onready var current_value_label: Label = $CurrentValue
+extends BoxContainer
+
+signal value_changed(value: float)
 
 @export var show_percentage: bool = false:
 	get:
@@ -21,6 +19,10 @@ signal value_changed(value: float)
 		title = value
 		if title_label != null:
 			title_label.text = title
+
+@onready var title_label: Label = $Title
+@onready var hslider: HSlider = $HSlider
+@onready var current_value_label: Label = $CurrentValue
 
 
 func _ready():

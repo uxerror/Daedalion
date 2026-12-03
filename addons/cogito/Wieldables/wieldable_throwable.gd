@@ -5,8 +5,6 @@ extends CogitoWieldable
 @export var projectile_override: PackedScene
 ## Speed the projectile spawns with
 @export var projectile_velocity: float
-## Node the projectile spawns at
-@onready var bullet_point: Node3D = %Bullet_Point
 
 @export_group("Audio")
 @export var sound_primary_use: AudioStream
@@ -14,6 +12,9 @@ extends CogitoWieldable
 
 var player_inventory: CogitoInventory
 var item_slot: InventorySlotPD
+
+## Node the projectile spawns at
+@onready var bullet_point: Node3D = %Bullet_Point
 
 
 # Function called when wieldable is unequipped.
@@ -35,7 +36,8 @@ func get_slot_reference() -> InventorySlotPD:
 	return slot_reference
 
 
-# This gets called by player interaction compoment when the wieldable is equipped and primary action is pressed
+# This gets called by player interaction compoment when the wieldable is equipped and primary action
+# is pressed
 func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool):
 	if _is_released:
 		return
@@ -65,8 +67,8 @@ func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool)
 	player_inventory.inventory_updated.emit(player_inventory)
 
 	# Gettting camera_collision pos from player interaction component:
-	var _camera_collision = player_interaction_component.wieldables.get_camera_collision()
-	var direction = (_camera_collision - bullet_point.get_global_transform().origin).normalized()
+	var camera_collision = player_interaction_component.wieldables.get_camera_collision()
+	var direction = (camera_collision - bullet_point.get_global_transform().origin).normalized()
 
 	# Spawning projectile
 	var projectile = instantiate_projectile()

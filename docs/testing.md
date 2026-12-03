@@ -20,8 +20,8 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 
 | Step | What it checks |
 | --- | --- |
-| lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting against [lint_baseline.json](../tools/lint_baseline.json). New findings in a file fail the check. |
-| warnings | [gd_warnings.py](../tools/gd_warnings.py) collects the Godot language server's diagnostics and compares them with [gd_warnings_baseline.json](../tools/gd_warnings_baseline.json). |
+| lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting. Any finding or unformatted script fails the check. |
+| warnings | [gd_warnings.py](../tools/gd_warnings.py) collects the Godot language server's diagnostics. Any warning or error fails the check. |
 | tests | The bundled gdUnit4 runner discovers suites in [tests](../tests). They cover elements, saves, NPCs, items, quests, UI and objects. The wrapper creates a temporary user data directory and deletes it afterwards. |
 | smoke | The main menu, Lobby and Laboratory run headless for 400 frames each. The wrapper checks their output for script, parse and engine errors, with exceptions for known shutdown leak messages. |
 | multiplayer | Dedicated and listen scenarios use default prediction. File-transport gates also exercise both opt-outs, a prediction client against an opted-out server, impairment and a one-owner measurement. |
@@ -63,11 +63,11 @@ with `COGITO_AUTHORITY_MOVEMENT=0 COGITO_OWNER_PREDICTION=0` and then only
 `COGITO_OWNER_PREDICTION=0`. Omit `--file-transport`
 on a machine with loopback UDP to exercise ENet.
 
-## Baselines and CI
+## CI
 
-After fixing existing findings, run `python3 tools/lint.py --update` or `nice -n 19 python3 tools/gd_warnings.py --update` with the same tool versions. Review the baseline diff to make sure it reflects the fixes. Format an individual script with `python3 tools/lint.py --format path/to/script.gd`.
+Format an individual script with `python3 tools/lint.py --format path/to/script.gd`.
 
-The [Checks workflow](../.github/workflows/checks.yml) runs on pushes, pull requests and manual dispatch. It installs the pinned lint tools, imports the project with Godot 4.7.2, checks warnings, then runs tests and smoke. It uploads the gdUnit report when available.
+The [Checks workflow](../.github/workflows/checks.yml) runs on pushes, pull requests and manual dispatch. Three parallel jobs: `lint` installs the pinned lint tools; `godot` imports the project with Godot 4.7.2, checks warnings, then runs tests, goldens and smoke; `multiplayer` runs the multiplayer scenarios. Both Godot jobs upload their reports when available.
 
 ## Prediction PR0
 

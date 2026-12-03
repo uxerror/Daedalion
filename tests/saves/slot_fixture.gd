@@ -34,8 +34,8 @@ func before_test() -> void:
 		"storage",
 		"cogito_state_dir",
 		"saves_data_file_path",
-		"_current_scene_name",
-		"_current_scene_path",
+		"current_scene_name",
+		"current_scene_path",
 		"_current_scene_root_node",
 		"_current_player_node",
 		"_active_slot",
@@ -86,7 +86,7 @@ func make_slot(slot: String) -> CogitoPlayerAdvancedState:
 	state.player_state_slot_name = slot
 	state.player_inventory = CogitoInventory.new()
 	state.world_dictionary = {"loaded": slot}
-	assert_int(ResourceSaver.save(state, manager.legacy_player_file(slot))).is_equal(OK)
+	assert_int(ResourceSaver.save(state, manager._legacy_player_file(slot))).is_equal(OK)
 	return state
 
 

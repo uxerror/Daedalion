@@ -1,7 +1,8 @@
 class_name CogitoInteractionAction
 extends RefCounted
 ## One thing a player can do with an interactable, as listed by InteractionComponent.get_actions().
-## Lets other controllers offer an object's actions directly, for example in a context menu, instead of through
+## Lets other controllers offer an object's actions directly, for example in a context menu, instead
+## of through
 ## input actions and hold timing. Run it with PlayerInteractionComponent.perform_action().
 
 ## Stable key within the component, independent of translation and UI order.

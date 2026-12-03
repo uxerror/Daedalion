@@ -1,7 +1,8 @@
 ## A serialisable Sprite3D used for invisible NPC markers
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoPoint.svg")
-extends Sprite3D
 class_name CogitoPoint
+
+extends Sprite3D
 
 ## Represents a unique value
 ## @deprecated: Use [code]CogitoPersistentId.of()[/code] to identify the point in save data.

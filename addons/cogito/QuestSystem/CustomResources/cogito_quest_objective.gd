@@ -1,21 +1,25 @@
 @tool
-extends Resource
+
 class_name CogitoQuestObjective
 
-enum ObjectiveState { Completed, Failed, Active, Hidden }
+extends Resource
+
+enum ObjectiveState { COMPLETED, FAILED, ACTIVE, HIDDEN }
 
 @export var objective_id: int
 
-## If set to true, this objective is required to complete the quest. At least one of these objectives must be set to true,
+## If set to true, this objective is required to complete the quest. At least one of these
+## objectives must be set to true,
 ## if this objective fails when set to true it will fail the quest.
 @export var required_to_complete: bool = true
 
 @export_multiline("monospace") var objective_description: String
 
 ## Current state of the objective
-@export var objective_state: ObjectiveState = ObjectiveState.Active
+@export var objective_state: ObjectiveState = ObjectiveState.ACTIVE
 
-## World Flag group that completes the objective. Multiple flag groups work as a "Group" OR "Group" relationship
+## World Flag group that completes the objective. Multiple flag groups work as a "Group" OR "Group"
+## relationship
 @export var completion_flags: Array[CogitoFlagGroup] = []
 
 ## World Flag group needed in quest to fail the objective
@@ -44,7 +48,9 @@ func get_description(flags: Dictionary) -> String:
 		for num in flag.get_numeric_descriptions(flags):
 			numeric_descs += "\n%s" % num if len(num) > 0 else ""
 	return (
-		tr(objective_description) + " [%s]" % ObjectiveState.keys()[objective_state] + numeric_descs
+		tr(objective_description)
+		+ " [%s]" % ObjectiveState.keys()[objective_state].capitalize()
+		+ numeric_descs
 	)
 
 
@@ -56,24 +62,24 @@ func update(flags: Dictionary, previous_objective_completed: bool) -> ObjectiveS
 func evaluate(
 	flags: Dictionary, previous_objective_completed: bool, context: CogitoQuestContext
 ) -> ObjectiveState:
-	if context and objective_state == ObjectiveState.Completed:
+	if context and objective_state == ObjectiveState.COMPLETED:
 		return objective_state
 	## If objective state is hidden, check reveal flags
-	if objective_state == ObjectiveState.Hidden:
+	if objective_state == ObjectiveState.HIDDEN:
 		if reveal_on_completion_of_previous_objective and previous_objective_completed:
-			objective_state = ObjectiveState.Active
+			objective_state = ObjectiveState.ACTIVE
 		else:
 			for group in reveal_flags:
 				if _matches(group, flags, context):
-					objective_state = ObjectiveState.Active
+					objective_state = ObjectiveState.ACTIVE
 
 	for group in completion_flags:
 		if _matches(group, flags, context):
-			objective_state = ObjectiveState.Completed
+			objective_state = ObjectiveState.COMPLETED
 
 	for group in failure_flags:
 		if _matches(group, flags, context):
-			objective_state = ObjectiveState.Failed
+			objective_state = ObjectiveState.FAILED
 
 	return objective_state
 

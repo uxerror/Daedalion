@@ -70,7 +70,7 @@ func test_physics_navigation_and_perception() -> void:
 		center += point
 	target.global_position = cone.to_global(center / points.size())
 	var noise := ObjectNoise.new(true)
-	noise.set_parameters(ObjectNoise.NoiseType.Footstep, 4, 2, 512)
+	noise.set_parameters(ObjectNoise.NoiseType.FOOTSTEP, 4, 2, 512)
 	b.add_child(noise)
 	noise.global_position = npc_b.global_position
 	for frame in 5:
@@ -94,10 +94,10 @@ func test_scene_save_and_deferred_restore_are_local() -> void:
 	var crate_b: RigidBody3D = b.get_node("Crate")
 	crate_a.position.x = 7
 	crate_b.position.x = 12
-	manager.register_destroyed_node(a.get_node("Removable"))
+	manager._register_destroyed_node(a.get_node("Removable"))
 	assert_array(manager._get_destroyed_nodes(b)).is_empty()
 	assert_int(manager.save_scene_state("LevelA", slot, a)).is_equal(OK)
-	var path := manager.scene_file(slot, "LevelA")
+	var path := manager._scene_file(slot, "LevelA")
 	var state := manager.SaveCodec.new().read(path, "scene") as CogitoSceneState
 	for row: Dictionary in state.saved_nodes:
 		assert_str(row.cogito_id).is_not_equal("level:OnlyB")

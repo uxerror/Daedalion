@@ -1,12 +1,16 @@
-extends CogitoQuickslotEntry
 class_name CogitoSubmenuQuickslotEntry
 
-## Quickslot entry that only opens another CogitoQuickslotSet as a submenu in the quickslot wheel (see get_submenu()).
+## Quickslot entry that only opens another CogitoQuickslotSet as a submenu in the quickslot wheel
+## (see get_submenu()).
 ## Any set can contain submenu entries, and submenus can contain submenu entries again,
 ## so games can build nested menus (for example Spells > Fire > ...) without code changes.
-## The wheel enters the submenu on confirm (or after hovering it, see CogitoQuickslotWheel.submenu_hover_time)
+## The wheel enters the submenu on confirm (or after hovering it, see
+## CogitoQuickslotWheel.submenu_hover_time)
 ## and shows a Back segment inside it.
-## Activating it does nothing, so releasing the wheel over it or pressing a quickslot key bound to it does nothing.
+## Activating it does nothing, so releasing the wheel over it or pressing a quickslot key bound to
+## it does nothing.
+
+extends CogitoQuickslotEntry
 
 ## The set this entry opens.
 @export var submenu: CogitoQuickslotSet

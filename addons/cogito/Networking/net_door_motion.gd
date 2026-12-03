@@ -39,7 +39,7 @@ func start(door: CogitoDoor, opening: bool, actor: Node3D = null) -> void:
 			target = -target
 	if door.door_type == CogitoDoor.DoorType.SLIDING:
 		target = door.open_position if opening else door.closed_position
-	elif door.forced_rotation_axis != CogitoDoor.ForcedRotationAxis.None:
+	elif door.forced_rotation_axis != CogitoDoor.ForcedRotationAxis.NONE:
 		var axis := int(door.forced_rotation_axis) - 1
 		var fixed := door.rotation_degrees
 		fixed[axis] = target[axis]

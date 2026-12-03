@@ -1,6 +1,7 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoVehicle.svg")
-extends CogitoSittable
 class_name CogitoVehicle
+
+extends CogitoSittable
 
 signal vehicle_moved
 
@@ -15,6 +16,7 @@ const Drive := preload("../Networking/net_vehicle_drive.gd")
 var velocity: Vector3 = Vector3.ZERO
 var rotation_momentum: float = 0.0
 var acceleration: Vector3 = Vector3.ZERO
+
 #endregion
 
 

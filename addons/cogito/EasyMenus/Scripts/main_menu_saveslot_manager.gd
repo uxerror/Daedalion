@@ -11,7 +11,7 @@ func _ready() -> void:
 
 func load_all_save_slots(auto_scroll = true):
 	if %VBoxContainer.get_children().size() == 0:
-		var max_slot_number = CogitoSceneManager.max_saved_slot_nubmer()
+		var max_slot_number = CogitoSceneManager._max_saved_slot_nubmer()
 		var slots_count = max(minimum_slots_count, max_slot_number)
 		for i in range(slots_count):
 			var save_slot_container = save_slot_container_scene.instantiate()
@@ -29,7 +29,7 @@ func load_all_save_slots(auto_scroll = true):
 			save_slot.manual_save_slot_name = str(i + 1)
 			save_slot.refresh()
 
-		var max_slot_number = CogitoSceneManager.max_saved_slot_nubmer()
+		var max_slot_number = CogitoSceneManager._max_saved_slot_nubmer()
 		if save_slots.size() == max_slot_number and save_slots.size() < maximum_slots_count:
 			var save_slot_container = save_slot_container_scene.instantiate()
 			%VBoxContainer.add_child(save_slot_container)

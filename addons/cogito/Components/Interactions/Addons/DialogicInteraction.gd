@@ -36,7 +36,8 @@ extends InteractionComponent
 #Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 #player_interaction_component.get_parent().toggled_interface.emit(true)
 #if !player_interaction_component.get_parent().menu_pressed.is_connected(abort_dialogue):
-#player_interaction_component.get_parent().menu_pressed.connect(abort_dialogue) #Connecting input action menu to close function.
+# player_interaction_component.get_parent().menu_pressed.connect(abort_dialogue) #Connecting input
+# action menu to close function.
 #Dialogic.timeline_ended.connect(stop_dialogue)
 #Dialogic.start(dialogic_timeline)
 #
@@ -44,7 +45,8 @@ extends InteractionComponent
 #func stop_dialogue():
 #player_interaction_component.get_parent().toggled_interface.emit(false)
 #Dialogic.timeline_ended.disconnect(stop_dialogue)
-# Capture the mouse again and then pop the blocking input method so the player can regain control again. Do this
+# Capture the mouse again and then pop the blocking input method so the player can regain control
+# again. Do this
 # at the end so the player doesn't move around while the dialogic transition is ongoing
 #InputRouter.pop()
 #Input.mouse_mode = Input.MOUSE_MODE_CAPTURED

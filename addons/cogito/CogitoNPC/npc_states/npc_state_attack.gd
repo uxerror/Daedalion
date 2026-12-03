@@ -80,12 +80,11 @@ func attempt_attack():
 		npc.weapon.npc_do_attack(npc)
 
 
-func punch_attack(target: Node3D):
+func punch_attack(victim: Node3D):
 	if npc.perception:
-		if target == npc.perception.target():
-			target.decrease_attribute("health", attack_impact_zone.get_damage(), npc)
+		if victim == npc.perception.target():
+			victim.decrease_attribute("health", attack_impact_zone.get_damage(), npc)
 		return
-	var dir = npc.global_position.direction_to(target.global_position)
 	CogitoAudio.play_sound_3d_in(self, attack_sound, npc.global_position)
 
 	# Activate the collider for the attack

@@ -1,5 +1,6 @@
-extends Area3D
 class_name CogitoCutsceneTrigger
+
+extends Area3D
 
 ## Publishes consumed trigger state. Camera playback is a separate private event.
 signal net_changed(event: StringName)
@@ -18,6 +19,7 @@ signal net_changed(event: StringName)
 var player_reference: CogitoPlayer
 var has_been_triggered: bool = false  #Used to avoid double-triggering.
 var cutscene_timer: Timer = Timer.new()
+
 var _net_monitoring := false
 var _hud_was_visible := false
 

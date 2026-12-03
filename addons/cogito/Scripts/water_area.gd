@@ -1,5 +1,6 @@
-extends FluidArea3D
 class_name WaterArea
+
+extends FluidArea3D
 
 
 func _ready() -> void:

@@ -17,7 +17,7 @@ func test_import_preserves_each_source_byte(
 	legacy: bool, _test_parameters := [[false], [true]]
 ) -> void:
 	var player := make_slot("source")
-	var scene_file := manager.legacy_scene_file("source", player.player_current_scene)
+	var scene_file := manager._legacy_scene_file("source", player.player_current_scene)
 	var level := CogitoSceneState.new()
 	level.saved_destroyed_nodes = [{"cogito_id": "Removed", "path": "."}]
 	assert_int(ResourceSaver.save(level, scene_file)).is_equal(OK)
@@ -53,7 +53,7 @@ func test_import_preserves_each_source_byte(
 
 func test_malformed_v2_cannot_fall_back_on_good_legacy() -> void:
 	make_slot("bad")
-	write_text(manager.player_file("bad"), "{")
+	write_text(manager._player_file("bad"), "{")
 	var files := Files.new()
 	assert_int(files.open(create_temp_dir("bad-import"), "world")).is_equal(OK)
 	assert_int(Import.copy("bad", "host", files)).is_equal(ERR_FILE_CORRUPT)
@@ -72,10 +72,10 @@ func test_server_options() -> void:
 
 func test_import_button_copies_indexed_slot_and_starts_its_level() -> void:
 	var player := make_slot("11")
-	var path := manager.legacy_player_file("11")
+	var path := manager._legacy_player_file("11")
 	player.player_current_scene_path = "res://tests/player/movement_level.tscn"
 	assert_int(ResourceSaver.save(player, path)).is_equal(OK)
-	assert_int(manager.save_last_saved_slot("11")).is_equal(OK)
+	assert_int(manager._save_last_saved_slot("11")).is_equal(OK)
 	var source_hash := FileAccess.get_sha256(path)
 	var transport := CogitoNet.transport_factory
 	var api := CogitoNet.menu

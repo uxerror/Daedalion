@@ -1,9 +1,8 @@
-extends Node3D
 class_name CarryHandler
 ## Part of PlayerInteractionComponent: holds the carried object and throws or drops it.
 ## Throw and drop settings are exported on PlayerInteractionComponent.
 
-@onready var pic: PlayerInteractionComponent = get_parent()
+extends Node3D
 
 var carried_object = null:  # Used for carryable handling.
 	set = _set_carried_object
@@ -11,6 +10,8 @@ var carried_object = null:  # Used for carryable handling.
 var is_carrying: bool:
 	get:
 		return carried_object != null
+
+@onready var pic: PlayerInteractionComponent = get_parent()
 
 
 func start_carrying(_carried_object):
@@ -57,8 +58,7 @@ func get_carryable_destination_point(distance_offset: float) -> Vector3:
 			< interaction_raycast.global_position.distance_squared_to(collision_point)
 		):
 			return destination_point
-		else:
-			return collision_point
+		return collision_point
 
 	return destination_point
 
@@ -77,8 +77,7 @@ func attempt_throw() -> void:
 			if pic.drop_when_cant_throw:
 				drop_carried_object()
 			return
-		else:
-			pic.player.decrease_attribute(stamina_attribute.attribute_name, pic.throw_stamina_drain)
+		pic.player.decrease_attribute(stamina_attribute.attribute_name, pic.throw_stamina_drain)
 
 	carried_object.throw(throw_force)
 
@@ -92,9 +91,9 @@ func drop_carried_object() -> void:
 	carried_object.throw(drop_force)
 
 
-func get_carried_object_mass(carried_object) -> float:
+func get_carried_object_mass(held_object) -> float:
 	var carried_object_mass: float
-	var carried_object_parent = carried_object.get_parent()
+	var carried_object_parent = held_object.get_parent()
 	if carried_object_parent is RigidBody3D:
 		carried_object_mass = (carried_object_parent as RigidBody3D).mass
 	elif carried_object_parent is PhysicalBone3D:

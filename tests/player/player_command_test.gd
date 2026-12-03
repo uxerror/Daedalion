@@ -93,7 +93,7 @@ func test_walk_sprint_jump_and_land(_timeout := 10000) -> void:
 	var walking := actor.velocity.length()
 	source.buttons = 1 << CogitoPlayerCommand.Action.SPRINT
 	await _ticks(60)
-	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.Sprinting)
+	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.SPRINTING)
 	assert_float(actor.velocity.length()).is_greater(walking + 1.0)
 	source.buttons = 1 << CogitoPlayerCommand.Action.JUMP
 	await _ticks(5)
@@ -107,7 +107,7 @@ func test_walk_sprint_jump_and_land(_timeout := 10000) -> void:
 func test_toggle_edges_are_consumed_once_and_hold_releases() -> void:
 	var source := ScriptedSource.new()
 	var actor := _spawn(Vector3.UP, source)
-	actor.TOGGLE_CROUCH = true
+	actor.toggle_crouch = true
 	await _ticks(15)
 	var frame := source.sample(actor, actor.last_consumed_sequence + 1)
 	frame.add_edge(CogitoPlayerCommand.Action.CROUCH)
@@ -115,24 +115,24 @@ func test_toggle_edges_are_consumed_once_and_hold_releases() -> void:
 	await _ticks(5)
 	assert_int(actor.last_consumed_sequence).is_equal(frame.sequence)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Crouching
+		CogitoPlayerAdvanced.BodyPostureState.CROUCHING
 	)
 	source.repeat = null
 	source.pending.append(CogitoPlayerCommand.Action.CROUCH)
 	await _ticks(5)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Standing
+		CogitoPlayerAdvanced.BodyPostureState.STANDING
 	)
-	actor.TOGGLE_CROUCH = false
+	actor.toggle_crouch = false
 	source.buttons = 1 << CogitoPlayerCommand.Action.CROUCH
 	await _ticks(10)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Crouching
+		CogitoPlayerAdvanced.BodyPostureState.CROUCHING
 	)
 	source.buttons = 0
 	await _ticks(10)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Standing
+		CogitoPlayerAdvanced.BodyPostureState.STANDING
 	)
 
 
@@ -141,21 +141,21 @@ func test_fall_triggers_roll_and_finishes_headless(
 ) -> void:
 	var actor := _spawn(Vector3.UP * 6.0, ScriptedSource.new())
 	actor.disable_roll_anim = disabled
-	actor.TOGGLE_CROUCH = true
+	actor.toggle_crouch = true
 	var roll_ticks := 0
 	for tick in 160:
 		await get_tree().physics_frame
-		if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.Rolling:
+		if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.ROLLING:
 			roll_ticks += 1
-	assert_float(actor.animationPlayer.get_animation(&"roll").length).is_equal(1.0)
+	assert_float(actor.animation_player.get_animation(&"roll").length).is_equal(1.0)
 	if disabled:
 		assert_int(roll_ticks).is_zero()
 	else:
 		assert_int(roll_ticks).is_greater(45)
 	print("PR7 OFFLINE physics roll_ticks=", roll_ticks)
-	assert_int(actor.current_moving_state).is_not_equal(CogitoPlayerAdvanced.MovingState.Rolling)
+	assert_int(actor.current_moving_state).is_not_equal(CogitoPlayerAdvanced.MovingState.ROLLING)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Standing
+		CogitoPlayerAdvanced.BodyPostureState.STANDING
 	)
 	assert_bool(actor.is_on_floor()).is_true()
 
@@ -167,9 +167,9 @@ func test_ladder_climb_and_swim_in_level_volumes() -> void:
 	var diver := _spawn(Vector3(10, 4, 0), swimmer)
 	await _ticks(8)
 	assert_int(climber.current_moving_state).is_equal(
-		CogitoPlayerAdvanced.MovingState.LadderClimbing
+		CogitoPlayerAdvanced.MovingState.LADDER_CLIMBING
 	)
-	assert_int(diver.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.Swimming)
+	assert_int(diver.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.SWIMMING)
 	var start_y := climber.position.y
 	var depth := diver.position.y
 	climb.axes = Vector2.UP
@@ -205,7 +205,7 @@ func test_interact_sits_and_exits_without_seating_other_player(
 	source.pending.append(CogitoPlayerCommand.Action.INTERACT)
 	await _ticks(20)
 	assert_bool(actor.is_sitting and seat.is_occupied).is_true()
-	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.Sitting)
+	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.SITTING)
 	assert_bool(other.is_sitting).is_false()
 	actor.player_interaction_component.targeting.interactable = seat
 	source.pending.append(CogitoPlayerCommand.Action.INTERACT)
@@ -272,7 +272,7 @@ func test_menu_takeover_releases_held_and_discards_pending_edges() -> void:
 	InputRouter.remove(_menu_input)
 	await _ticks(2)
 	assert_int(actor.current_body_posture_state).is_equal(
-		CogitoPlayerAdvanced.BodyPostureState.Standing
+		CogitoPlayerAdvanced.BodyPostureState.STANDING
 	)
 
 
@@ -391,7 +391,7 @@ func test_networked_avatar_menu_opens_pause_menu() -> void:
 func test_offline_free_fall_threshold(lethal: bool, _test_parameters := [[false], [true]]) -> void:
 	var actor := _spawn(Vector3.UP, ScriptedSource.new())
 	await _ticks(30)
-	var speed := absf(actor.FREE_FALL_MIN_DIE_VELOCITY)
+	var speed := absf(actor.free_fall_min_die_velocity)
 	var margin := speed / 60.0 * 2.0
 	actor.position.y += (
 		speed * speed / (2.0 * float(actor.gravity)) + (margin if lethal else -margin)

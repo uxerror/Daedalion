@@ -31,7 +31,7 @@ func test_rendering_a_mouse_flick_between_commands_keeps_the_barrel_at_its_physi
 	var shown := client.bodies.displayed_rigid_pose(id)
 	var mouse := CogitoLocalInputSource.new()
 	var event := InputEventMouseMotion.new()
-	event.relative.x = -45.0 / _owner.actor.MOUSE_SENS
+	event.relative.x = -45.0 / _owner.actor.mouse_sens
 	mouse.on_input(_owner.actor, event)
 	client.bodies.present(client.world.clock.displayed)
 	var turned := client.bodies.displayed_rigid_pose(id)

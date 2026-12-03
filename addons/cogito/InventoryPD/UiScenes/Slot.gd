@@ -1,10 +1,9 @@
 class_name InventorySlot extends SlotPanel
 
-@onready var icon_texture = $MarginContainer/Icon
-@onready var quantity_label = $QuantityLabel
-@onready var charge_label = $ChargeLabel
-@onready var highlight_panel = $Highlight
-@onready var slot_border = $SlotBorder
+@warning_ignore("unused_signal")
+signal slot_clicked(index: int, mouse_button: int)
+signal slot_pressed(index: int, action: String)
+signal highlight_slot(index: int, highlight: bool)
 
 ## Displays a grid around adjacent slots when checking for space
 @export var enable_border_highlight: bool = true
@@ -21,18 +20,20 @@ var grid: bool
 var ammo_slot: bool
 var quantity_slot: bool
 
-signal slot_clicked(index: int, mouse_button: int)
-signal slot_pressed(index: int, action: String)
-signal highlight_slot(index: int, highlight: bool)
+@onready var icon_texture = $MarginContainer/Icon
+@onready var quantity_label = $QuantityLabel
+@onready var charge_label = $ChargeLabel
+@onready var highlight_panel = $Highlight
+@onready var slot_border = $SlotBorder
 
 
 func get_item() -> InventoryItemPD:
 	return item_data
 
 
-func using_grid(using_grid: bool):
+func using_grid(use_grid: bool):
 	slot_border.set_visible(enable_grid_texture)
-	grid = using_grid
+	grid = use_grid
 
 
 func set_icon_region(x, y):

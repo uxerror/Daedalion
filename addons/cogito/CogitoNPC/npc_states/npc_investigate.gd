@@ -1,7 +1,8 @@
 extends StateProcessor
 
-var attention_spot: Sprite3D
 @export var investigate_bark: AudioStream
+
+var attention_spot: Sprite3D
 
 
 func _on_investigate_state_entered() -> void:

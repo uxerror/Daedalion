@@ -88,7 +88,7 @@ func sample(player: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 		actor.body.rotation.y += actor.neck.rotation.y
 		actor.neck.rotation.y = 0.0
 	# These chart states historically applied a second stick step after free look.
-	if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.LadderClimbing:
+	if actor.current_moving_state == CogitoPlayerAdvanced.MovingState.LADDER_CLIMBING:
 		_stick_look(actor, 90.0, 120.0)
 	elif actor.is_sitting and actor.current_seat:
 		_stick_look(actor, actor.current_seat.horizontal_look_angle, 180.0)
@@ -108,13 +108,13 @@ static func sample_buttons() -> int:
 
 
 func _stick_look(actor: CogitoPlayerAdvanced, pitch_limit: float, yaw_limit: float) -> void:
-	if absf(_stick.y) > actor.JOY_DEADZONE:
-		var pitch := deg_to_rad(_stick.y * actor.JOY_H_SENS)
-		actor.head.rotate_x(pitch if actor.INVERT_Y_AXIS else -pitch)
+	if absf(_stick.y) > actor.joy_deadzone:
+		var pitch := deg_to_rad(_stick.y * actor.joy_h_sens)
+		actor.head.rotate_x(pitch if actor.invert_y_axis else -pitch)
 		var limit := deg_to_rad(pitch_limit)
 		actor.head.rotation.x = clampf(actor.head.rotation.x, -limit, limit)
-	if absf(_stick.x) > actor.JOY_DEADZONE:
-		actor.neck.rotate_y(deg_to_rad(-_stick.x * actor.JOY_V_SENS))
+	if absf(_stick.x) > actor.joy_deadzone:
+		actor.neck.rotate_y(deg_to_rad(-_stick.x * actor.joy_v_sens))
 		var limit := deg_to_rad(yaw_limit)
 		actor.neck.rotation.y = clampf(actor.neck.rotation.y, -limit, limit)
 
@@ -124,15 +124,15 @@ func _mouse_look(actor: CogitoPlayerAdvanced, event: InputEventMouseMotion) -> v
 	if actor.is_sitting and actor.current_seat and actor.current_seat.look_marker_node:
 		apply_seated_look(actor, event.relative)
 	else:
-		var yaw := deg_to_rad(-event.relative.x * actor.MOUSE_SENS)
+		var yaw := deg_to_rad(-event.relative.x * actor.mouse_sens)
 		if actor.is_free_looking:
 			actor.neck.rotate_y(yaw)
 			actor.neck.rotation.y = clampf(actor.neck.rotation.y, deg_to_rad(-120), deg_to_rad(120))
 		else:
 			actor.body.rotate_y(yaw)
 			movement.x = -event.relative.x
-		movement.y = -event.relative.y if actor.INVERT_Y_AXIS else event.relative.y
-		actor.head.rotate_x(deg_to_rad(-movement.y * actor.MOUSE_SENS))
+		movement.y = -event.relative.y if actor.invert_y_axis else event.relative.y
+		actor.head.rotate_x(deg_to_rad(-movement.y * actor.mouse_sens))
 		actor.head.rotation.x = clampf(actor.head.rotation.x, -PI / 2.0, PI / 2.0)
 	actor.report_mouse_movement(movement)
 
@@ -141,15 +141,15 @@ func _mouse_look(actor: CogitoPlayerAdvanced, event: InputEventMouseMotion) -> v
 func apply_seated_look(actor: CogitoPlayerAdvanced, relative: Vector2) -> void:
 	var to_marker := actor.sittable_look_marker - actor.neck.global_position
 	var target := Vector2(to_marker.x, to_marker.z).normalized()
-	var turn := deg_to_rad(-relative.x * actor.MOUSE_SENS)
+	var turn := deg_to_rad(-relative.x * actor.mouse_sens)
 	actor.neck.rotate_y(turn)
 	var forward := actor.neck.global_basis.z
 	var facing := Vector2(forward.x, forward.z).normalized()
 	var angle := wrapf(rad_to_deg(facing.angle_to(target)), 0.0, 360.0)
 	if absf(angle - 180.0) >= actor.sittable_look_angle:
 		actor.neck.rotation.y -= turn
-	var pitch := deg_to_rad(relative.y * actor.MOUSE_SENS)
-	actor.head.rotate_x(pitch if actor.INVERT_Y_AXIS else -pitch)
+	var pitch := deg_to_rad(relative.y * actor.mouse_sens)
+	actor.head.rotate_x(pitch if actor.invert_y_axis else -pitch)
 	var limit := deg_to_rad(actor.current_seat.vertical_look_angle)
 	actor.head.rotation.x = clampf(actor.head.rotation.x, -limit, limit)
 

@@ -1,5 +1,6 @@
-extends Node
 class_name CogitoQuestGroup
+
+extends Node
 
 var quests: Array[CogitoQuest] = []
 

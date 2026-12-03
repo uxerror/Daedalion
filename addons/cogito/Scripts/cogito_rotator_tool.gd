@@ -15,7 +15,7 @@ extends Node3D
 func _ready() -> void:
 	if check_world_state:
 		check_for_power.call_deferred()
-	pass  # Replace with function body.
+	# Replace with function body.
 
 
 # Called every frame. 'delta' is the elapsed time since the previous frame.
@@ -30,7 +30,6 @@ func check_for_power() -> void:
 		endpoint.world_flags_changed.connect(_read_power.bind(endpoint))
 		_read_power(endpoint)
 		return
-	await CogitoSceneManager.is_node_ready()
 	var property_value = CogitoSceneManager._current_world_dict.get(world_state_property)
 	CogitoGlobals.debug_log(
 		true,

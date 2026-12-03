@@ -1,7 +1,13 @@
 class_name LootableContainer extends CogitoContainer
 
-## Enables the debug prints. There are quite a few so output may be crowded.
-@onready var debug_prints: bool = CogitoGlobals.cogito_settings.lootable_container_debug
+enum InventoryRespawningLogic {
+	## Contents of the container will not respawn. It will be safe for player to put his items in and
+	## out after the initialization.
+	NONE,
+	## Contents of the container will respawn upon the expiration of the timer. This will reset the
+	## inventory and reroll new items from the loot table provided.
+	TIMED_RESPAWN,
+}
 
 ## Determine the despawning logic for this container.
 @export_category("Execution Configuration")
@@ -9,7 +15,10 @@ class_name LootableContainer extends CogitoContainer
 @export_category("Loot Table Configuration")
 ## Specifies which loot table should be used to spawn items from.
 @export var loot_table: LootTable
-## Variable that determines how many items will be dropped from the chance and quest items specified in the loot table. Chance and quest drop items will be joined and rolled this many times. Guaranteed items do not count towards this limit and will always drop regardless. Note that you can run out of screen space in containers if you add more than 64 items total.
+## Variable that determines how many items will be dropped from the chance and quest items specified
+## in the loot table. Chance and quest drop items will be joined and rolled this many times.
+## Guaranteed items do not count towards this limit and will always drop regardless. Note that you
+## can run out of screen space in containers if you add more than 64 items total.
 @export var amount_of_items_to_drop: int = 1
 
 ## Handles the respawning logic for inventory of CogitoContainer.
@@ -17,7 +26,8 @@ class_name LootableContainer extends CogitoContainer
 	set(value):
 		inventory_respawning_logic = value
 		notify_property_list_changed()
-## Respawn timer is calculated based on the values below. With all values converted to seconds and added together to generate a final timer.
+## Respawn timer is calculated based on the values below. With all values converted to seconds and
+## added together to generate a final timer.
 ## Should time passed while this container is unloaded accounted for inventory respawn?
 @export var time_passes_when_unloaded: bool = true
 @export_group("Respawn Timer")
@@ -38,7 +48,8 @@ var finalized_items: Array[LootDropEntry]
 var inventory_to_populate: CogitoInventory
 ## Respawn timer calculated value.
 var calculated_respawn_timer: float
-## Initial spawn bool. This only true during first spawn. On loading this value is set to false and remains false.
+## Initial spawn bool. This only true during first spawn. On loading this value is set to false and
+## remains false.
 var initial_spawn = true
 
 ## Internal reference to the despawning timer.
@@ -55,10 +66,8 @@ var end_time: float
 # Internal variables to player
 var _player_hud: CogitoHud
 
-enum InventoryRespawningLogic {
-	NONE,  ## Contents of the container will not respawn. It will be safe for player to put his items in and out after the initialization.
-	TIMED_RESPAWN,  ## Contents of the container will respawn upon the expiration of the timer. This will reset the inventory and reroll new items from the loot table provided.
-}
+## Enables the debug prints. There are quite a few so output may be crowded.
+@onready var debug_prints: bool = CogitoGlobals.cogito_settings.lootable_container_debug
 
 
 func _ready() -> void:
@@ -157,9 +166,9 @@ func _handle_respawning():
 ## Populates the spawned container with the rolled items.
 func _populate_the_container(_inventory: CogitoInventory, _items: Array[LootDropEntry]):
 	## Index value that is iterated independently of the for loops it is used inside.
-	var _index: int = 0
+	var slot_index: int = 0
 	## Dictionary array's size which is passed to the function during call.
-	var _item_count: int = _items.size()
+	var item_count: int = _items.size()
 	## InventorySlotPD count of the inventory that is passed during function call.
 	var slots: Array[InventorySlotPD] = _inventory.inventory_slots
 	var inventory_x: int
@@ -182,7 +191,7 @@ func _populate_the_container(_inventory: CogitoInventory, _items: Array[LootDrop
 			_inventory.null_out_slots(slot)
 
 	_inventory.inventory_size.x = 8
-	_inventory.inventory_size.y = maxi(1, ceili(_item_count / 8.0))
+	_inventory.inventory_size.y = maxi(1, ceili(item_count / 8.0))
 	inventory_x = 8
 	inventory_y = _inventory.inventory_size.y
 	slots.resize(inventory_x * inventory_y)
@@ -192,26 +201,28 @@ func _populate_the_container(_inventory: CogitoInventory, _items: Array[LootDrop
 		"Loot Component/Lootable Container",
 		"Inventory size set to: " + str(slots.size())
 	)
-	for i in _item_count:
+	for i in item_count:
 		slots[i] = InventorySlotPD.new()
 
 	for item in _items:
-		slots[_index].inventory_item = item.inventory_item
-		slots[_index].set_quantity(randi_range(item.quantity_min, item.quantity_max))
-		slots[_index].origin_index = _index
-		slots[_index].resource_local_to_scene = true
-		slots[_index].inventory_item.resource_local_to_scene = true
-		_index += 1
+		slots[slot_index].inventory_item = item.inventory_item
+		slots[slot_index].set_quantity(randi_range(item.quantity_min, item.quantity_max))
+		slots[slot_index].origin_index = slot_index
+		slots[slot_index].resource_local_to_scene = true
+		slots[slot_index].inventory_item.resource_local_to_scene = true
+		slot_index += 1
 
-	_index = 0
+	slot_index = 0
 	for i in slots:
 		CogitoGlobals.debug_log(
 			debug_prints,
 			"Loot Component/Lootable Container",
-			"Slot number: " + str(_index) + " holds item: " + str(slots[_index])
+			"Slot number: " + str(slot_index) + " holds item: " + str(slots[slot_index])
 		)
-		_index += 1
-	# Reopen the container to refresh inventory displayed in the external_inventory. However currently interacting with the lootable container pauses respawn timer, this is kept as a further option but the way it is set up, cannot actually refresh.
+		slot_index += 1
+	# Reopen the container to refresh inventory displayed in the external_inventory. However currently
+	# interacting with the lootable container pauses respawn timer, this is kept as a further option
+	# but the way it is set up, cannot actually refresh.
 	if _player_hud != null and viewing_this_container:
 		if _player_hud.is_inventory_visible():
 			_player_hud.set_external_inventory(self)
@@ -264,7 +275,7 @@ func _set_up_timer():
 
 
 func _calculate_wait_time() -> float:
-	var _time: float
+	var wait_duration: float
 	if timer != null:
 		if !initial_spawn:
 			if time_passes_when_unloaded:
@@ -280,29 +291,34 @@ func _calculate_wait_time() -> float:
 				)
 
 				if current_time < end_time:
-					_time = end_time - current_time
+					wait_duration = end_time - current_time
 					CogitoGlobals.debug_log(
 						debug_prints,
 						"Loot Component/Lootable Container",
-						"Current time is smaller than end time. _time is set to: " + str(_time)
+						(
+							"Current time is smaller than end time. wait_duration is set to: "
+							+ str(wait_duration)
+						)
 					)
 
 				elif current_time > end_time:
-					_time = 3.0
+					wait_duration = 3.0
 					(
 						CogitoGlobals
 						. debug_log(
 							debug_prints,
 							"Loot Component/Lootable Container",
-							"Allotted time for existence has passed. Setting _time to 3.0 to initiate respawn."
+							"Allotted time for existence has passed. Setting wait_duration to 3.0 to initiate respawn."
 						)
 					)
 			else:
 				if time_left > 0.0:
-					_time = time_left
-		elif initial_spawn:  # default wait time script does not set wait time to 1.0 explicity so magic numbering this should work in theory.
-			_time = calculated_respawn_timer
-	return _time
+					wait_duration = time_left
+		# default wait time script does not set wait time to 1.0 explicity so magic numbering this should
+		# work in theory.
+		elif initial_spawn:
+			wait_duration = calculated_respawn_timer
+	return wait_duration
 
 
 ## Simply pauses the timer.
@@ -318,17 +334,19 @@ func _unpause_timer():
 		end_time = Time.get_unix_time_from_system() + timer.time_left
 
 
-#region timer debugging, uncomment if you are unsure if the timers' times are correctly counting down - will spam the log every second.
 #var time_accumulator = 0.0
 #func _process(delta):
 #time_accumulator += delta
-#if time_accumulator >= 1.0 and debug_prints and inventory_respawning_logic == InventoryRespawningLogic.TIMED_RESPAWN:
-#CogitoGlobals.debug_log(debug_prints, "Loot Component/Lootable Container", "Timer.time_left: " + str(timer.time_left) + " Time_left: " + str(time_left) + " Timer.wait_time: " + str(timer.wait_time) + " end_time: " + str(end_time))
+# if time_accumulator >= 1.0 and debug_prints and inventory_respawning_logic ==
+# InventoryRespawningLogic.TIMED_RESPAWN:
+# CogitoGlobals.debug_log(debug_prints, "Loot Component/Lootable Container", "Timer.time_left: " +
+# str(timer.time_left) + " Time_left: " + str(time_left) + " Timer.wait_time: " +
+# str(timer.wait_time) + " end_time: " + str(end_time))
 #time_accumulator = 0.0
-#endregion
 
 
-## If inventory was hidden clear the variable so we don't pop up again unintentionally. Also unpause the timer because TAB and ESC keys won't be handled otherwise.
+## If inventory was hidden clear the variable so we don't pop up again unintentionally. Also unpause
+## the timer because TAB and ESC keys won't be handled otherwise.
 func _on_inventory_hidden():
 	if viewing_this_container:
 		CogitoGlobals.debug_log(

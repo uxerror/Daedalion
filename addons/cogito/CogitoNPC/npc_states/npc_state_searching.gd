@@ -1,6 +1,7 @@
 extends StateProcessor
 
-## Reference to the sight detection system so cone detection checks can be done after the first point is reached
+## Reference to the sight detection system so cone detection checks can be done after the first
+## point is reached
 @export var sight_detection: SightDetection
 
 ## How long does the player need to be in view of the NPC before restarting the chase?
@@ -11,7 +12,8 @@ extends StateProcessor
 @export var reset_suspicion_when_search_ends: bool = true
 ## How long (in seconds) should the NPC wait at the first point before moving to the next?
 @export var wait_at_first_point: float = 5.0
-## How long (in seconds) before the NPC gives up searching once reaching the last known player position?
+## How long (in seconds) before the NPC gives up searching once reaching the last known player
+## position?
 @export var end_search_after_second_point: float = 3.0
 ## If the NPC can't pathfind to where the player was, how long should they wait?
 @export var end_search_if_stuck_for: float = 10.0
@@ -145,7 +147,7 @@ func start_chasing():
 
 
 func reached_target():
-	if npc.perception and npc.current_behaviour != behaviours.Searching:
+	if npc.perception and npc.current_behaviour != behaviours.SEARCHING:
 		return
 	if not los_point_reached:
 		los_point_reached = true
@@ -156,7 +158,7 @@ func reached_target():
 
 
 func search_next_point():
-	if npc.perception and npc.current_behaviour != behaviours.Searching:
+	if npc.perception and npc.current_behaviour != behaviours.SEARCHING:
 		return
 	npc.nav_agent.target_position = last_known_player_point
 	if npc.perception and broken_los_point.is_equal_approx(last_known_player_point):
@@ -164,7 +166,7 @@ func search_next_point():
 
 
 func end_search():
-	if npc.perception and npc.current_behaviour != behaviours.Searching:
+	if npc.perception and npc.current_behaviour != behaviours.SEARCHING:
 		return
 	bark(end_search_bark)
 	if npc.perception:

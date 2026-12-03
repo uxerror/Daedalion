@@ -1,6 +1,6 @@
-extends Resource
-
 class_name FootstepMaterialLibrary
+
+extends Resource
 
 @export var footstep_material_library: Array[FootstepMaterialProfile] = []
 

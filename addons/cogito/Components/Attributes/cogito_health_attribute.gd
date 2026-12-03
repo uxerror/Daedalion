@@ -1,5 +1,6 @@
-extends CogitoAttribute
 class_name CogitoHealthAttribute
+
+extends CogitoAttribute
 
 ## Emitted when health is reduced.
 signal damage_taken
@@ -94,5 +95,5 @@ func on_death(_attribute_name: String, _value_current: float, _value_max: float)
 			# Online, observers replay the death effects from this removal.
 			spawner.remove_world_object(target, &"death")
 		if target:
-			CogitoSceneManager.register_destroyed_node(target)
+			CogitoSceneManager._register_destroyed_node(target)
 			target.queue_free()

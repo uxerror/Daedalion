@@ -1,24 +1,31 @@
-extends CogitoQuickslotEntry
 class_name CogitoAmmoQuickslotEntry
 
 ## Quickslot entry for one ammo type of a wieldable item (see WieldableItemPD.get_quickslot_set()).
 ## Shows the ammo icon, name and how much of it is in the inventory.
 ## Activating it while the item is equipped switches the wieldable to exactly this ammo type with
 ## CogitoWieldable.change_ammo_to() (same rules as changing ammo with the ammo key).
-## Activating it while the item is not equipped switches the item to this ammo type (the loaded ammo goes back
-## into the inventory) and equips the item like its quickslot does, it reloads once the equip animation is done.
-## If the item can't be equipped right now (wieldables are changing, carrying something), nothing changes.
+## Activating it while the item is not equipped switches the item to this ammo type (the loaded ammo
+## goes back
+## into the inventory) and equips the item like its quickslot does, it reloads once the equip
+## animation is done.
+## If the item can't be equipped right now (wieldables are changing, carrying something), nothing
+## changes.
 
-## The wieldable item whose ammo type this entry switches to. Held weakly: the item caches the set holding this entry,
+extends CogitoQuickslotEntry
+
+## The wieldable item whose ammo type this entry switches to. Held weakly: the item caches the set
+## holding this entry,
 ## a strong reference back would keep the item alive forever (reference cycle).
 var item: WieldableItemPD:
 	get:
 		return _item_ref.get_ref() as WieldableItemPD if _item_ref else null
 	set(value):
 		_item_ref = weakref(value) if value else null
-var _item_ref: WeakRef
+
 ## Index into item.ammo_types.
 var ammo_index: int = -1
+
+var _item_ref: WeakRef
 
 
 func _init(passed_item: WieldableItemPD = null, passed_ammo_index: int = -1) -> void:
@@ -74,8 +81,10 @@ func is_available() -> bool:
 	return is_current() or get_count() > 0
 
 
-## Equipped: switches the wieldable to this ammo type (the current type does nothing and returns false).
-## Not equipped: switches the item to this ammo type and equips it (the current type just equips it).
+## Equipped: switches the wieldable to this ammo type (the current type does nothing and returns
+## false).
+## Not equipped: switches the item to this ammo type and equips it (the current type just equips
+## it).
 ## Context is the player node (its player_interaction_component is used, otherwise the item's).
 func activate(context: Object) -> bool:
 	if !get_ammo():
@@ -117,7 +126,8 @@ func get_equipped_wieldable(pic: PlayerInteractionComponent) -> CogitoWieldable:
 func _equip_with_this_ammo(pic: PlayerInteractionComponent) -> bool:
 	var inventory: CogitoInventory = pic.get_inventory()
 	var slot := _find_item_slot(inventory)
-	# Checked before switching anything, so a refused equip doesn't leave the ammo switched (same rules as WieldableItemPD.use()).
+	# Checked before switching anything, so a refused equip doesn't leave the ammo switched (same rules
+	# as WieldableItemPD.use()).
 	if !slot:
 		CogitoGlobals.debug_log(
 			true,
@@ -150,7 +160,8 @@ func _equip_with_this_ammo(pic: PlayerInteractionComponent) -> bool:
 		"cogito_ammo_quickslot_entry.gd",
 		"Equipping " + item.name + " with ammo type " + str(ammo_index) + "."
 	)
-	# The same path as the item's quickslot (CogitoItemQuickslotEntry), the item builds its node with current_ammo_type.
+	# The same path as the item's quickslot (CogitoItemQuickslotEntry), the item builds its node with
+	# current_ammo_type.
 	inventory.use_slot_data(slot.origin_index)
 	if switched:
 		# Like CogitoWieldable.change_ammo_to(): after switching, the wieldable reloads with the new ammo.

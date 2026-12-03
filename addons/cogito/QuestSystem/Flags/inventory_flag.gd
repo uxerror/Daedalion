@@ -1,12 +1,15 @@
+@tool
 ## Checks to see that the player has this item in their inventory
-extends CogitoFlag
 class_name InventoryFlag
+
+extends CogitoFlag
 
 ## Expected item to be in the players inventory
 @export var expected_item: InventoryItemPD
 
 
-## Quest flags are not used for this method, instead this flag checks against the current player's inventory.
+## Quest flags are not used for this method, instead this flag checks against the current player's
+## inventory.
 func check(_flags: Dictionary) -> bool:
 	# Look the player up every time: a cached one is freed when the scene changes.
 	if CogitoNet.is_online():

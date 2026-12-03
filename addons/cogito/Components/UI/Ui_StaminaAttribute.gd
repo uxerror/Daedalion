@@ -7,11 +7,12 @@ extends CogitoAttributeUi
 ## If the attribute is fully transparent when increasing to its max value, display it once
 @export var blink_fade_at_value_max: bool = true
 @export var time_before_fadeout: float = 1.5
+
+var last_value: float
+
 @onready var display_timer: Timer
 # Cache the tween so we can abort the fade when the attribute changes
 @onready var display_tween: Tween
-
-var last_value: float
 
 
 func _ready() -> void:

@@ -1,15 +1,22 @@
 class_name SpinnerInteraction
+
 extends InteractionComponent
 
 ## Publishes authoritative motion and goal cues.
 signal net_changed(event: StringName)
 
 #region inspector settings
+
+signal spin_clockwise
+signal spin_counterclockwise
+signal spinner_goal_met
+
 @export_group("Spinner Settings")
 @export var rotating_object: Node3D
 ## Sets the spinning axis for the rotating object.
 @export var spinning_axis: Vector3
-## Object rotation per spin step, in radians. One step takes this angle of input after applying the mouse rotation multiplier.
+## Object rotation per spin step, in radians. One step takes this angle of input after applying the
+## mouse rotation multiplier.
 @export var rotation_speed: float = .05
 ## Move object as you rotate it
 @export var rise_when_rotate: float = 0
@@ -21,16 +28,20 @@ signal net_changed(event: StringName)
 @export_group("Spinner Input Settings")
 ## Require holding the left mouse button to rotate. Disable to rotate just by moving the cursor.
 @export var mouse_requires_hold: bool = true
-## Mouse rotation scale: 1.0 follows the cursor, 0.5 requires twice the movement, 0 disables mouse rotation. Does not affect the gamepad.
+## Mouse rotation scale: 1.0 follows the cursor, 0.5 requires twice the movement, 0 disables mouse
+## rotation. Does not affect the gamepad.
 @export_range(0.0, 4.0, 0.05, "or_greater") var mouse_rotation_multiplier: float = 1.0
-## Mouse movement drives a virtual stick: its offset from the center, in pixels, is limited to this radius,
+## Mouse movement drives a virtual stick: its offset from the center, in pixels, is limited to this
+## radius,
 ## so circling the mouse at any size and anywhere on the desk turns the spinner.
 @export var mouse_stick_radius: float = 120.0
-## Virtual stick offset, in pixels, below which mouse movement is ignored. Close to the center small movements turn into large angles.
+## Virtual stick offset, in pixels, below which mouse movement is ignored. Close to the center small
+## movements turn into large angles.
 @export var mouse_dead_zone: float = 20.0
 ## Right stick deflection below which gamepad input is ignored.
 @export var stick_dead_zone: float = 0.3
-## Show where the mouse or right stick points while interacting: a dot inside a ring at the screen centre.
+## Show where the mouse or right stick points while interacting: a dot inside a ring at the screen
+## centre.
 ## The cursor itself stays hidden, so this is the only feedback for fine adjustments.
 @export var show_input_indicator: bool = true
 ## Radius of the indicator ring on screen, in pixels.
@@ -40,7 +51,8 @@ signal net_changed(event: StringName)
 @export_group("Spinner Signal Setting")
 ## The value the spinner starts at. Does not get saved.
 @export var spinner_min_value: float = 0
-## Spinner value starts at 0. If spinner goal gets hit, a signal is sent. Set bigger than min_value for clockwise, smaller for counter-clockwise. Set to 0 if not using. Does not get saved.
+## Spinner value starts at 0. If spinner goal gets hit, a signal is sent. Set bigger than min_value
+## for clockwise, smaller for counter-clockwise. Set to 0 if not using. Does not get saved.
 @export var spinner_goal_value: float = 0
 ## Destroys the object if spinner goal is met.
 @export var destroy_on_goal_met: bool = false
@@ -50,7 +62,7 @@ signal net_changed(event: StringName)
 # Check for if this object is being interacted with
 var is_being_controlled: bool
 var player_interaction_component: PlayerInteractionComponent
-signal object_state_updated(interaction_text: String)
+
 #endregion
 
 #region Spin detection variables
@@ -72,9 +84,6 @@ var spinner_value: float = 0.0:
 		else:  # No goal, nothing to clamp to.
 			spinner_value = value
 
-signal spin_clockwise
-signal spin_counterclockwise
-signal spinner_goal_met
 #endregion
 
 var _net_motion: Tween
@@ -95,7 +104,8 @@ func _notification(what: int) -> void:
 ## Input event for input routing
 func on_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
-		# Relative motion works with a captured or hidden cursor and doesn't depend on where the cursor is.
+		# Relative motion works with a captured or hidden cursor and doesn't depend on where the cursor
+		# is.
 		mouse_stick = (mouse_stick + event.relative).limit_length(
 			maxf(mouse_stick_radius, mouse_dead_zone)
 		)
@@ -176,7 +186,8 @@ func _process(_delta: float) -> void:
 	previous_angle = angle
 
 
-## Virtual mouse stick angle, in radians, or NAN inside the dead zone. Decreases when the mouse moves clockwise.
+## Virtual mouse stick angle, in radians, or NAN inside the dead zone. Decreases when the mouse
+## moves clockwise.
 func get_mouse_angle() -> float:
 	if mouse_stick.length() < mouse_dead_zone:
 		return NAN
@@ -240,7 +251,8 @@ func _draw_input_indicator(canvas: Control) -> void:
 	canvas.draw_circle(dot, 4.0, color)
 
 
-## Right stick angle, in radians, or NAN inside the dead zone. Decreases when the stick moves clockwise.
+## Right stick angle, in radians, or NAN inside the dead zone. Decreases when the stick moves
+## clockwise.
 func get_stick_angle() -> float:
 	var stick := Vector2(
 		Input.get_joy_axis(0, JOY_AXIS_RIGHT_Y), Input.get_joy_axis(0, JOY_AXIS_RIGHT_X)

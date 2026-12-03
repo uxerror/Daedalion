@@ -1,12 +1,12 @@
 extends CogitoWieldable
 
+const POOL_SIZE := 50
+
 @export_group("Pistol Settings")
 ## Path to the projectile prefab scene
 @export var projectile_prefab: Array[PackedScene]
 ## Speed the projectile spawns with
 @export var projectile_velocity: float
-## Node the projectile spawns at
-@onready var bullet_point = %Bullet_Point
 
 ## The Field Of View change when aiming down sight. In degrees.
 @export var ads_fov = 65
@@ -17,11 +17,14 @@ extends CogitoWieldable
 @export var sound_secondary_use: AudioStream
 @export var sound_reload: AudioStream
 
-const POOL_SIZE := 50
 var projectile_pool := []
-var _last_index := -1
 
 var inventory_item_reference: WieldableItemPD
+
+var _last_index := -1
+
+## Node the projectile spawns at
+@onready var bullet_point = %Bullet_Point
 
 
 func _ready() -> void:
@@ -56,7 +59,8 @@ func get_projectile() -> CogitoProjectile:
 	return projectile_pool[_last_index]
 
 
-# This gets called by player interaction compoment when the wieldable is equipped and primary action is pressed
+# This gets called by player interaction compoment when the wieldable is equipped and primary action
+# is pressed
 func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool):
 	inventory_item_reference = _passed_item_reference
 
@@ -80,8 +84,8 @@ func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool)
 	_passed_item_reference.subtract(1)  #Reducing ammo count
 
 	# Gettting camera_collision pos from player interaction component:
-	var _camera_collision = player_interaction_component.wieldables.get_camera_collision()
-	var direction = (_camera_collision - bullet_point.get_global_transform().origin).normalized()
+	var camera_collision = player_interaction_component.wieldables.get_camera_collision()
+	var direction = (camera_collision - bullet_point.get_global_transform().origin).normalized()
 
 	# Spawning projectile
 	var projectile = get_projectile()

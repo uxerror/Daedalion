@@ -1,20 +1,27 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoButton.svg")
-extends Node3D
 class_name CogitoButton
+
+extends Node3D
+
 ## Authoritative change observed by the bound level's replication endpoint.
 signal net_changed(event: StringName)
 signal object_state_updated(interaction_text: String)  #used to display correct interaction prompts
 signal pressed
 signal pressed_ref(button: CogitoButton)  #same as pressed but passes pressed button instance
+@warning_ignore("unused_signal")
 signal damage_received(damage_value: float)
-
-@export var display_name: String
 
 enum PromptPositionMode {
 	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
 }
+
+@export var display_name: String
+
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -50,13 +57,15 @@ var interaction_nodes: Array[Node]
 var cogito_properties: CogitoProperties = null
 var currency_check: CurrencyCheck = null
 var cooldown: float
+
 var _net_pressed := false
 
 
 func _ready() -> void:
 	self.add_to_group("interactable")
 	add_to_group("save_object_state")
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 	cooldown = 0  #Enabling button to be pressed right away.
 	currency_check = find_child("CurrencyCheck", true, true)
 	if currency_check:
@@ -72,7 +81,8 @@ func _ready() -> void:
 
 
 func find_cogito_properties():
-	var property_nodes = find_children("", "CogitoProperties", true)  #Grabs all attached property components
+	# Grabs all attached property components
+	var property_nodes = find_children("", "CogitoProperties", true)
 	if property_nodes:
 		cogito_properties = property_nodes[0]
 
@@ -151,7 +161,8 @@ func press():
 				world.activate_link(object, instigator)
 
 
-# Accepts every form of damage_received: (amount), (amount, source) and (amount, source, hit direction, hit position).
+# Accepts every form of damage_received: (amount), (amount, source) and (amount, source, hit
+# direction, hit position).
 func _on_damage_received(
 	_damage, source = null, _hit_direction := Vector3.ZERO, _hit_position := Vector3.ZERO
 ):
@@ -171,14 +182,17 @@ func check_for_item() -> bool:
 			slot_data
 			and player_interaction_component.matches_item(slot_data.inventory_item, required_item)
 		):
-			player_interaction_component.send_hint(null, required_item.name + " used.")  # Sends a hint with the key item name.
+			# Sends a hint with the key item name.
+			player_interaction_component.send_hint(null, required_item.name + " used.")
 			if slot_data.inventory_item.get("discard_after_use"):
 				inventory.remove_item_from_stack(slot_data)
-				# inventory.remove_slot_data(slot_data) (removed on 20240913, leaving line just in case there's bugs.
+				# inventory.remove_slot_data(slot_data) (removed on 20240913, leaving line just in case there's
+				# bugs.
 			return true
 
 	if item_hint != "":
-		player_interaction_component.send_hint(null, item_hint)  # Sends the key hint with the default hint icon.
+		# Sends the key hint with the default hint icon.
+		player_interaction_component.send_hint(null, item_hint)
 	return false
 
 

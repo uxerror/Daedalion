@@ -2,15 +2,15 @@ extends Control
 
 @export var default_hint_icon: Texture2D
 
-@onready var spacer_x: Panel = $HBoxContainer/SpacerX
-@onready var hint_icon: TextureRect = $HBoxContainer/MarginContainer/HBoxContainer/HintIcon
-@onready var hint_text: Label = $HBoxContainer/MarginContainer/HBoxContainer/HintText
-@onready var hint_timer: Timer = $HintTimer
-
 var tween_time: float = 0.5
 var hint_time: float = 4.5
 var fade_in_tween: Tween
 var fade_out_tween: Tween
+
+@onready var spacer_x: Panel = $HBoxContainer/SpacerX
+@onready var hint_icon: TextureRect = $HBoxContainer/MarginContainer/HBoxContainer/HintIcon
+@onready var hint_text: Label = $HBoxContainer/MarginContainer/HBoxContainer/HintText
+@onready var hint_timer: Timer = $HintTimer
 
 
 func _ready() -> void:

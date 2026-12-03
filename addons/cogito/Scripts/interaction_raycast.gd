@@ -1,24 +1,26 @@
 class_name InteractionRayCast
+
 extends RayCast3D
 
 signal interactable_seen(interactable)
 signal interactable_unseen
 
+@export var show_debug_shapes: bool = false
+
+# the starting position of the hotspot, which is closer to the raycast target position
+var hotspot_base_pos_z: float = -1.5
+
+var _interactable = null:
+	set = _set_interactable
+
 @onready var shapecast: ShapeCast3D = $InteractionShapecast
 # currently a node, but could just be an offset position
 # if shapecasting, the collider closest to the hotspot's position is used
 @onready var hotspot: Node3D = $ShapecastHotspot
-# the starting position of the hotspot, which is closer to the raycast target position
-var hotspot_base_pos_z: float = -1.5
 
 # DEBUGGING
 @onready var raycast_highlighter = $RaycastHighlighter
 @onready var target_highlighter = $TargetHighlighter
-
-@export var show_debug_shapes: bool = false
-
-var _interactable = null:
-	set = _set_interactable
 
 
 func _ready() -> void:

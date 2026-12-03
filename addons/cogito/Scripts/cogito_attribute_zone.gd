@@ -1,12 +1,12 @@
 extends Area3D
 
 signal net_changed(event: StringName)
-signal apply_attribute_effect
 
 ## Enter the player attribute that is effected within the zone.
 @export var player_attribute: String
 @export var increase_attribute: bool
-## The amount an attribute is changed while in the zone, either immediately or over time based on the effect delay.
+## The amount an attribute is changed while in the zone, either immediately or over time based on
+## the effect delay.
 @export_range(0.0, 10.0, 0.01, "or_greater") var effect_amount: float = 5.0
 ## The delay time between effect calls. A value of 0 will change the amount over time.
 @export_range(0.0, 10.0, 0.01, "or_greater") var effect_delay: float = 2.0
@@ -14,10 +14,12 @@ signal apply_attribute_effect
 @export var skip_delay_on_zone_enter: bool = true
 ## Hint icon that appears when player enters the zone.
 @export var hint_icon: Texture2D
-## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to appear.
+## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to
+## appear.
 @export var hint_message: String
 ## Adds a hint message at this rate of effect. Only works when using a delay.
-## For example, a rate of 5 will show the hint after every 5 times the attribute is changed by the zone.
+## For example, a rate of 5 will show the hint after every 5 times the attribute is changed by the
+## zone.
 ## A rate of 0 won't show the hint again after entering the zone.
 @export_range(0, 10, 1, "or_greater") var hint_rate: int = 5
 ## Used to activate / deactivate this zone on runtime.

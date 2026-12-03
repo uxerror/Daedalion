@@ -1,16 +1,20 @@
 @tool
-## A flag with a name and expected numeric value of either >=, ==, or <=
-extends CogitoFlag
+
 class_name NumericFlag
 
-## Numeric operations, didn't include greater or less equality exclusive because its probably too niche
+## A flag with a name and expected numeric value of either >=, ==, or <=
+extends CogitoFlag
+
+## Numeric operations, didn't include greater or less equality exclusive because its probably too
+## niche
 enum Op {
 	GREATER_OR_EQL,
 	EQUAL,
 	LESS_OR_EQL,
 }
 
-## If using multiple numeric flags for a single objective, this allows you to make each one distinct in your objective description
+## If using multiple numeric flags for a single objective, this allows you to make each one distinct
+## in your objective description
 @export var specific_objective_text: String = ""
 
 @export var flag_name: String

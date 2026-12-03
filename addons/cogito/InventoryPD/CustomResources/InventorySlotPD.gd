@@ -1,9 +1,10 @@
-extends Resource
 class_name InventorySlotPD
 
-const MAX_STACK_SIZE: int = 99
+extends Resource
 
 signal stack_has_changed
+
+const MAX_STACK_SIZE: int = 99
 
 @export var inventory_item: InventoryItemPD
 #@export_range(1, MAX_STACK_SIZE) var quantity : int = 1: set = set_quantity
@@ -15,9 +16,9 @@ signal stack_has_changed
 @export var origin_index = -1
 
 
-func create(item: InventoryItemPD, quantity: int):
+func create(item: InventoryItemPD, initial_quantity: int):
 	inventory_item = item
-	set_quantity(quantity)
+	set_quantity(initial_quantity)
 
 
 func is_origin(index):

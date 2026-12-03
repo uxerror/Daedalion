@@ -4,9 +4,9 @@ signal save_load_ready(error: Error)
 
 const CogitoScene := preload("res://addons/cogito/SceneManagement/cogito_scene.gd")
 
-## Adds a forced wait time to the loading screen. Used to avoid loading screen flickering if load time is too short.
+## Adds a forced wait time to the loading screen. Used to avoid loading screen flickering if load
+## time is too short.
 @export var forced_delay: float = 0.5
-@onready var label_progress: Label = $Control/VBoxContainer/LabelProgress
 
 var next_scene_path: String
 var connector_name: String
@@ -14,6 +14,8 @@ var load_mode: CogitoSceneManager.CogitoSceneLoadMode
 var progress_array: Array
 var prepared_slot: CogitoSceneManager.PreparedSlot
 var new_game := false
+
+@onready var label_progress: Label = $Control/VBoxContainer/LabelProgress
 
 
 func request_scene() -> Error:
@@ -39,25 +41,25 @@ func _process(_delta: float) -> void:
 			level = packed.instantiate()
 	if not level:
 		if prepared_slot:
-			CogitoSceneManager.finish_transition()
+			CogitoSceneManager._finish_transition()
 			save_load_ready.emit(
-				CogitoSceneManager.slot_error("Cannot open saved level.", next_scene_path)
+				CogitoSceneManager._slot_error("Cannot open saved level.", next_scene_path)
 			)
 		else:
-			CogitoSceneManager.scene_load_failed(next_scene_path, ERR_CANT_OPEN)
+			CogitoSceneManager._scene_load_failed(next_scene_path, ERR_CANT_OPEN)
 			save_load_ready.emit(ERR_CANT_OPEN)
 		queue_free()
 		return
 
 	var error := OK
 	if new_game:
-		error = CogitoSceneManager.activate_new_game()
+		error = CogitoSceneManager._activate_new_game()
 	elif prepared_slot:
-		error = CogitoSceneManager.activate_saved_slot(prepared_slot)
+		error = CogitoSceneManager._activate_saved_slot(prepared_slot)
 	if error != OK:
 		level.free()
 		queue_free()
-		CogitoSceneManager.finish_transition()
+		CogitoSceneManager._finish_transition()
 		save_load_ready.emit(error)
 		return
 	# Resume the initiating menu while it can still release its own input handler.
@@ -67,19 +69,19 @@ func _process(_delta: float) -> void:
 	var current := get_tree().current_scene
 	if current:
 		current.free()
-	CogitoSceneManager._current_scene_name = level.name
-	CogitoSceneManager._current_scene_path = level.scene_file_path
+	CogitoSceneManager.current_scene_name = level.name
+	CogitoSceneManager.current_scene_path = level.scene_file_path
 	get_tree().root.add_child(level)
 	get_tree().current_scene = level
 	match load_mode:
 		CogitoSceneManager.CogitoSceneLoadMode.LOAD_SAVE:
-			CogitoSceneManager.apply_saved_game(prepared_slot)
+			CogitoSceneManager._apply_saved_game(prepared_slot)
 		CogitoSceneManager.CogitoSceneLoadMode.TEMP:
 			CogitoSceneManager.load_scene_state(level.name, "temp")
-			CogitoSceneManager.load_player_state(CogitoSceneManager.get_player(), "temp")
+			CogitoSceneManager._load_player_state(CogitoSceneManager.get_player(), "temp")
 		CogitoSceneManager.CogitoSceneLoadMode.RESET:
 			if new_game:
-				CogitoSceneManager.starting_a_new_game()
+				CogitoSceneManager._starting_a_new_game()
 	if (
 		load_mode != CogitoSceneManager.CogitoSceneLoadMode.RESET
 		and CogitoSceneManager.get_player()
@@ -97,7 +99,7 @@ func _process(_delta: float) -> void:
 
 
 func _finish_load(level: Node) -> void:
-	CogitoSceneManager.finish_transition()
+	CogitoSceneManager._finish_transition()
 	if level is CogitoScene and level.save_temp_on_enter:
 		level.save_temp()
 	queue_free()

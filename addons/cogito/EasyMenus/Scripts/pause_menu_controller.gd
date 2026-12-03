@@ -33,7 +33,7 @@ var _pauses_world: bool
 func _enter_tree() -> void:
 	# Create an audio player
 	var player = AudioStreamPlayer.new()
-	player.bus = OptionsConstants.sfx_bus_name
+	player.bus = OptionsConstants.SFX_BUS_NAME
 	add_child(player)
 
 	# Create a polyphonic stream so we can play sounds directly from it
@@ -145,14 +145,14 @@ func update_load_related_gui():
 
 	if (
 		CogitoSceneManager.is_loaded_from_start_new_game
-		or CogitoSceneManager.is_saved_slots_empty()
+		or CogitoSceneManager._is_saved_slots_empty()
 		or CogitoSceneManager.is_saved_slot_exist(CogitoSceneManager._active_slot)
 	):
 		%QuickLoadButton.disabled = false
 	else:
 		%QuickLoadButton.disabled = true
 
-	if not CogitoSceneManager.is_saved_slots_empty():
+	if not CogitoSceneManager._is_saved_slots_empty():
 		load_button.disabled = false
 		if load_current_slot_data():  # If slot save data found
 			label_active_slot.visible = true
@@ -224,19 +224,18 @@ func open_options_menu():
 
 
 func load_current_slot_data() -> bool:
-	var state := CogitoSceneManager.get_existing_player_state(CogitoSceneManager._active_slot)
-	%Screenshot_Spot.texture = CogitoSceneManager.slot_screenshot(state, empty_slot_texture)
+	var state := CogitoSceneManager._get_existing_player_state(CogitoSceneManager._active_slot)
+	%Screenshot_Spot.texture = CogitoSceneManager._slot_screenshot(state, empty_slot_texture)
 	var savetime := state.player_state_savetime if state else 0
 	if savetime == 0:
 		%Label_SaveTime.text = ""
 		return false
-	else:
-		var timeoffset = Time.get_time_zone_from_system().bias * 60
-		var save_time_string = Time.get_datetime_string_from_unix_time(savetime + timeoffset, true)
-		%Label_Lastsave.visible = true
-		%Label_SaveTime.visible = true
-		%Label_SaveTime.text = save_time_string
-		return true
+	var timeoffset = Time.get_time_zone_from_system().bias * 60
+	var save_time_string = Time.get_datetime_string_from_unix_time(savetime + timeoffset, true)
+	%Label_Lastsave.visible = true
+	%Label_SaveTime.visible = true
+	%Label_SaveTime.text = save_time_string
+	return true
 
 
 func close_pause_menu():
@@ -261,7 +260,7 @@ func _on_quit_button_pressed():
 func _quit() -> void:
 	var tree := get_tree()
 	if _pauses_world:
-		CogitoSceneManager.delete_temp_saves()
+		CogitoSceneManager._delete_temp_saves()
 	CogitoNet.disconnect_session()
 	tree.quit()
 
@@ -309,7 +308,7 @@ func _on_quickload_button_pressed() -> void:
 	CogitoGlobals.debug_log(true, "pause_menu_controller.gd", "QUICK LOAD button pressed.")
 	if (
 		CogitoSceneManager.is_loaded_from_start_new_game
-		or CogitoSceneManager.is_saved_slots_empty()
+		or CogitoSceneManager._is_saved_slots_empty()
 	):
 		start_new_game()
 		return
@@ -339,13 +338,13 @@ func _on_back_to_main_menu_pressed() -> void:
 		menu.resource_path, "", "temp", CogitoSceneManager.CogitoSceneLoadMode.RESET
 	)
 	if error == OK:
-		CogitoSceneManager.delete_temp_saves()
+		CogitoSceneManager._delete_temp_saves()
 		InputRouter.remove(on_input)
 		if _pauses_world:
 			get_tree().paused = false
 
 
-func _on_input_device_changed(device: String, device_index: int) -> void:
+func _on_input_device_changed(_device: String, device_index: int) -> void:
 	Input.mouse_mode = (
 		Input.MouseMode.MOUSE_MODE_VISIBLE
 		if device_index < 0

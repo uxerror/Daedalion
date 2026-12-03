@@ -1,7 +1,28 @@
 class_name LootDropContainer extends CogitoContainer
 
-## Enables the debug prints. There are quite a few so output may be crowded.
-@onready var debug_prints: bool = CogitoGlobals.cogito_settings.loot_drop_container_debug
+enum DespawningLogic {
+	## Container will not despawn and will become part of the scene.  ## Container will despawn only
+	## after player takes out the last item in it.  ## Container will despawn only after player takes
+	## out the last item in it. This option will delay container deletion until player stops
+	## interacting with the container. Even if player puts an item in the container, container is
+	## deleted upon closing of the external_inventory.  ## Container will despawn after a preset time
+	## interval started upon container creation. Note: Items present will be lost with timed despawning
+	## logic.  ## Container will despawn after a time period as well as upon a timer expiration. Note:
+	## Items present will be lost with timed despawning logic.
+	NONE = 0,
+	ONLY_EMPTY = 1,
+	ONLY_EMPTY_POST_INTERACTION = 2,
+	ONLY_TIMED = 4,
+	EMPTY_AND_TIMED = 8
+}
+
+const DESPAWNINGLOGICTYPES: Array = [
+	DespawningLogic.NONE,
+	DespawningLogic.ONLY_EMPTY,
+	DespawningLogic.ONLY_EMPTY_POST_INTERACTION,
+	DespawningLogic.ONLY_TIMED,
+	DespawningLogic.EMPTY_AND_TIMED
+]
 
 ## Determine the despawning logic for this container.
 @export var despawning_logic := DespawningLogic.NONE:
@@ -11,14 +32,16 @@ class_name LootDropContainer extends CogitoContainer
 ## Despawn timer used by the timed despawning function.
 @export_range(0, 600, 10, "suffix:seconds") var despawn_timer: float = 60.0
 @export var random_despawn_test: bool = false
-## Should this container's despawn logic account for the time passed while calculating the despawn timer.
+## Should this container's despawn logic account for the time passed while calculating the despawn
+## timer.
 @export var time_passes_when_unloaded: bool = true
 
 ## Internal reference to time left variable that is saved and loaded.
 var time_left: float = 0.0
 ## Loaded time_left
 var loaded_time_left: float = 0.0
-## Initial spawn bool. This only true during first spawn. On loading this value is set to false and remains false.
+## Initial spawn bool. This only true during first spawn. On loading this value is set to false and
+## remains false.
 var initial_spawn = true
 ## Internal reference to the despawning timer.
 var timer: Timer
@@ -36,17 +59,8 @@ var marked_for_deletion: bool = false
 # Internal variables to player
 var _player_hud: CogitoHud
 
-enum DespawningLogic {
-	NONE = 0, ONLY_EMPTY = 1, ONLY_EMPTY_POST_INTERACTION = 2, ONLY_TIMED = 4, EMPTY_AND_TIMED = 8  ## Container will not despawn and will become part of the scene.  ## Container will despawn only after player takes out the last item in it.  ## Container will despawn only after player takes out the last item in it. This option will delay container deletion until player stops interacting with the container. Even if player puts an item in the container, container is deleted upon closing of the external_inventory.  ## Container will despawn after a preset time interval started upon container creation. Note: Items present will be lost with timed despawning logic.  ## Container will despawn after a time period as well as upon a timer expiration. Note: Items present will be lost with timed despawning logic.
-}
-
-const DESPAWNINGLOGICTYPES: Array = [
-	DespawningLogic.NONE,
-	DespawningLogic.ONLY_EMPTY,
-	DespawningLogic.ONLY_EMPTY_POST_INTERACTION,
-	DespawningLogic.ONLY_TIMED,
-	DespawningLogic.EMPTY_AND_TIMED
-]
+## Enables the debug prints. There are quite a few so output may be crowded.
+@onready var debug_prints: bool = CogitoGlobals.cogito_settings.loot_drop_container_debug
 
 
 func _ready() -> void:
@@ -204,7 +218,7 @@ func _set_up_timer():
 
 ## Calculate the wait time of the timer
 func _calculate_wait_time() -> float:
-	var _time: float
+	var wait_duration: float
 	if timer != null:
 		if !initial_spawn:
 			if time_passes_when_unloaded:
@@ -219,29 +233,34 @@ func _calculate_wait_time() -> float:
 				)
 
 				if current_time < end_time:
-					_time = end_time - current_time
+					wait_duration = end_time - current_time
 					CogitoGlobals.debug_log(
 						debug_prints,
 						"Loot Component/Loot Drop Container",
-						"Current time is smaller than end time. _time is set to: " + str(_time)
+						(
+							"Current time is smaller than end time. wait_duration is set to: "
+							+ str(wait_duration)
+						)
 					)
 
 				elif current_time > end_time:
-					_time = 3.0
+					wait_duration = 3.0
 					(
 						CogitoGlobals
 						. debug_log(
 							debug_prints,
 							"Loot Component/Loot Drop Container",
-							"Allotted time for existence has passed. Setting _time to 3.0 to initiate despawn."
+							"Allotted time for existence has passed. Setting wait_duration to 3.0 to initiate despawn."
 						)
 					)
 			else:
 				if time_left > 0.0:
-					_time = time_left
-		elif initial_spawn:  # default wait time script does not set wait time to 1.0 explicity so magic numbering this should work in theory.
-			_time = despawn_timer
-	return _time
+					wait_duration = time_left
+		# default wait time script does not set wait time to 1.0 explicity so magic numbering this should
+		# work in theory.
+		elif initial_spawn:
+			wait_duration = despawn_timer
+	return wait_duration
 
 
 ## Simply pauses the timer.
@@ -257,14 +276,14 @@ func _unpause_timer():
 		end_time = Time.get_unix_time_from_system() + timer.time_left
 
 
-#region timer debugging, uncomment if you are unsure if the timers' times are correctly counting down - will spam the log every second.
 #var time_accumulator = 0.0
 #func _process(delta):
 #time_accumulator += delta
 #if time_accumulator >= 1.0 and debug_prints and timer != null:
-#CogitoGlobals.debug_log(debug_prints, "Loot Component/Loot Drop Container", "Timer.time_left: " + str(timer.time_left) + " Time_left: " + str(time_left) + " Timer.wait_time: " + str(timer.wait_time) + " end_time: " + str(end_time))
+# CogitoGlobals.debug_log(debug_prints, "Loot Component/Loot Drop Container", "Timer.time_left: " +
+# str(timer.time_left) + " Time_left: " + str(time_left) + " Timer.wait_time: " +
+# str(timer.wait_time) + " end_time: " + str(end_time))
 #time_accumulator = 0.0
-#endregion
 
 
 ## Timer calls this function to despawn the container and all within it.
@@ -288,8 +307,9 @@ func _on_despawn_timer_timeout():
 		return
 
 
-## On inventory updated signal emitted, do the slot checks and if all slots are empty, remove the container from world.
-func _on_inventory_updated(inventory_data: CogitoInventory):
+## On inventory updated signal emitted, do the slot checks and if all slots are empty, remove the
+## container from world.
+func _on_inventory_updated(_updated_inventory: CogitoInventory):
 	var inventory_slot_data = self.inventory_data.inventory_slots
 	var items_in_slots: Array[InventoryItemPD] = []
 

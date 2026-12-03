@@ -97,7 +97,7 @@ func clear_debug_shape():
 			child.queue_free()
 
 
-func draw_box_aabb(aabb: AABB, color = Color.WHITE, linger_frames = 0):
+func draw_box_aabb(aabb: AABB, color = Color.WHITE, _linger_frames = 0):
 	for child in _debug_shape_pool:
 		if is_instance_valid(child):
 			child.queue_free()

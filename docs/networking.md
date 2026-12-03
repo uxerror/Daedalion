@@ -922,7 +922,7 @@ pose in its bound World3D, including during replay. Both exclude the actor, its 
 exceptions and the held body. The cast checks ladder priority, overhead reach, a horizontal
 top and clearance for the crouching hull. A static capture moves upward on that tick.
 The checkpoint retains the target through rise, middle (request the crouching hull) and
-final (move onto the top). Releasing jump aborts during rise. AUTO_STAND_AFTER_CLIMB
+final (move onto the top). Releasing jump aborts during rise. auto_stand_after_climb
 requests standing on completion, subject to clearance. The checkpoint stores a shape/provider key and the lip position in its local frame. Each command resolves that point against the current Scripted segment, swept Contact state or observed actor hull. The full transform includes rotation. A missing ledge releases the grip.
 
 An eligible hard landing enters Rolling on the landing tick. The profile derives the
@@ -1833,8 +1833,8 @@ endpoint on authority, pass the stable receipt when an update should be one-shot
 # actor is the server-resolved CogitoPlayer. This also works in separate level hosts.
 var quests := preload("res://addons/cogito/Networking/net_quests.gd").endpoint(self)
 var player_id: String = actor.get_meta(&"net_player_id")
-quests.advance(definition, CogitoQuestUpdater.UpdateType.Start, [], player_id)
-quests.advance(definition, CogitoQuestUpdater.UpdateType.Update, flags, player_id, "clinic/fuse")
+quests.advance(definition, CogitoQuestUpdater.UpdateType.START, [], player_id)
+quests.advance(definition, CogitoQuestUpdater.UpdateType.UPDATE, flags, player_id, "clinic/fuse")
 ```
 
 A custom predicate based only on the flag dictionary can keep implementing

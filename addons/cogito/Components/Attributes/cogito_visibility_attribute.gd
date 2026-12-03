@@ -1,5 +1,6 @@
-extends CogitoAttribute
 class_name CogitoVisibilityAttribute
+
+extends CogitoAttribute
 
 
 func _ready():

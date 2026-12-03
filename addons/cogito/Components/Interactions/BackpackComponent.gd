@@ -1,5 +1,6 @@
-extends InteractionComponent
 class_name BackpackComponent
+
+extends InteractionComponent
 
 @export_group("Backpack Settings")
 ## Sound that plays when backpack is interacted with

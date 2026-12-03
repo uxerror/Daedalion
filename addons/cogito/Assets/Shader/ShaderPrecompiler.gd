@@ -1,5 +1,6 @@
-extends Node3D
 class_name ShaderPrecompiler
+
+extends Node3D
 
 static var shader_compiler = null
 static var materials: Array[ShaderMaterial] = []
@@ -25,7 +26,8 @@ static func precompile(tree: SceneTree, shader: ShaderMaterial, use_new_node: bo
 		compiler.position = Vector3(0, 0, -0.1)  # position self in front of camera
 
 		compiler.cast_shadow = 0
-		compiler.custom_aabb = AABB(compiler.position, Vector3.ONE * 100)  # make sure we're always rendering
+		# make sure we're always rendering
+		compiler.custom_aabb = AABB(compiler.position, Vector3.ONE * 100)
 
 		tree.root.get_camera_3d().add_child(compiler)
 	else:
@@ -33,7 +35,8 @@ static func precompile(tree: SceneTree, shader: ShaderMaterial, use_new_node: bo
 	return compiler
 
 
-# Every node will attempt to grab a material from the queue per frame. If there are no new materials to show this frame, it deletes itself.
+# Every node will attempt to grab a material from the queue per frame. If there are no new materials
+# to show this frame, it deletes itself.
 func _process(_delta):
 	if len(materials) == 0:
 		if shader_compiler == self:

@@ -124,20 +124,15 @@ tools/check.sh tests           # only some steps: lint | warnings | tests | smok
 ```
 
 - **lint**: `gdlint` + `gdformat` (gdtoolkit 4.5.0, config in `gdlintrc`) via `tools/lint.py`.
-  The code inherited from Cogito is not reformatted (that would conflict with every upstream
-  merge); its existing problems are recorded in `tools/lint_baseline.json`, and the check fails
-  only on problems a file did not have before. New files must be formatted
-  (`tools/lint.py --format <file>`).
+  Any finding or unformatted script fails the check; format a script with
+  `tools/lint.py --format <file>`.
 - **warnings**: Godot's own static warnings (unused variables, shadowing, unsafe calls...),
-  collected from the editor's language server by `tools/gd_warnings.py`, with a baseline in
-  `tools/gd_warnings_baseline.json`. `addons/cogito` is included in the warning checks
+  collected from the editor's language server by `tools/gd_warnings.py`. Any warning fails the
+  check. `addons/cogito` is included in the warning checks
   (`debug/gdscript/warnings/directory_rules`), so the editor shows them too.
 - **tests**: [gdUnit4](https://github.com/godot-gdunit-labs/gdUnit4) suites in `tests/`
   (also runnable from the editor's gdUnit panel).
 - **smoke**: the demo scenes run for 400 frames headless without script errors.
-
-After fixing old problems, lower the baselines with `tools/lint.py --update` and
-`tools/gd_warnings.py --update`. Never update them to hide problems in new code.
 
 ## License and credits
 

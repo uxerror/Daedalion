@@ -1,6 +1,7 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoAttribute.svg")
-extends Node
 class_name CogitoAttribute
+
+extends Node
 
 ## Triggered whenever any of the attribute values changes.
 signal attribute_changed(
@@ -11,6 +12,8 @@ signal attribute_reached_zero(attribute_name: String, value_current: float, valu
 
 ## Presentation-only notification after a saved value has been applied.
 signal attribute_restored(attribute_name: String, current: float, maximum: float)
+
+enum AttributeVisibility { HUD, HUD_AND_INTERFACE, INTERFACE_ONLY, HIDDEN }
 
 const SAVE_GROUP := &"cogito_save_attribute"
 
@@ -29,13 +32,14 @@ const SAVE_GROUP := &"cogito_save_attribute"
 			value_max = value
 ## Value this attribute starts with per default.
 @export var value_start: float
-## Use this for when you want an attribute value to be unchangeable but still use signals etc. Can also be turned on/off at runtime.
+## Use this for when you want an attribute value to be unchangeable but still use signals etc. Can
+## also be turned on/off at runtime.
 @export var is_locked: bool = false
 ## Use this when you don't want an attribute's current value to not be saved.
 @export var dont_save_current_value: bool = false
 
-enum AttributeVisibility { Hud, Hud_and_Interface, Interface_Only, Hidden }
-@export var attribute_visibility: AttributeVisibility = AttributeVisibility.Hud
+@export var attribute_visibility: AttributeVisibility = AttributeVisibility.HUD
+
 ## The amount attempted to be subtracted from the attribute, used for auto-consumes
 var last_passed_subtracted_amount: float  # Only used when health is depleted for now
 

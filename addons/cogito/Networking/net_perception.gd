@@ -107,7 +107,7 @@ func _sample(row: Dictionary, actor: CogitoPlayerAdvanced, delta: float) -> void
 	if sight and row.visible:
 		# As offline: slow build-up only while idle or patrolling, fast once alerted.
 		var rate := sight.buildup_to_aggro_rate
-		if npc.in_state([BEHAVIOUR.Patrolling, BEHAVIOUR.Idle]):
+		if npc.in_state([BEHAVIOUR.PATROLLING, BEHAVIOUR.IDLE]):
 			rate = sight.buildup_to_investigation_rate
 		if sight.visibility_modifier_curve:
 			rate *= sight.visibility_modifier_curve.sample(row.visibility)
@@ -155,7 +155,7 @@ func _trace(row: Dictionary, actor: CogitoPlayerAdvanced) -> void:
 
 
 func _select(selected: String) -> void:
-	var combat := npc.in_state([BEHAVIOUR.Chasing, BEHAVIOUR.Attacking])
+	var combat := npc.in_state([BEHAVIOUR.CHASING, BEHAVIOUR.ATTACKING])
 	var old := target_id
 	target_id = selected
 	var row: Dictionary = candidates.get(selected, {})
@@ -169,11 +169,11 @@ func _select(selected: String) -> void:
 			if not candidates.has(search_id):
 				search_id = ""
 			attention_point(last_known)
-			if npc.current_behaviour == BEHAVIOUR.Attacking:
+			if npc.current_behaviour == BEHAVIOUR.ATTACKING:
 				npc.state_chart.send_event("chase")
-			if npc.current_behaviour == BEHAVIOUR.Chasing:
+			if npc.current_behaviour == BEHAVIOUR.CHASING:
 				npc.state_chart.send_event("search")
-		elif npc.current_behaviour == BEHAVIOUR.Investigating and not _has_suspicion():
+		elif npc.current_behaviour == BEHAVIOUR.INVESTIGATING and not _has_suspicion():
 			npc.state_chart.send_event("patrol")
 		return
 	last_known = row.last_known
@@ -209,7 +209,7 @@ func threatened(actor: CogitoPlayer) -> void:
 		candidates[id].last_known = actor.global_position
 		if (
 			not candidates[id].visible
-			and not npc.in_state([BEHAVIOUR.Chasing, BEHAVIOUR.Attacking])
+			and not npc.in_state([BEHAVIOUR.CHASING, BEHAVIOUR.ATTACKING])
 		):
 			attention_point(actor.global_position)
 			npc.state_chart.send_event("alerted")
@@ -236,9 +236,9 @@ func hear(id: String, point: Vector3, magnitude: float) -> void:
 
 
 func investigate(point: Vector3) -> void:
-	if npc.in_state([BEHAVIOUR.Idle, BEHAVIOUR.Patrolling, BEHAVIOUR.Alerted]):
+	if npc.in_state([BEHAVIOUR.IDLE, BEHAVIOUR.PATROLLING, BEHAVIOUR.ALERTED]):
 		attention_point(point)
-		if npc.current_behaviour == BEHAVIOUR.Idle:
+		if npc.current_behaviour == BEHAVIOUR.IDLE:
 			npc.state_chart.send_event("patrol")
 		npc.state_chart.send_event("investigate")
 

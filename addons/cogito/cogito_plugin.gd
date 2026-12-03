@@ -1,6 +1,6 @@
 @tool
 extends EditorPlugin
-const cogito_plugin_icon: Texture2D = preload("./Cogito.svg")
+const COGITO_PLUGIN_ICON: Texture2D = preload("./Cogito.svg")
 const DEFAULT_COGITO_SETTINGS_FILEPATH := "res://addons/cogito/CogitoSettings.tres"
 const COGITO_SETTINGS_PROJECT_SETTING := "cogito/settings/settings_file"
 
@@ -91,4 +91,4 @@ func _get_plugin_name():
 
 
 func _get_plugin_icon():
-	return cogito_plugin_icon
+	return COGITO_PLUGIN_ICON

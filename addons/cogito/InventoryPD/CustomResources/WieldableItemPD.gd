@@ -1,19 +1,23 @@
-extends InventoryItemPD
 class_name WieldableItemPD
+
+extends InventoryItemPD
 
 # Signal that gets sent when the wiedlable charge changes. Currently used to update Slot UI
 signal charge_changed
 
 @export_group("Wieldable settings")
 @export var wieldable_scene: PackedScene
-## Icon that is displayed on the HUD when item is wielded. If NULL, the item icon will be used instead.
+## Icon that is displayed on the HUD when item is wielded. If NULL, the item icon will be used
+## instead.
 @export var wieldable_data_icon: Texture2D
 @export var wieldable_crosshair: Texture2D
 ## Check this if your wieldable doesn't use reload (for example melee weapons)
 @export var no_reload: bool = false
-## Message to display when wieldable is empty (no ammo in clip/no charge). Leave empty if you don't want to show any message.
+## Message to display when wieldable is empty (no ammo in clip/no charge). Leave empty if you don't
+## want to show any message.
 @export var hint_on_empty: String
-## The maximum charge of the item (this equals fully charged battery in a flashlight or magazine size in guns)
+## The maximum charge of the item (this equals fully charged battery in a flashlight or magazine
+## size in guns)
 @export var charge_max: float
 ## Index of the ammo_types array that is currently selected.
 @export var current_ammo_type: int
@@ -33,19 +37,23 @@ signal charge_changed
 @export var hint_no_other_ammo_types: String = "HINT_no_other_ammo_type"
 
 @export_group("Quickslots")
-## If true and this item has more than one ammo type, get_quickslot_set() returns one CogitoAmmoQuickslotEntry per ammo type:
-## the quickslot wheel offers them as the submenu of this item's quickslot (equipped or not) and while it is equipped.
+## If true and this item has more than one ammo type, get_quickslot_set() returns one
+## CogitoAmmoQuickslotEntry per ammo type:
+## the quickslot wheel offers them as the submenu of this item's quickslot (equipped or not) and
+## while it is equipped.
 @export var ammo_quickslot_set: bool = true
 
 var _ammo_quickslot_set: CogitoQuickslotSet
-# The inventory whose changes refresh the ammo counts of _ammo_quickslot_set, null while not watching one.
+# The inventory whose changes refresh the ammo counts of _ammo_quickslot_set, null while not
+# watching one.
 var _ammo_quickslot_inventory: CogitoInventory
 
 #var wieldable_data_text : String
 
 
 func use(target) -> bool:
-	# Target should always be player? Null check to override using the CogitoSceneManager, which stores a reference to current player node
+	# Target should always be player? Null check to override using the CogitoSceneManager, which stores
+	# a reference to current player node
 	if CogitoNet.is_online() or (target is CogitoPlayer and target.network_movement_only):
 		return _request_equip(target)
 	if target == null:
@@ -101,14 +109,13 @@ func use(target) -> bool:
 		)
 		put_away()
 		return true
-	else:
-		CogitoGlobals.debug_log(
-			true,
-			"WieldableItemPD.gd",
-			player_interaction_component.name + " is taking out wieldable " + name
-		)
-		take_out()
-		return true
+	CogitoGlobals.debug_log(
+		true,
+		"WieldableItemPD.gd",
+		player_interaction_component.name + " is taking out wieldable " + name
+	)
+	take_out()
+	return true
 
 
 func _request_equip(target: Node) -> bool:
@@ -233,9 +240,12 @@ func switch_to_next_ammo_type() -> bool:
 	return false
 
 
-## Attempts a switch to the ammo type at index in ammo_types. Only works if that ammo is in the inventory
-## and it isn't the current type. Unloads the current ammo into the inventory and sends the changed ammo hint.
-## Returns true if it was successful. Doesn't touch the wieldable node, see CogitoWieldable.change_ammo_to().
+## Attempts a switch to the ammo type at index in ammo_types. Only works if that ammo is in the
+## inventory
+## and it isn't the current type. Unloads the current ammo into the inventory and sends the changed
+## ammo hint.
+## Returns true if it was successful. Doesn't touch the wieldable node, see
+## CogitoWieldable.change_ammo_to().
 func switch_to_ammo_type(index: int) -> bool:
 	if index < 0 or index >= len(ammo_types) or index == current_ammo_type:
 		return false
@@ -253,8 +263,10 @@ func switch_to_ammo_type(index: int) -> bool:
 	return true
 
 
-## One CogitoAmmoQuickslotEntry per ammo type if there is more than one (see ammo_quickslot_set), otherwise null.
-## The set is built once per item and its counts follow the inventory of passed_player_interaction_component
+## One CogitoAmmoQuickslotEntry per ammo type if there is more than one (see ammo_quickslot_set),
+## otherwise null.
+## The set is built once per item and its counts follow the inventory of
+## passed_player_interaction_component
 ## (stored as player_interaction_component, like use() does).
 func get_quickslot_set(
 	passed_player_interaction_component: PlayerInteractionComponent = null
@@ -272,8 +284,10 @@ func get_quickslot_set(
 	return _ammo_quickslot_set
 
 
-# Connects to the player inventory so the ammo counts refresh. Item resources outlive the player and their wieldable nodes,
-# so the connection is dropped again once this item isn't in that inventory any more (see _on_ammo_quickslot_inventory_updated()).
+# Connects to the player inventory so the ammo counts refresh. Item resources outlive the player and
+# their wieldable nodes,
+# so the connection is dropped again once this item isn't in that inventory any more (see
+# _on_ammo_quickslot_inventory_updated()).
 func _watch_ammo_quickslot_inventory() -> void:
 	var inventory: CogitoInventory = (
 		player_interaction_component.get_inventory()
@@ -299,7 +313,8 @@ func _stop_watching_ammo_quickslot_inventory() -> void:
 	_ammo_quickslot_inventory = null
 
 
-# Refreshes the ammo entries (counts, availability). Doesn't touch the selection, the wheel may be hovering a slot.
+# Refreshes the ammo entries (counts, availability). Doesn't touch the selection, the wheel may be
+# hovering a slot.
 func _on_ammo_quickslot_inventory_updated(inventory: CogitoInventory) -> void:
 	if !inventory.inventory_slots.any(
 		func(slot: InventorySlotPD) -> bool: return slot != null and slot.inventory_item == self

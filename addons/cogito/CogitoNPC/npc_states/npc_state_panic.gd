@@ -1,7 +1,12 @@
 extends StateProcessor
-## Panic: a burning NPC drops what it was doing and runs around at sprint speed until the fire is out.
+## Panic: a burning NPC drops what it was doing and runs around at sprint speed until the fire is
+## out.
 ## CogitoNPC sends "panic" when its CogitoProperties ignite and "calm_down" when the fire goes out.
-## The state has no transitions for detection events, so the NPC doesn't chase or attack while panicking.
+## The state has no transitions for detection events, so the NPC doesn't chase or attack while
+## panicking.
+
+## Tries to find a run target on the navigation mesh before taking the last one.
+const TARGET_TRIES := 4
 
 ## Radius in meters around the NPC in which run targets are picked.
 @export var panic_radius: float = 6.0
@@ -9,10 +14,9 @@ extends StateProcessor
 @export var panic_repath_time: float = 1.5
 ## Distance in meters at which a run target counts as reached.
 @export var arrive_distance: float = 0.6
-## Tries to find a run target on the navigation mesh before taking the last one.
-const TARGET_TRIES := 4
 
 var target_position: Vector3 = Vector3.ZERO
+
 var _repath_left: float = 0.0
 
 

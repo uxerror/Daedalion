@@ -1,15 +1,16 @@
 class_name CogitoAttributeUi
+
 extends Control
+
+@export var bar_stylebox: StyleBoxFlat
+
+var assigned_player_attribute: CogitoAttribute
 
 var _restored_value := 0.0
 
 @onready var attribute_icon: TextureRect = $HBoxContainer/AttributeIcon
 @onready var attribute_bar: CogitoDynamicBar = $HBoxContainer/AttributeBar
 @onready var attribute_label: Label = $HBoxContainer/AttributeLabel
-
-@export var bar_stylebox: StyleBoxFlat
-
-var assigned_player_attribute: CogitoAttribute
 
 
 func initiate_attribute_ui(_player_attribute: CogitoAttribute):

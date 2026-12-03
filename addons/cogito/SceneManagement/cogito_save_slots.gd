@@ -31,7 +31,7 @@ func find_latest_loadable_slot() -> Manager.PreparedSlot:
 	for slot: String in candidates:
 		if slot == "temp" or not _manager.storage.valid_slot(slot):
 			continue
-		var candidate := _manager.prepare_slot(slot)
+		var candidate := _manager._prepare_slot(slot)
 		if candidate.status != Manager.SlotStatus.OK:
 			continue
 		if not latest or candidate.save_time > latest.save_time:
@@ -75,8 +75,8 @@ func save_generation(slot: String, update_history: bool) -> Error:
 	var level := _manager.get_tree().current_scene
 	if not player or not level or not _manager.storage.valid_slot(slot):
 		return slot_error("Cannot save game.", slot, ERR_INVALID_PARAMETER)
-	_manager._current_scene_name = level.name
-	_manager._current_scene_path = level.scene_file_path
+	_manager.current_scene_name = level.name
+	_manager.current_scene_path = level.scene_file_path
 	var state := player.create_new_state()
 	state.populate_save_data(player, slot)
 	var scene := _manager._scene_persistence.capture(level)
@@ -87,14 +87,14 @@ func save_generation(slot: String, update_history: bool) -> Error:
 	var writer := _write_generation.bind(state, scene, shot)
 	var skip := PackedStringArray(
 		[
-			_manager.player_file(slot).get_file(),
-			_manager.scene_file(slot, level.name).get_file(),
+			_manager._player_file(slot).get_file(),
+			_manager._scene_file(slot, level.name).get_file(),
 			"screenshot.png",
-			_manager.legacy_player_file(slot).get_file(),
-			_manager.legacy_scene_file(slot, level.name).get_file(),
+			_manager._legacy_player_file(slot).get_file(),
+			_manager._legacy_scene_file(slot, level.name).get_file(),
 		]
 	)
-	var promote := _manager.save_last_saved_slot.bind(slot) if update_history else Callable()
+	var promote := _manager._save_last_saved_slot.bind(slot) if update_history else Callable()
 	var error := _manager.storage.recover("temp")
 	if error == OK:
 		var temp_dir := _manager.cogito_state_dir.path_join("temp")
@@ -146,7 +146,7 @@ func _upgrade_visited_scenes(staging: String) -> Error:
 			continue
 		var level := file.trim_prefix(_manager.cogito_scene_state_prefix).trim_suffix(".res")
 		var legacy := directory.path_join(file)
-		var path := _manager.scene_file(staging, level)
+		var path := _manager._scene_file(staging, level)
 		if not FileAccess.file_exists(path):
 			var resource := ResourceLoader.load(legacy, "", ResourceLoader.CACHE_MODE_IGNORE)
 			var scene := resource as CogitoSceneState

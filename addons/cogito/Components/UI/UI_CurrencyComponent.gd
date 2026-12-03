@@ -1,10 +1,10 @@
 extends Control
 
+var assigned_player_currency: CogitoCurrency
+
 @onready var currency_icon: TextureRect = $HBoxContainer/CurrencyIcon
 @onready var currency_label_value: Label = $HBoxContainer/CurrencyLabelValue
 @onready var currency_label_max: Label = $HBoxContainer/CurrencyLabelMax
-
-var assigned_player_currency: CogitoCurrency
 
 
 func initiate_currency_ui(_player_currency: CogitoCurrency):

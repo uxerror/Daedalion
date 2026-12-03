@@ -455,8 +455,8 @@ func test_live_notifications_shared_and_private_quest_interest() -> void:
 	var session := _room(a)
 	var id := a.local_player_id()
 	var additions: Array[WorldFlag] = []
-	session.quests.advance(SharedQuest, CogitoQuestUpdater.UpdateType.Start, additions, id)
-	session.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.Start, additions, id)
+	session.quests.advance(SharedQuest, CogitoQuestUpdater.UpdateType.START, additions, id)
+	session.quests.advance(PersonalQuest, CogitoQuestUpdater.UpdateType.START, additions, id)
 	_pump()
 	assert_array(own_events).contains_exactly([&"start", &"start"])
 	assert_array(shared_events).contains_exactly([&"start"])

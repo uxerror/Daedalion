@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run every check CI runs: gdlint/gdformat (baseline), Godot warnings, gdUnit4
+# Run every check CI runs: gdlint/gdformat, Godot warnings, gdUnit4
 # tests and a smoke run of the demo scenes.
 #
 # Usage: tools/check.sh [--jobs N] [lint|warnings|tests|goldens|smoke|multiplayer ...]   (default: all)
@@ -53,12 +53,12 @@ step_import() {
 }
 
 step_lint() {
-	echo "== lint (gdlint + gdformat, baseline tools/lint_baseline.json)"
+	echo "== lint (gdlint + gdformat)"
 	"${PY[@]}" tools/lint.py
 }
 
 step_warnings() {
-	echo "== Godot warnings (LSP, baseline tools/gd_warnings_baseline.json)"
+	echo "== Godot warnings (LSP)"
 	$NICE python3 tools/gd_warnings.py
 }
 

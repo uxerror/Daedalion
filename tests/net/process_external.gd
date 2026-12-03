@@ -55,7 +55,7 @@ static func stage(endpoint: Node, action: String, id: String) -> void:
 	var point := Vector3.ZERO
 	match action:
 		"fall_lethal":
-			var speed := absf(actor.FREE_FALL_MIN_DIE_VELOCITY)
+			var speed := absf(actor.free_fall_min_die_velocity)
 			point = Vector3(0, 2.2 + speed * speed / (2.0 * float(actor.gravity)), 2)
 		"moving_ledge":
 			point = Vector3(0, 0.802, -1.40)

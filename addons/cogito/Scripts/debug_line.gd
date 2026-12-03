@@ -1,4 +1,5 @@
-## This is DrawLine3D from https://github.com/klaykree/Godot-3D-Lines, just changed to snake_case rather than CamelCase
+## This is DrawLine3D from https://github.com/klaykree/Godot-3D-Lines, just changed to snake_case
+## rather than CamelCase
 ## and type hinted all the variables
 extends Node2D
 
@@ -9,11 +10,11 @@ class Line:
 	var line_color: Color
 	var time: float
 
-	func _init(start: Vector3, end: Vector3, line_color: Color, time: float):
-		self.start = start
-		self.end = end
-		self.line_color = line_color
-		self.time = time
+	func _init(start_point: Vector3, end_point: Vector3, color: Color, duration: float):
+		self.start = start_point
+		self.end = end_point
+		self.line_color = color
+		self.time = duration
 
 
 var lines: Array = []

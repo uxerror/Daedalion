@@ -1,8 +1,6 @@
 @abstract class_name CogitoPlayerState
-extends Resource
 
-@abstract func populate_player_data(player)
-@abstract func populate_save_data(player, slot)
+extends Resource
 
 # What every player has, saved and loaded by save_common_data() and load_common_data().
 @export var player_inventory: CogitoInventory
@@ -28,13 +26,18 @@ extends Resource
 @export var player_state_savetime: int
 @export var player_state_slot_name: String
 
+@abstract func populate_player_data(player)
+@abstract func populate_save_data(player, slot)
+
 
 func write_state(slot: String) -> Error:
-	return CogitoSceneManager.write_state_resource(self, CogitoSceneManager.player_file(slot))
+	return CogitoSceneManager._write_state_resource(self, CogitoSceneManager._player_file(slot))
 
 
-## Saves what every player has: inventory, quick slots, quests, wieldable charges, attributes, currencies,
-## the world dictionary, position and body rotation, the interaction component state, and the save slot info.
+## Saves what every player has: inventory, quick slots, quests, wieldable charges, attributes,
+## currencies,
+## the world dictionary, position and body rotation, the interaction component state, and the save
+## slot info.
 ## Call it from populate_save_data() and add what is specific to the player controller.
 func save_common_data(player, slot) -> void:
 	self.player_inventory = player.inventory_data  # Saving player inventory
@@ -62,16 +65,16 @@ func save_common_data(player, slot) -> void:
 				true, "CSM", "Saved charge for " + str(item_slot.inventory_item)
 			)
 
-	self.player_current_scene = CogitoSceneManager._current_scene_name
+	self.player_current_scene = CogitoSceneManager.current_scene_name
 	CogitoGlobals.debug_log(
 		true,
 		"CSM",
 		(
 			"Save_player_state(): setting player_current_scene to "
-			+ CogitoSceneManager._current_scene_name
+			+ CogitoSceneManager.current_scene_name
 		)
 	)
-	self.player_current_scene_path = CogitoSceneManager._current_scene_path
+	self.player_current_scene_path = CogitoSceneManager.current_scene_path
 	self.player_position = player.global_position
 	self.player_rotation = player.body.global_rotation
 

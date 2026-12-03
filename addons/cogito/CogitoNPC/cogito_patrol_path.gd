@@ -1,19 +1,22 @@
 @tool
+
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoPatrolPath.svg")
-extends Node3D
 class_name CogitoPatrolPath
+
+extends Node3D
 
 ## List of patrol points which the enemy will move to in order.
 @export var starting_patrol_point: CogitoPatrolPoint
-## If true, then once reaching the final patrol point the next point will be the start, rather than traversing back through the previous points
+## If true, then once reaching the final patrol point the next point will be the start, rather than
+## traversing back through the previous points
 @export var starting_point_as_next_on_end: bool = true
-
-var current_patrol_point: CogitoPatrolPoint
 
 @export_tool_button("Generate Patrol Path", "Path3D") var button = generate_path
 ## Simulates the patrol path with an NPC rather than a default agent. Its recommended to use this
 ## since it can be useful in testing if an NPCs nav-agent can complete the patrol path
 @export var simulate_with: CogitoNPC
+
+var current_patrol_point: CogitoPatrolPoint
 
 
 func target_next_patrol_point() -> CogitoPatrolPoint:
@@ -48,7 +51,9 @@ func generate_path():
 	# Clear previous traversal state
 	starting_patrol_point.clear_traversals_bools()
 
-	var original_transform = simulate_with.global_transform if simulate_with else null
+	var original_transform := Transform3D.IDENTITY
+	if simulate_with:
+		original_transform = simulate_with.global_transform
 
 	# Create a blank agent if simulate_with is null, otherwise use the assigned NPC
 	var nav_agent = (

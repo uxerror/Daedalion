@@ -1,7 +1,6 @@
 extends Area3D
 
 signal net_changed(event: StringName)
-signal apply_hazard_effect
 
 ## Enter the player attribute that should get drained within the zone.
 @export var player_attribute: String
@@ -11,7 +10,8 @@ signal apply_hazard_effect
 @export var is_recovery_zone: bool = false
 ## Hint icon that appears when player enters the zone.
 @export var hint_icon: Texture2D
-## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to appear.
+## Hint text that appears when player enteres the zone. Leave blank if you don't want a hint to
+## appear.
 @export var hint_message: String
 ## Used to activate / deactivate this zone on runtime.
 @export var is_active: bool = true

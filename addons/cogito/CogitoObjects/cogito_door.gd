@@ -1,6 +1,8 @@
 @tool
+
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoDoor.svg")
 class_name CogitoDoor
+
 extends Node3D
 
 ## Authoritative change observed by the bound level's replication endpoint.
@@ -9,22 +11,35 @@ signal object_state_updated(interaction_text: String)
 signal lock_state_updated(lock_interaction_text: String)
 signal door_state_changed(is_open: bool)
 signal lock_state_changed(is_locked: bool)
+@warning_ignore("unused_signal")
 signal damage_received(damage_value: float)
+
+enum DoorType { ROTATING, SLIDING, ANIMATED }
+
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
+
+## Force single rotation axis. Use this if your objects rotation seems to tilt.
+enum ForcedRotationAxis {
+	NONE,
+	AXIS_X,
+	AXIS_Y,
+	AXIS_Z,
+}
 
 const NET_MOTION := preload("../Networking/net_door_motion.gd")
 const SupportMotion := preload("../Networking/net_support_motion.gd")
-
-enum DoorType { ROTATING, SLIDING, ANIMATED }
 
 #region Variables
 ## Name that will displayed when interacting. Leave blank to hide
 @export var display_name: String
 
-enum PromptPositionMode {
-	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
-}
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -49,7 +64,8 @@ enum PromptPositionMode {
 @export var interaction_text_when_closed: String = "DOOR_Open"
 ## Text that appears on the interaction prompt when open.
 @export var interaction_text_when_open: String = "DOOR_Close"
-## Use this if you don't want the door mesh to be detected by the interaction raycast. Useful if you have doors that are controlled by other interactables.
+## Use this if you don't want the door mesh to be detected by the interaction raycast. Useful if you
+## have doors that are controlled by other interactables.
 @export var ignore_interaction_raycast: bool = false
 @export var is_locked: bool = false
 ## Item resources that is needed to unlock the door.
@@ -58,7 +74,8 @@ enum PromptPositionMode {
 @export var key_hint: String
 ##Alternate item resource that can unlock this door
 @export var lockpick: InventoryItemPD
-## Other doors that should sync their state (locked, unlocked, open, closed) with this door. Useful for double-doors, etc.
+## Other doors that should sync their state (locked, unlocked, open, closed) with this door. Useful
+## for double-doors, etc.
 @export var doors_to_sync_with: Array[NodePath]
 
 ## If higher than zero, the door will auto-close after this amount of time has passed.
@@ -82,18 +99,13 @@ enum PromptPositionMode {
 @export var closed_position: Vector3
 ## Local position of transform when open
 @export var open_position: Vector3
-## Force single rotation axis. Use this if your objects rotation seems to tilt.
-enum ForcedRotationAxis {
-	None,
-	AxisX,
-	AxisY,
-	AxisZ,
-}
-@export var forced_rotation_axis: ForcedRotationAxis = ForcedRotationAxis.None
+
+@export var forced_rotation_axis: ForcedRotationAxis = ForcedRotationAxis.NONE
 
 ## Speed in which the door moves between open and closed position.
 @export var door_speed: float = 1
-## The stop tolerance if the door rotation reaches the target angle. If your door keeps "oversteering", increase this value.
+## The stop tolerance if the door rotation reaches the target angle. If your door keeps
+## "oversteering", increase this value.
 @export var angle_tolerance: float = 1
 
 # Aimation Parameters
@@ -129,11 +141,13 @@ var solo_slide: SupportMotion:
 var slide_displacement: Vector3:
 	get:
 		return solo_slide.displacement(_slide_tick, Vector3.ZERO) if solo_slide else Vector3.ZERO
+
 var _slide_tick := 0
 var _slide_frame := -1
 var _slide_start_fraction := 0.0
 var _usual_priority: Vector2i
 var _net_motion: NET_MOTION
+
 #endregion
 
 
@@ -181,7 +195,8 @@ func _ready():
 	if !ignore_interaction_raycast:
 		add_to_group("interactable")
 	add_to_group("save_object_state")
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 	if door_type == DoorType.ANIMATED:
 		anim_player = get_node(animation_player)
@@ -226,8 +241,7 @@ func door_rattle(interactor):
 func get_prompt_marker_pos() -> Vector3:
 	if prompt_marker:
 		return prompt_marker.transform.origin
-	else:
-		return self.transform.origin
+	return self.transform.origin
 
 
 func _physics_process(_delta):
@@ -239,14 +253,14 @@ func _physics_process(_delta):
 	if door_type == DoorType.ROTATING:
 		if is_moving:
 			match forced_rotation_axis:
-				ForcedRotationAxis.None:
+				ForcedRotationAxis.NONE:
 					rotation = rotation.move_toward(target_rotation_vector, _delta * door_speed)
 					if vectors_approx_equal(
 						target_rotation_vector, rotation_degrees, angle_tolerance
 					):
 						is_moving = false
 
-				ForcedRotationAxis.AxisX:
+				ForcedRotationAxis.AXIS_X:
 					rotation.x = lerp_angle(
 						deg_to_rad(rotation_degrees.x),
 						deg_to_rad(target_rotation_vector.x),
@@ -255,7 +269,7 @@ func _physics_process(_delta):
 					if rotation_degrees.x == target_rotation_vector.x:
 						is_moving = false
 
-				ForcedRotationAxis.AxisY:
+				ForcedRotationAxis.AXIS_Y:
 					rotation.y = lerp_angle(
 						deg_to_rad(rotation_degrees.y),
 						deg_to_rad(target_rotation_vector.y),
@@ -263,7 +277,7 @@ func _physics_process(_delta):
 					)
 					if rotation_degrees.y == target_rotation_vector.y:
 						is_moving = false
-				ForcedRotationAxis.AxisZ:
+				ForcedRotationAxis.AXIS_Z:
 					rotation.x = lerp_angle(
 						deg_to_rad(rotation_degrees.z),
 						deg_to_rad(target_rotation_vector.z),

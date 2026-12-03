@@ -1,19 +1,20 @@
-extends SlotPanel
 class_name CogitoQuickslotContainer
+
+extends SlotPanel
 
 signal quickslot_pressed(quickslot_container: CogitoQuickslotContainer)
 signal quickslot_cleared(quickslot_container: CogitoQuickslotContainer)
+
+## Input action that activates this quickslot. Also used for the input icon.
+@export var input_action: String = "quickslot_1"
+
+## AudioStream that plays when slot gets highlighted.
 
 ## The entry this container currently displays (null if empty).
 var entry: CogitoQuickslotEntry
 ## Set when the displayed entry is an inventory item (CogitoItemQuickslotEntry), null otherwise.
 var item_reference: InventoryItemPD
 var inventory_slot_reference: InventorySlotPD
-
-## Input action that activates this quickslot. Also used for the input icon.
-@export var input_action: String = "quickslot_1"
-
-## AudioStream that plays when slot gets highlighted.
 
 @onready var item_texture: TextureRect = $MarginContainer/ItemTexture
 @onready var label_stack_amount: Label = $MarginContainer/LabelStackAmount
@@ -92,7 +93,8 @@ func update_quickslot_stack():
 	display_entry(entry)
 
 
-## Legacy: displays an inventory slot. Prefer binding entries to the CogitoQuickslotSet of CogitoQuickslots.
+## Legacy: displays an inventory slot. Prefer binding entries to the CogitoQuickslotSet of
+## CogitoQuickslots.
 func update_quickslot_data(slot_data: InventorySlotPD) -> void:
 	CogitoGlobals.debug_log(
 		true,

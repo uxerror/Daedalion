@@ -1,5 +1,6 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_AutoPickUpZone.svg")
 class_name AutoPickUpZone
+
 extends Area3D
 
 signal auto_picked_up_item
@@ -10,17 +11,22 @@ signal auto_picked_up_item
 ## Items listed here will be picked up automatically when they enter the area
 @export var auto_pick_up_items: Array[InventoryItemPD] = []
 @export var _player_interaction_component: PlayerInteractionComponent
-var player: CogitoPlayer
-@onready var standing_collider: CollisionShape3D = $StandingZone
-@onready var crouching_collider: CollisionShape3D = $CrouchingZone
 
-# Variables used for pooling the pickup processing to smooth out processing large amounts of pickup items.
+# Variables used for pooling the pickup processing to smooth out processing large amounts of pickup
+# items.
 @export var defer_queue_processing: bool = false
-var _last_index := -1
+
+var player: CogitoPlayer
+
 var pickup_item_pool: Array[CogitoObject] = []
 var is_processing_queue: bool = false
 # Added as a workaround for items that use Local To Scene.
 var auto_pick_up_items_by_name: Array[String] = []
+
+var _last_index := -1
+
+@onready var standing_collider: CollisionShape3D = $StandingZone
+@onready var crouching_collider: CollisionShape3D = $CrouchingZone
 
 
 func _ready() -> void:
@@ -60,12 +66,12 @@ func process_pickup_queue() -> void:
 			pickup_item_pool.remove_at(_last_index)
 	else:
 		is_processing_queue = false
-	pass
 
 
 func get_pickup_from_queue() -> CogitoObject:
 	_last_index = wrapi(_last_index + 1, 0, pickup_item_pool.size())
-	#print("get_pickup_from_queue results: _last_index=", _last_index, ". item found: ", pickup_item_pool[_last_index].name)
+	# print("get_pickup_from_queue results: _last_index=", _last_index, ". item found: ",
+	# pickup_item_pool[_last_index].name)
 	return pickup_item_pool[_last_index]
 
 

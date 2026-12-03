@@ -17,7 +17,7 @@ func test_wander_destination_is_relative_to_host() -> void:
 	add_child(host)
 	host.position = Vector3(100, 7, -35)
 	var wander: WANDER = auto_free(WANDER.new())
-	wander.Host = host
+	wander.host = host
 	var destination: Vector3 = wander.pick_destination()
 	var distance := destination.distance_to(host.position)
 	assert_float(distance).is_between(0.0, wander.max_distance_from_host)

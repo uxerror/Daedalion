@@ -1,6 +1,7 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
-extends Node3D
 class_name CogitoKeypad
+
+extends Node3D
 
 ## Emitted when the correct code has been entered.
 signal correct_code_entered
@@ -9,25 +10,18 @@ signal object_state_updated(interaction_text: String)
 ## Authoritative change observed by the bound level's replication endpoint.
 signal net_changed(event: StringName)
 
-## Bound by an online session to route code entry to the authority.
-var net_component: InteractionComponent
-
-@onready var keypad_ui: Control = $KeypadUi
-@onready
-var code_display: Label = $KeypadUi/Bindings/ScrollContainer/VBoxContainer/HBoxContainer/Panel/CodeDisplay
-@onready
-var grab_focus_button: Control = $"KeypadUi/Bindings/ScrollContainer/VBoxContainer/GridContainer/5"
-@onready
-var lock_color: Panel = $KeypadUi/Bindings/ScrollContainer/VBoxContainer/HBoxContainer/LockColor
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
 
 ## Name that will displayed when interacting. Leave blank to hide
 @export var display_name: String
 
-enum PromptPositionMode {
-	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
-}
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -35,7 +29,8 @@ enum PromptPositionMode {
 @export_group("Keypad Settings")
 ## The code that needs to be entered to unlock. Needs to be just numbers.
 @export var passcode: String
-## If on, code will be checked immediately once the right amount of digits is entered. if OFF, the player needs to press the E button first.
+## If on, code will be checked immediately once the right amount of digits is entered. if OFF, the
+## player needs to press the E button first.
 @export var check_when_entered: bool
 ## This prompt appears when the keypad is still locked.
 @export var interaction_text_when_locked: String = "KEYPAD_enter_code"
@@ -60,6 +55,9 @@ enum PromptPositionMode {
 ## If checked, the Cogito Doors will also trigger to open when unlocked.
 @export var open_when_unlocked: bool
 
+## Bound by an online session to route code entry to the authority.
+var net_component: InteractionComponent
+
 var interaction_text: String
 var is_locked: bool = true  #Used to check if unlocked or not.
 var interaction_nodes: Array[Node]
@@ -69,13 +67,23 @@ var player: PlayerInteractionComponent
 var can_interact: bool = true
 var is_closed: bool
 
+@onready var keypad_ui: Control = $KeypadUi
+@onready var code_display: Label = get_node(
+	^"KeypadUi/Bindings/ScrollContainer/VBoxContainer/HBoxContainer/Panel/CodeDisplay"
+)
+@onready
+var grab_focus_button: Control = $"KeypadUi/Bindings/ScrollContainer/VBoxContainer/GridContainer/5"
+@onready
+var lock_color: Panel = $KeypadUi/Bindings/ScrollContainer/VBoxContainer/HBoxContainer/LockColor
+
 
 func _ready():
 	code_display.text = ""
 
 	add_to_group("interactable")
 	add_to_group("save_object_state")
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 	keypad_ui.hide()
 
 	if !is_locked:

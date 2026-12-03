@@ -1,5 +1,6 @@
-extends CogitoAttribute
 class_name CogitoOxygenAttribute
+
+extends CogitoAttribute
 
 ## The rate at which oxygen decays when decaying.
 @export var decay_rate: float = 1
@@ -11,8 +12,6 @@ class_name CogitoOxygenAttribute
 @export var damage_pulse_rate: float = 2
 @export var regenerate_after: float = 2
 @export var auto_regenerate: bool = true
-
-signal is_suffocating
 
 var is_recovering: bool = false
 var player: Node3D
@@ -36,7 +35,8 @@ func _ready() -> void:
 	pulse_damage_timer.timeout.connect(_on_pulse_damage_timer_timeout)
 
 
-#snapshot of current health prior to losing oxygen, the amount of health lost from suffocation, change health damage to pulses,
+# snapshot of current health prior to losing oxygen, the amount of health lost from suffocation,
+# change health damage to pulses,
 #use these to have a health regeneration max upon surfacing
 
 
@@ -96,7 +96,8 @@ func recover_health():
 		var same_life: bool = player.get_meta(&"inventory_life", 0) == life
 		if player.network_movement_only and (player.is_dead or not same_life):
 			return
-		player.increase_attribute("health", 1, false)  ##a bit choppy and janky but it works, would love to have it be replaced with something smoother
+		## a bit choppy and janky but it works, would love to have it be replaced with something smoother
+		player.increase_attribute("health", 1, false)
 		await get_tree().create_timer(0.2).timeout
 
 

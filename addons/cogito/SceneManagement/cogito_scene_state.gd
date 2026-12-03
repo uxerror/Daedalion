@@ -6,9 +6,10 @@ extends Resource
 @export var saved_nodes: Array
 @export var saved_states: Array
 ## Element states (CogitoProperties, CogitoElementArea, CogitoActorElements) of the scene.
-## Entries: {"cogito_id", "path", "data"}, see CogitoSceneManager.get_element_state_key().
+## Entries: {"cogito_id", "path", "data"}, see CogitoSceneManager._get_element_state_key().
 @export var saved_element_states: Array
-## Nodes destroyed during play that aren't Persist nodes (e.g. burned out with BurnOutResult.DESTROY).
+## Nodes destroyed during play that aren't Persist nodes (e.g. burned out with
+## BurnOutResult.DESTROY).
 ## Entries: {"cogito_id", "path"}. They get freed again when the scene state loads.
 @export var saved_destroyed_nodes: Array
 
@@ -31,10 +32,10 @@ func capture_attributes(tree: SceneTree, context: Node = null) -> void:
 	for attribute: CogitoAttribute in attributes:
 		if (
 			CogitoPersistentId.is_disappearing(attribute)
-			or CogitoSceneManager.is_part_of_player(attribute)
+			or CogitoSceneManager._is_part_of_player(attribute)
 		):
 			continue
-		var entry := CogitoSceneManager.get_element_state_key(attribute)
+		var entry := CogitoSceneManager._get_element_state_key(attribute)
 		entry["max"] = attribute.value_max
 		if not attribute.dont_save_current_value:
 			entry["value"] = attribute.value_current
@@ -44,7 +45,7 @@ func capture_attributes(tree: SceneTree, context: Node = null) -> void:
 func restore_attributes(context: Node = null) -> void:
 	for entry in saved_attribute_states:
 		var attribute := (
-			CogitoSceneManager.find_element_state_node(entry, context) as CogitoAttribute
+			CogitoSceneManager._find_element_state_node(entry, context) as CogitoAttribute
 		)
 		if attribute:
 			attribute.restore_attribute(entry.get("value", attribute.value_current), entry.max)
@@ -67,6 +68,6 @@ func add_state_data_to_array(state_data):
 
 
 func write_state(slot: String, level_name: String) -> Error:
-	return CogitoSceneManager.write_state_resource(
-		self, CogitoSceneManager.scene_file(slot, level_name)
+	return CogitoSceneManager._write_state_resource(
+		self, CogitoSceneManager._scene_file(slot, level_name)
 	)

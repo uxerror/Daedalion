@@ -1,8 +1,10 @@
 ## An abstract flag group. Used for SingleFlagGroup and MultiFlagGroup
 @abstract
 @tool
-extends Resource
+
 class_name CogitoFlagGroup
+
+extends Resource
 
 @abstract func get_flag_names() -> Array[String]
 

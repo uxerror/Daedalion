@@ -1,5 +1,6 @@
 ## Non-interactive object. Only displays a value that can get saved, manipulated and send signals.
 class_name CogitoMeter
+
 extends Node3D
 
 signal value_changed
@@ -8,6 +9,12 @@ signal net_changed(event: StringName)
 signal value_changed_normalized(val_normalized: float)
 signal maximum_reached
 signal minimum_reached
+
+enum MeterEvent {
+	NONE,
+	MAX_VAL_REACHED,
+	MIN_VAL_REACHED,
+}
 
 @export_group("Display Settings")
 @export var display_label: Label3D
@@ -20,14 +27,8 @@ signal minimum_reached
 @export var suffix: String
 @export var change_increment: float = 1.0
 
-enum MeterEvent {
-	None,
-	MaxValReached,
-	MinValReached,
-}
-
 @export_group("Event Settings")
-@export var meter_event: MeterEvent = MeterEvent.None
+@export var meter_event: MeterEvent = MeterEvent.NONE
 @export var destroy_on_event: Array[Node3D]
 @export var sound_on_event: AudioStream
 
@@ -65,11 +66,11 @@ func change_value(change: float) -> void:
 
 	if current_value == val_min:
 		minimum_reached.emit()
-		if meter_event == MeterEvent.MinValReached:
+		if meter_event == MeterEvent.MIN_VAL_REACHED:
 			trigger_event_actions()
 	elif current_value == val_max:
 		maximum_reached.emit()
-		if meter_event == MeterEvent.MaxValReached:
+		if meter_event == MeterEvent.MAX_VAL_REACHED:
 			trigger_event_actions()
 
 	update_display_label()

@@ -9,16 +9,29 @@ extends Node
 
 const SILENT_DB := -80.0
 
+var _scene_music_state: CogitoMusicState
+var _scene_combat_music_state: CogitoMusicState
+## Requested states, oldest first. Each entry: { source: Object, state: CogitoMusicState, on_exit:
+## Callable }
+var _music_requests: Array[Dictionary] = []
+var _active_music_state: CogitoMusicState
+var _resolve_queued := false
+
+## Players of the active state's layers, by stream.
+var _layer_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
+## Players of layers that are fading out, by stream. Freed once the fade is done.
+var _fading_out_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
+var _fade_tweens: Dictionary[AudioStreamPlayer, Tween] = {}
+
+
 #region One-shot sounds
-
-
 ## Plays a non-positional sound (UI, 2D or player-centric sounds).
 ## These keep playing across scene changes and while the game is paused.
 func play_sound(
 	stream: AudioStream,
 	volume_db := 0.0,
 	pitch_scale := 1.0,
-	bus: String = OptionsConstants.sfx_bus_name
+	bus: String = OptionsConstants.SFX_BUS_NAME
 ) -> AudioStreamPlayer:
 	if not stream or CogitoNet.is_dedicated():
 		return null
@@ -39,7 +52,7 @@ func play_sound_3d(
 	position: Vector3,
 	volume_db := 0.0,
 	pitch_scale := 1.0,
-	bus: String = OptionsConstants.sfx_bus_name
+	bus: String = OptionsConstants.SFX_BUS_NAME
 ) -> AudioStreamPlayer3D:
 	return play_sound_3d_in(self, stream, position, volume_db, pitch_scale, bus)
 
@@ -51,7 +64,7 @@ func play_sound_3d_in(
 	position: Vector3,
 	volume_db := 0.0,
 	pitch_scale := 1.0,
-	bus: String = OptionsConstants.sfx_bus_name
+	bus: String = OptionsConstants.SFX_BUS_NAME
 ) -> AudioStreamPlayer3D:
 	if not stream or CogitoNet.is_dedicated():
 		return null
@@ -75,7 +88,7 @@ func play_sound_3d_attached(
 	node: Node3D,
 	volume_db := 0.0,
 	pitch_scale := 1.0,
-	bus: String = OptionsConstants.sfx_bus_name
+	bus: String = OptionsConstants.SFX_BUS_NAME
 ) -> AudioStreamPlayer3D:
 	if not stream or CogitoNet.is_dedicated() or not is_instance_valid(node):
 		return null
@@ -99,22 +112,8 @@ func _create_player_3d(
 
 #endregion
 
+
 #region Music
-
-var _scene_music_state: CogitoMusicState
-var _scene_combat_music_state: CogitoMusicState
-## Requested states, oldest first. Each entry: { source: Object, state: CogitoMusicState, on_exit: Callable }
-var _music_requests: Array[Dictionary] = []
-var _active_music_state: CogitoMusicState
-var _resolve_queued := false
-
-## Players of the active state's layers, by stream.
-var _layer_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
-## Players of layers that are fading out, by stream. Freed once the fade is done.
-var _fading_out_players: Dictionary[AudioStream, AudioStreamPlayer] = {}
-var _fade_tweens: Dictionary[AudioStreamPlayer, Tween] = {}
-
-
 func _init() -> void:
 	# Music and non-positional one-shots keep playing while the game is paused.
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -140,9 +139,10 @@ func get_scene_combat_music_state() -> CogitoMusicState:
 ## On equal priority the oldest request keeps playing.
 ## If source is a Node, its request is released when it leaves the tree.
 func push_music_state(state: CogitoMusicState, source: Object) -> void:
-	# Pushing the same state again keeps the request's place, so it doesn't win ties it didn't win before.
+	# Pushing the same state again keeps the request's place, so it doesn't win ties it didn't win
+	# before.
 	if _music_requests.any(
-		func(request): return request.source == source and request.state == state
+		func(existing): return existing.source == source and existing.state == state
 	):
 		return
 	_remove_music_request(source)
@@ -259,7 +259,8 @@ func _create_music_player(layer: CogitoMusicLayer) -> AudioStreamPlayer:
 	return player
 
 
-## Where a new layer should start so it stays in sync with an already playing layer of the same length.
+## Where a new layer should start so it stays in sync with an already playing layer of the same
+## length.
 func _get_layer_sync_position(layer: CogitoMusicLayer) -> float:
 	if not layer.sync_playback:
 		return 0.0

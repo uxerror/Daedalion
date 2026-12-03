@@ -1,8 +1,6 @@
-extends Node3D
 class_name ImpactSounds
-# Attached to a RigidBody, this components will emit sounds when the RigidBody collides with something.
-@onready var audio_stream_player_3d: AudioStreamPlayer3D = get_node_or_null("AudioStreamPlayer3D")
-@onready var parent_node = get_parent()
+
+extends Node3D
 
 ## This is used to grab sounds to play.
 @export var impact_sounds: AudioStreamRandomizer
@@ -10,6 +8,11 @@ class_name ImpactSounds
 @export var next_impact_time: float = 0.3
 
 var is_delaying: bool
+
+# Attached to a RigidBody, this components will emit sounds when the RigidBody collides with
+# something.
+@onready var audio_stream_player_3d: AudioStreamPlayer3D = get_node_or_null("AudioStreamPlayer3D")
+@onready var parent_node = get_parent()
 
 
 # Called when the node enters the scene tree for the first time.

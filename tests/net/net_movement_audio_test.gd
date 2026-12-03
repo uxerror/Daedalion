@@ -136,7 +136,7 @@ func _walk_and_jump(listen: bool) -> void:
 	driver.move = Vector2.UP
 	await _ticks(120)
 	assert_float(start.z - _authority.actor.position.z).is_greater(5.0)
-	var expected := roundi(2.0 * _authority.actor.WIGGLE_ON_WALKING_SPEED / TAU)
+	var expected := roundi(2.0 * _authority.actor.wiggle_on_walking_speed / TAU)
 	for ear in _ears:
 		assert_int(ear.feet.footsteps).is_between(expected - 1, expected + 1)
 		assert_float(ear.feet.volume_db).is_equal(ear.actor.walk_volume_db)

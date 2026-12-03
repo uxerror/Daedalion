@@ -1,6 +1,7 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoSittable.svg")
-extends Node3D
 class_name CogitoSittable
+
+extends Node3D
 
 signal object_state_updated(interaction_text: String)  #used to display correct interaction prompts
 signal player_sit_down
@@ -8,14 +9,28 @@ signal player_stand_up
 signal net_changed(event: StringName)
 
 #region Variables
+enum PromptPositionMode {
+	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
+	## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned.
+	## Recommended for big objects/doors.
+	MARKER,
+	## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+	AABB_CENTER,
+}
+
+## Player needs to interact manually  ## Player sits automatically on entry  ## Player can interact
+## from outside Sit Area
+enum SitAreaBehaviour { MANUAL, AUTO, NONE }
+
+## Player returns to original location  ## Attempt to find nearby available location for Player
+## using Navmesh - Experimental  ## Player is placed at defined Leave node  Make sure this is setup
+## in Nodes section  ## The displacement between player and Sittable is taken on sit down, and used
+## on standup relative to Sittables new location
+enum PlacementOnLeave { ORIGINAL, AUTO, TRANSFORM, DISPLACEMENT }
+
 ## Name that will displayed when interacting. Leave blank to hide
 @export var display_name: String
 
-enum PromptPositionMode {
-	ORIGIN,  ## at the objects origin point. Recommended for smaller objects.
-	MARKER,  ## at the position of an assigned Marker3D node. Will throw an error if no marker is assigned. Recommended for big objects/doors.
-	AABB_CENTER,  ## at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
-}
 ## This sets where interaction prompt gets displayed on the object.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
@@ -41,7 +56,8 @@ enum PromptPositionMode {
 @export var disable_carry: bool = true
 ##Should the player get ejected from the seat if it falls beyond eject_angle?
 @export var eject_on_fall: bool = false
-##What angle should the player get ejected from Seat at? Also used to define fallen chair angle, to prevent interaction with fallen chairs
+## What angle should the player get ejected from Seat at? Also used to define fallen chair angle, to
+## prevent interaction with fallen chairs
 @export var eject_angle: float = 45
 
 @export_group("Vision")
@@ -86,7 +102,8 @@ enum PromptPositionMode {
 @export var animation_player_node_path: NodePath
 
 @export_group("Interaction")
-##Time before player can interact again. To prevent Spam which can cause issues with the player movement
+## Time before player can interact again. To prevent Spam which can cause issues with the player
+## movement
 @export var interact_cooldown_duration = 0.4
 ##Enable this node on sit (useful for enabling collision shapes)
 @export var enable_on_sit: Node
@@ -98,13 +115,7 @@ enum PromptPositionMode {
 @export var objects_call_interact: Array[NodePath]
 @export var objects_call_delay: float = 0.0
 
-enum SitAreaBehaviour { MANUAL, AUTO, NONE }  ## Player needs to interact manually  ## Player sits automatically on entry  ## Player can interact from outside Sit Area
-
-enum PlacementOnLeave { ORIGINAL, AUTO, TRANSFORM, DISPLACEMENT }  ## Player returns to original location  ## Attempt to find nearby available location for Player using Navmesh - Experimental  ## Player is placed at defined Leave node  Make sure this is setup in Nodes section  ## The displacement between player and Sittable is taken on sit down, and used on standup relative to Sittables new location
-
 var grant_generation := 0
-
-@onready var BasicInteraction = $BasicInteraction
 
 var is_occupied: bool = false
 var occupant_id: String = ""
@@ -120,7 +131,12 @@ var player_in_sit_area: bool = false
 var cogito_properties: CogitoProperties = null
 
 var interaction_component_state: bool = false
+
 #endregion
+
+var interact_cooldown = 0.0
+
+@onready var basic_interaction = $BasicInteraction
 
 
 func _ready():
@@ -133,9 +149,11 @@ func _ready():
 	player_node = CogitoSceneManager.get_player()
 	self.add_to_group("interactable")
 	add_to_group("save_object_state")
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 	interaction_component_state = false  # set interaction component to disabled on startup
-	interaction_text = tr(interaction_text_when_off)  # Inital set of interaction text to make sure its localized
+	# Inital set of interaction text to make sure its localized
+	interaction_text = tr(interaction_text_when_off)
 
 	#find sit position node
 	sit_position_node = get_node_or_null(sit_position_node_path)
@@ -156,18 +174,18 @@ func _ready():
 
 	match sit_area_behaviour:
 		SitAreaBehaviour.MANUAL:
-			BasicInteraction.is_disabled = true
+			basic_interaction.is_disabled = true
 		SitAreaBehaviour.MANUAL:
-			BasicInteraction.is_disabled = true
+			basic_interaction.is_disabled = true
 		SitAreaBehaviour.NONE:
-			BasicInteraction.is_disabled = false
+			basic_interaction.is_disabled = false
 
 	if disable_carry:
 		carryable_components = get_child_carryable_components()
 
 	if is_sat_on_start and player_node and not CogitoNet.is_online():
 		interact(player_node.player_interaction_component)
-		BasicInteraction.is_disabled = false
+		basic_interaction.is_disabled = false
 
 	find_cogito_properties()
 
@@ -270,17 +288,18 @@ func set_state():
 	#On loadet behaviour
 	match sit_area_behaviour:
 		SitAreaBehaviour.MANUAL:
-			BasicInteraction.is_disabled = true
+			basic_interaction.is_disabled = true
 		SitAreaBehaviour.MANUAL:
-			BasicInteraction.is_disabled = true
+			basic_interaction.is_disabled = true
 		SitAreaBehaviour.NONE:
-			BasicInteraction.is_disabled = false
+			basic_interaction.is_disabled = false
 
 	find_cogito_properties()
 
-	#If the saved interaction state is true, override on load to avoid player getting stuck. Can ignore the reverse
+	# If the saved interaction state is true, override on load to avoid player getting stuck. Can
+	# ignore the reverse
 	if interaction_component_state == true:
-		BasicInteraction.is_disabled = false
+		basic_interaction.is_disabled = false
 
 	if is_occupied:
 		_sit_down(false)
@@ -301,16 +320,16 @@ func _on_sit_area_body_entered(body):
 
 		match sit_area_behaviour:
 			SitAreaBehaviour.MANUAL:
-				BasicInteraction.is_disabled = false
+				basic_interaction.is_disabled = false
 				interaction_component_state = true
 
 			SitAreaBehaviour.AUTO:
 				if not player_node.is_sitting:
 					interact(player_node.player_interaction_component)
-					BasicInteraction.is_disabled = false
+					basic_interaction.is_disabled = false
 					interaction_component_state = true
 			SitAreaBehaviour.NONE:
-				BasicInteraction.is_disabled = false
+				basic_interaction.is_disabled = false
 				interaction_component_state = true
 
 
@@ -322,19 +341,17 @@ func _on_sit_area_body_exited(body):
 		if player_node.is_sitting:
 			#don't disable interactable if the players sitting to avoid player getting stuck
 			interaction_component_state = true
-			BasicInteraction.is_disabled = false
+			basic_interaction.is_disabled = false
 		else:
-			BasicInteraction.is_disabled = true
+			basic_interaction.is_disabled = true
 			interaction_component_state = false
 
 
 func find_cogito_properties():
-	var property_nodes = find_children("", "CogitoProperties", true)  #Grabs all attached property components
+	# Grabs all attached property components
+	var property_nodes = find_children("", "CogitoProperties", true)
 	if property_nodes:
 		cogito_properties = property_nodes[0]
-
-
-var interact_cooldown = 0.0
 
 
 func interact(player_interaction_component):
@@ -502,7 +519,7 @@ func find_rigid_body() -> RigidBody3D:
 ## Area restrictions are checked per server actor during the MP2 commit.
 func net_bind_authority() -> void:
 	player_node = null
-	BasicInteraction.is_disabled = false
+	basic_interaction.is_disabled = false
 
 
 ## Replica overlap callbacks never select a driver or move an avatar.
@@ -520,7 +537,7 @@ func apply_net_state(state: Dictionary, _silent: bool) -> void:
 	occupant_id = state.occupant
 	is_occupied = not occupant_id.is_empty()
 	interaction_text = tr(interaction_text_when_on if is_occupied else interaction_text_when_off)
-	BasicInteraction.interaction_text = interaction_text
+	basic_interaction.interaction_text = interaction_text
 	if enable_on_sit:
 		enable_on_sit.disabled = not is_occupied
 	if disable_carry:

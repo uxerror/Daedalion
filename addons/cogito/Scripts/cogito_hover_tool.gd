@@ -1,7 +1,5 @@
 extends Node3D
 
-@onready var neutral_position: Vector3 = global_position
-
 ## Define the axis the object will rotate.
 @export var hover_amplitude: Vector3 = Vector3(0, .5, 0)
 ## Time it takes to reach the return position.
@@ -10,6 +8,8 @@ extends Node3D
 @export var is_hovering: bool
 
 var hover_tween: Tween
+
+@onready var neutral_position: Vector3 = global_position
 
 
 # Called when the node enters the scene tree for the first time.

@@ -1,10 +1,14 @@
 extends Node
 
 # Signals for sending UI hints to the player
-signal quest_activated(quest: CogitoQuest)  #Emitted when a quest gets added to the active quests group
-signal quest_updated(quest: CogitoQuest)  #Emitted when a quests gets updated (used for the quest counter)
-signal quest_completed(quest: CogitoQuest)  #Emitted when a quest gets completed / moved to the completed quests group.
-signal quest_failed(quest: CogitoQuest)  #Emitted when a quest gets moved to the failed quests group.
+# Emitted when a quest gets added to the active quests group
+signal quest_activated(quest: CogitoQuest)
+# Emitted when a quests gets updated (used for the quest counter)
+signal quest_updated(quest: CogitoQuest)
+# Emitted when a quest gets completed / moved to the completed quests group.
+signal quest_completed(quest: CogitoQuest)
+# Emitted when a quest gets moved to the failed quests group.
+signal quest_failed(quest: CogitoQuest)
 
 const STATE := CogitoQuest.QuestState
 const AvailableQuests = preload("./QuestGroups/available_quests_group.gd")
@@ -101,7 +105,7 @@ func _init() -> void:
 func start_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 	if CogitoNet.player_world:
 		CogitoNet.player_world.quests.advance(
-			quest, CogitoQuestUpdater.UpdateType.Start, [], subject_id
+			quest, CogitoQuestUpdater.UpdateType.START, [], subject_id
 		)
 		return quest
 	assert(quest != null)
@@ -135,13 +139,13 @@ func start_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 func complete_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 	if CogitoNet.player_world:
 		CogitoNet.player_world.quests.advance(
-			quest, CogitoQuestUpdater.UpdateType.Complete, [], subject_id
+			quest, CogitoQuestUpdater.UpdateType.COMPLETE, [], subject_id
 		)
 		return quest
 	if not active.is_quest_inside(quest):
 		return quest
 
-	if quest.quest_state != CogitoQuest.QuestState.Completed:
+	if quest.quest_state != CogitoQuest.QuestState.COMPLETED:
 		return quest
 
 	quest.complete()
@@ -160,7 +164,7 @@ func complete_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 func fail_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 	if CogitoNet.player_world:
 		CogitoNet.player_world.quests.advance(
-			quest, CogitoQuestUpdater.UpdateType.Fail, [], subject_id
+			quest, CogitoQuestUpdater.UpdateType.FAIL, [], subject_id
 		)
 		return quest
 	if not active.is_quest_inside(quest):
@@ -176,11 +180,12 @@ func fail_quest(quest: CogitoQuest, subject_id := "") -> CogitoQuest:
 	return quest
 
 
-## Updates the quest state with an optional world flag added to the world state. Quest needs to be active.
+## Updates the quest state with an optional world flag added to the world state. Quest needs to be
+## active.
 func update_quest(quest: CogitoQuest, flags: Array[WorldFlag], subject_id := "") -> CogitoQuest:
 	if CogitoNet.player_world:
 		CogitoNet.player_world.quests.advance(
-			quest, CogitoQuestUpdater.UpdateType.Update, flags, subject_id
+			quest, CogitoQuestUpdater.UpdateType.UPDATE, flags, subject_id
 		)
 		return quest
 	if not active.is_quest_inside(quest):
@@ -199,9 +204,9 @@ func update_quest(quest: CogitoQuest, flags: Array[WorldFlag], subject_id := "")
 			world_state.set(flag.flag_name, set_value)
 
 	var quest_state = quest.update()
-	if quest_state == CogitoQuest.QuestState.Completed:
+	if quest_state == CogitoQuest.QuestState.COMPLETED:
 		complete_quest(quest)
-	elif quest_state == CogitoQuest.QuestState.Failed:
+	elif quest_state == CogitoQuest.QuestState.FAILED:
 		fail_quest(quest)
 	else:
 		quest_updated.emit(quest)
@@ -216,26 +221,26 @@ func get_available_quests() -> Array[CogitoQuest]:
 
 func get_active_quests(subject_id := "") -> Array[CogitoQuest]:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.authority_entries(STATE.Active, subject_id)
+		return CogitoNet.player_world.quests.authority_entries(STATE.ACTIVE, subject_id)
 	return active.quests
 
 
 func get_completed_quests(subject_id := "") -> Array[CogitoQuest]:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.authority_entries(STATE.Completed, subject_id)
+		return CogitoNet.player_world.quests.authority_entries(STATE.COMPLETED, subject_id)
 	return completed.quests
 
 
 func get_failed_quests(subject_id := "") -> Array[CogitoQuest]:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.authority_entries(STATE.Failed, subject_id)
+		return CogitoNet.player_world.quests.authority_entries(STATE.FAILED, subject_id)
 	return failed.quests
 
 
 ## Gets a quest that's neither in the active, completed or failed groups
 func is_quest_available(quest: CogitoQuest, subject_id := "") -> bool:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.NotStarted
+		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.NOT_STARTED
 	if not (
 		active.is_quest_inside(quest)
 		or completed.is_quest_inside(quest)
@@ -248,7 +253,7 @@ func is_quest_available(quest: CogitoQuest, subject_id := "") -> bool:
 ## Checks if a quest is currently in the active group.
 func is_quest_active(quest: CogitoQuest, subject_id := "") -> bool:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.Active
+		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.ACTIVE
 	if active.is_quest_inside(quest):
 		return true
 	return false
@@ -257,13 +262,14 @@ func is_quest_active(quest: CogitoQuest, subject_id := "") -> bool:
 ## Checks if a quest is currently in the completed group.
 func is_quest_completed(quest: CogitoQuest, subject_id := "") -> bool:
 	if CogitoNet.player_world:
-		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.Completed
+		return CogitoNet.player_world.quests.state_of(quest, subject_id) == STATE.COMPLETED
 	if completed.is_quest_inside(quest):
 		return true
 	return false
 
 
-## Checks if a quest is in a given group. Given group name string needs to match child node name (as added in _ready)
+## Checks if a quest is in a given group. Given group name string needs to match child node name (as
+## added in _ready)
 func is_quest_in_group(quest: CogitoQuest, group_name: String, subject_id := "") -> bool:
 	if CogitoNet.player_world:
 		return _ledger_in_group(
@@ -284,10 +290,11 @@ func is_quest_in_group(quest: CogitoQuest, group_name: String, subject_id := "")
 ## Online group membership derived from a ledger state; an empty name means any started group.
 func _ledger_in_group(state: int, group_name: String) -> bool:
 	if group_name.is_empty():
-		return state != STATE.NotStarted
+		return state != STATE.NOT_STARTED
 	if group_name == "Available":
-		return state == STATE.NotStarted
-	return STATE.keys()[state] == group_name
+		return state == STATE.NOT_STARTED
+	var group_names := ["NotStarted", "Active", "Completed", "Failed"]
+	return group_names[state] == group_name
 
 
 ## Force moves a quest to a group.

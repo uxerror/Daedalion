@@ -237,8 +237,8 @@ func push(walls: Dictionary, request: Vector3, actor: CogitoPlayerAdvanced) -> v
 				request,
 				state.linear,
 				prop.mass,
-				actor.WALKING_SPEED,
-				actor.PLAYER_PUSH_FORCE
+				actor.walking_speed,
+				actor.player_push_force
 			)
 			if not state.frozen and not impulse.is_zero_approx():
 				_encoded.erase(proxy.handle)

@@ -63,7 +63,7 @@ func test_empty_manifest_differs_from_missing_legacy_manifest(
 	if legacy:
 		var directory: String = manager.cogito_state_dir.path_join("temp")
 		assert_int(DirAccess.make_dir_recursive_absolute(directory)).is_equal(OK)
-		var path: String = manager.legacy_scene_file("temp", "Empty")
+		var path: String = manager._legacy_scene_file("temp", "Empty")
 		assert_int(ResourceSaver.save(CogitoSceneState.new(), path)).is_equal(OK)
 	else:
 		assert_int(manager.save_scene_state("Empty", "temp")).is_equal(OK)

@@ -1,7 +1,6 @@
-extends Control
 class_name CogitoDeathScreen
 
-signal back_to_main_pressed
+extends Control
 
 #region Variables
 @export var nodes_to_focus: Array[Control]
@@ -10,6 +9,7 @@ signal back_to_main_pressed
 @export var empty_slot_texture: Texture
 
 var playback: AudioStreamPlaybackPolyphonic
+
 var _pauses_world: bool
 var _actor: CogitoPlayerAdvanced
 var _request: Callable
@@ -25,7 +25,7 @@ var _unlock_msec := 0
 func _enter_tree() -> void:
 	# Create an audio player
 	var player = AudioStreamPlayer.new()
-	player.bus = OptionsConstants.sfx_bus_name
+	player.bus = OptionsConstants.SFX_BUS_NAME
 	add_child(player)
 
 	# Create a polyphonic stream so we can play sounds directly from it
@@ -115,9 +115,9 @@ func open_death_screen() -> void:
 	if InputHelper.device_index == -1:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
-	var slot := CogitoSceneManager.find_latest_loadable_slot()
+	var slot := CogitoSceneManager._find_latest_loadable_slot()
 	var state := slot.player if slot else null
-	%Screenshot_Spot.texture = CogitoSceneManager.slot_screenshot(state, empty_slot_texture)
+	%Screenshot_Spot.texture = CogitoSceneManager._slot_screenshot(state, empty_slot_texture)
 	label_active_slot.visible = slot != null
 	%Label_SaveTime2.visible = slot != null
 	%Label_SaveTime.visible = slot != null

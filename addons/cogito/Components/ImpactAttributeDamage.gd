@@ -1,11 +1,11 @@
-extends Node3D
 class_name ImpactAttributeDamage
-# Attached to a RigidBody, this components will will damage a CogitoAttribute when the rigidbody collides with something.
-@onready var parent_node = get_parent()
+
+extends Node3D
 
 ## This is what will take damage
 @export var attribute: CogitoAttribute
-## The minimum velocity at time of impact to take damage. This prevents light hits from damageing the attribute
+## The minimum velocity at time of impact to take damage. This prevents light hits from damageing
+## the attribute
 @export var minimum_velocity: float = 1.0
 ## How much damage to do to the attribute
 @export var damage: float = 1.0
@@ -13,6 +13,10 @@ class_name ImpactAttributeDamage
 @export var next_impact_time: float = 0.3
 
 var is_delaying: bool
+
+# Attached to a RigidBody, this components will will damage a CogitoAttribute when the rigidbody
+# collides with something.
+@onready var parent_node = get_parent()
 
 @onready var minimum_velocity_squared: float = minimum_velocity * minimum_velocity
 

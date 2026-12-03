@@ -3,8 +3,7 @@ extends CogitoWieldable
 @export_group("Laser Rifle Settings")
 ## Determines delay between shots aka fire rate.
 @export var firing_delay: float = 0.2
-## Node for the laser origin
-@onready var bullet_point: Node3D = %Bullet_Point
+
 ## Prefab of laser_ray
 @export var laser_ray_prefab: PackedScene
 ## How long laser rays linger in the air
@@ -37,6 +36,9 @@ var wielding_rid: RID
 
 var inventory_item_reference: WieldableItemPD
 
+## Node for the laser origin
+@onready var bullet_point: Node3D = %Bullet_Point
+
 
 func _ready():
 	super._ready()
@@ -55,8 +57,8 @@ func _physics_process(_delta: float) -> void:
 			if animation_player.is_playing():
 				return
 			# Gettting camera_collision pos from player interaction component:
-			var _camera_collision = player_interaction_component.wieldables.get_camera_collision()
-			hit_scan_collision(_camera_collision)  #Do the hitscan
+			var camera_collision = player_interaction_component.wieldables.get_camera_collision()
+			hit_scan_collision(camera_collision)  #Do the hitscan
 
 			animation_player.play(anim_action_primary)
 
@@ -72,14 +74,17 @@ func _physics_process(_delta: float) -> void:
 			firing_cooldown = firing_delay
 
 
-# This gets called by player interaction component when the wieldable is equipped and primary action is pressed
+# This gets called by player interaction component when the wieldable is equipped and primary action
+# is pressed
 func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool):
 	inventory_item_reference = _passed_item_reference
 
-	if !_is_released and inventory_item_reference.charge_current <= 0:  # Can't fire if empty + send hint.
+	# Can't fire if empty + send hint.
+	if !_is_released and inventory_item_reference.charge_current <= 0:
 		inventory_item_reference.send_empty_hint()
 		return
-	if _is_released and inventory_item_reference.charge_current <= 0:  # Can't fire if empty + don't send hint.
+	# Can't fire if empty + don't send hint.
+	if _is_released and inventory_item_reference.charge_current <= 0:
 		return
 
 	if _is_released:

@@ -2,12 +2,13 @@ extends Node
 
 signal state_changed(new_state)
 
-var allowed: Dictionary = {}
 @export var host: NodePath
 @export var logging := false
 @export var current := ""
 @export var start_state: String = ""
 @export var fallback_state: String = "idle"
+
+var allowed: Dictionary = {}
 
 var previous_state = null
 var previous_args = null
@@ -53,7 +54,7 @@ func has(state: String) -> bool:
 	return state in states
 
 
-## Simpler helper so you can do things like `if States.now("afraid"):	pass`
+## Simpler helper so you can do things like `if states.now("afraid"):	pass`
 func now(state: String) -> bool:
 	return current == state
 
@@ -63,19 +64,20 @@ func restart(arg = null):
 	await self.caller("_state_enter", arg)
 
 
-## 	Removes all child states and saves them to our state map. We will then mount the current state so it can still receive the godot input methods such as _physics_process
+## Removes all child states and saves them to our state map. We will then mount the current state so
+## it can still receive the godot input methods such as _physics_process
 func setup() -> void:
 	for child in self.get_children():
 		states[child.name] = child
 
-		if "States" in child:
-			child.States = self
+		if "states" in child:
+			child.states = self
 
 		if "states" in child:
 			child.states = self
 
-		if "Host" in child:
-			child.Host = get_host()
+		if "host" in child:
+			child.host = get_host()
 
 		if "host" in child:
 			child.host = get_host()
@@ -85,7 +87,7 @@ func setup() -> void:
 
 	self.restart()
 
-	# Calling deferred to make sure Host is ready.
+	# Calling deferred to make sure host is ready.
 	if start_state:
 		goto.call_deferred(start_state)
 
@@ -108,7 +110,8 @@ func load_previous_state(_fallback_state: String = ""):
 		goto(previous_state)
 
 
-## 	Changes to another state. If a state is loaded it will first call "_state_exit". The loaded state will enter with "_state_enter".
+## Changes to another state. If a state is loaded it will first call "_state_exit". The loaded state
+## will enter with "_state_enter".
 func goto(state: String, args = null) -> void:
 	if not state in states:
 		push_error("Could not find state <%s> in state list" % state)
@@ -119,7 +122,7 @@ func goto(state: String, args = null) -> void:
 		await self.restart(args)
 		return
 
-	var exiting = await self.caller("_state_exit")
+	await self.caller("_state_exit")
 
 	if len(current):
 		self.logger("Exiting state <%s>" % current)
@@ -133,7 +136,8 @@ func goto(state: String, args = null) -> void:
 	await self.caller("_state_enter", args)
 
 
-## 	Call a method on the current state with arguments. Accepts: - Single argument, - Array argument (spread over function), - No argument
+## Call a method on the current state with arguments. Accepts: - Single argument, - Array argument
+## (spread over function), - No argument
 func caller(method: String, args = null):
 	if not len(current) or not current in states:
 		return
@@ -145,8 +149,7 @@ func caller(method: String, args = null):
 	if args != null:
 		return await Callable(states[current], method).call(args)
 
-	else:
-		return await Callable(states[current], method).call()
+	return await Callable(states[current], method).call()
 
 
 ## 	Inbound hook for attaching signals.	Bind the custom method name

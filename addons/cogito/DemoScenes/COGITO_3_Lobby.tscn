@@ -7955,10 +7955,10 @@ interaction_text_when_off = "Lab power on"
 
 [node name="Set_LabPower" type="Node" parent="LabPowerSwitch" unique_id=702958397]
 script = ExtResource("103_1du1g")
-properties_to_set_ON = {
+properties_to_set_on = {
 "lab_power": true
 }
-properties_to_set_OFF = {
+properties_to_set_off = {
 "lab_power": false
 }
 

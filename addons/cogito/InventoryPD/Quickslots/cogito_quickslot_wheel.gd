@@ -1,30 +1,47 @@
-extends CogitoQuickslotView
 class_name CogitoQuickslotWheel
 
 ## Radial quick-select menu for any CogitoQuickslotSet.
-## Hold open_action to open the wheel, point in a direction (mouse motion or the right stick) to hover a slot,
+## Hold open_action to open the wheel, point in a direction (mouse motion or the right stick) to
+## hover a slot,
 ## release open_action to activate the hovered slot. Releasing while pointing at the centre cancels.
-## The mouse stays captured: mouse motion is accumulated into a virtual stick, the cursor position is never used.
-## While open, the wheel takes over input through the InputRouter, so the player doesn't look around, move or use wieldables.
-## Slots keep their position: slot 0 is at the top, the others follow clockwise. Empty slots are drawn as empty segments.
-## Add the wheel to CogitoQuickslots.views, CogitoQuickslots then gives it its set and forwards the open_action to it.
+## The mouse stays captured: mouse motion is accumulated into a virtual stick, the cursor position
+## is never used.
+## While open, the wheel takes over input through the InputRouter, so the player doesn't look
+## around, move or use wieldables.
+## Slots keep their position: slot 0 is at the top, the others follow clockwise. Empty slots are
+## drawn as empty segments.
+## Add the wheel to CogitoQuickslots.views, CogitoQuickslots then gives it its set and forwards the
+## open_action to it.
 ## Without CogitoQuickslots, set quickslot_set (and context_set) and call open()/close() yourself.
 ##
-## Submenus: quickslot_set is the root menu. Every entry with a non-empty CogitoQuickslotEntry.get_submenu() opens that set
-## as a submenu, at any level: a CogitoSubmenuQuickslotEntry, or a quickslotted item that offers a set (for example the ammo
-## types of a toy pistol, equipped or not). Such segments get a small marker. Inside a submenu the wheel adds a Back segment.
-## Press confirm_action on a segment with a submenu or on Back to navigate (or hover it for submenu_hover_time).
-## Releasing open_action always activates the hovered entry like its quickslot key does (for an item: use / equip it,
-## for a CogitoSubmenuQuickslotEntry: nothing), over Back or the context segment it closes without activating anything.
-## The context_set (the equipped wieldable's set) is usually the submenu of the wieldable's quickslot. If no root slot leads
-## to it (for example the wieldable was equipped from the inventory), the root gets an extra context segment instead,
+## Submenus: quickslot_set is the root menu. Every entry with a non-empty
+## CogitoQuickslotEntry.get_submenu() opens that set
+## as a submenu, at any level: a CogitoSubmenuQuickslotEntry, or a quickslotted item that offers a
+## set (for example the ammo
+## types of a toy pistol, equipped or not). Such segments get a small marker. Inside a submenu the
+## wheel adds a Back segment.
+## Press confirm_action on a segment with a submenu or on Back to navigate (or hover it for
+## submenu_hover_time).
+## Releasing open_action always activates the hovered entry like its quickslot key does (for an
+## item: use / equip it,
+## for a CogitoSubmenuQuickslotEntry: nothing), over Back or the context segment it closes without
+## activating anything.
+## The context_set (the equipped wieldable's set) is usually the submenu of the wieldable's
+## quickslot. If no root slot leads
+## to it (for example the wieldable was equipped from the inventory), the root gets an extra context
+## segment instead,
 ## drawn with the context set's icon.
-## Back and the context segment are drawn by the wheel, they are not entries of any set, so slot indices and other views
-## (the quickslot bar) don't change. They are always the last segment, just counter-clockwise of slot 0.
+## Back and the context segment are drawn by the wheel, they are not entries of any set, so slot
+## indices and other views
+## (the quickslot bar) don't change. They are always the last segment, just counter-clockwise of
+## slot 0.
+
+extends CogitoQuickslotView
 
 ## Emitted when the wheel opens.
 signal opened
-## Emitted when the wheel closes. activated_index is the slot that got activated on close, -1 if none.
+## Emitted when the wheel closes. activated_index is the slot that got activated on close, -1 if
+## none.
 signal closed(activated_index: int)
 ## Emitted when the wheel entered a submenu or went back. current_set is the set that is shown now.
 signal menu_changed(current_set: CogitoQuickslotSet)
@@ -34,20 +51,25 @@ const BACK_TEXT: String = "QUICKSLOT_back"
 
 ## Holding this action keeps the wheel open.
 @export var open_action: String = "quickslot_wheel"
-## If true, releasing open_action activates the hovered slot. If false, confirm_action activates the hovered slot
+## If true, releasing open_action activates the hovered slot. If false, confirm_action activates the
+## hovered slot
 ## (the wheel stays open) and releasing open_action only closes the wheel.
 @export var activate_on_release: bool = true
 ## Enters the hovered submenu / goes back when the Back segment is hovered.
 ## Also activates the hovered slot when activate_on_release is false.
 @export var confirm_action: String = "action_primary"
-## If true and there is a context_set (the equipped wieldable's set), the wheel opens inside it, Back leads to quickslot_set.
+## If true and there is a context_set (the equipped wieldable's set), the wheel opens inside it,
+## Back leads to quickslot_set.
 ## If false, the wheel opens at quickslot_set and the context set is one segment of it.
 @export var open_in_wieldable_set: bool = true
-## Hovering a segment with a submenu, the context set segment or Back for this many seconds (real time) navigates without confirm_action. 0 = off.
+## Hovering a segment with a submenu, the context set segment or Back for this many seconds (real
+## time) navigates without confirm_action. 0 = off.
 @export var submenu_hover_time: float = 0.0
-## These actions close the wheel and are then passed on, so for example the pause menu or the inventory still open.
+## These actions close the wheel and are then passed on, so for example the pause menu or the
+## inventory still open.
 @export var passthrough_actions: Array[String] = ["menu", "inventory"]
-## Engine.time_scale while the wheel is open. 1 = no slow motion. The previous time scale is restored on close.
+## Engine.time_scale while the wheel is open. 1 = no slow motion. The previous time scale is
+## restored on close.
 @export_range(0.0, 1.0, 0.01) var time_scale_while_open: float = 1.0
 
 @export_group("Selection")
@@ -56,7 +78,8 @@ const BACK_TEXT: String = "QUICKSLOT_back"
 ## How far (in pixels of mouse motion) the virtual mouse stick reaches. Lower = more sensitive.
 @export var mouse_stick_radius: float = 120.0
 ## If true, the gamepad keeps the hovered slot when the stick returns to the centre,
-## so the stick can be let go before releasing open_action. The mouse never does this, move back to the centre to cancel.
+## so the stick can be let go before releasing open_action. The mouse never does this, move back to
+## the centre to cancel.
 @export var gamepad_keeps_hover: bool = true
 
 @export_group("Look")
@@ -71,7 +94,8 @@ const BACK_TEXT: String = "QUICKSLOT_back"
 @export var segment_color: Color = Color(0.101961, 0.101961, 0.101961, 0.784314)
 @export var hovered_color: Color = Color(0.974511, 0.772854, 0.0, 0.35)
 @export var outline_color: Color = Color(0.974511, 0.772854, 0.0, 1.0)
-## Fill of the segments drawn by the wheel (Back, the context set segment) and of the submenu marker.
+## Fill of the segments drawn by the wheel (Back, the context set segment) and of the submenu
+## marker.
 @export var navigation_color: Color = Color(0.2, 0.2, 0.2, 0.85)
 ## Icon of the Back segment. If empty, an arrow is drawn.
 @export var back_icon: Texture2D
@@ -86,14 +110,17 @@ const BACK_TEXT: String = "QUICKSLOT_back"
 
 ## True while the wheel is open.
 var is_open: bool = false
-## The segment that is currently hovered, -1 if none. Segments 0 to current_set.size() - 1 are the slots of current_set,
+## The segment that is currently hovered, -1 if none. Segments 0 to current_set.size() - 1 are the
+## slots of current_set,
 ## get_navigation_index() is the Back / context set segment.
 var hovered_index: int = -1
-## The set that is shown right now: quickslot_set at the root, otherwise the submenu that was entered last.
+## The set that is shown right now: quickslot_set at the root, otherwise the submenu that was
+## entered last.
 var current_set: CogitoQuickslotSet:
 	get:
 		return _path.back() if !_path.is_empty() else quickslot_set
-## Context passed to CogitoQuickslotSet.activate() (usually the player). Set by CogitoQuickslots when it opens the wheel.
+## Context passed to CogitoQuickslotSet.activate() (usually the player). Set by CogitoQuickslots
+## when it opens the wheel.
 var activation_context: Object
 
 # Current direction, length 0-1. Mouse motion accumulates into it, the gamepad stick sets it.
@@ -106,7 +133,8 @@ var _joy_needs_recentre: bool = false
 var _path: Array[CogitoQuickslotSet] = []
 # The set whose signals are connected (the shown set while open).
 var _shown_set: CogitoQuickslotSet
-# Selection of every set shown while open, from before it got shown (or after an activation). Restored on leaving / closing.
+# Selection of every set shown while open, from before it got shown (or after an activation).
+# Restored on leaving / closing.
 var _selection_before: Dictionary = {}
 var _hover_started_msec: int = 0
 var _time_scale_before_open: float = -1.0
@@ -179,7 +207,8 @@ func set_quickslot_set(new_set: CogitoQuickslotSet) -> void:
 	super.set_quickslot_set(new_set)
 
 
-## Replacing the context set while the wheel is open (for example the equipped wieldable changed) closes it without activating anything.
+## Replacing the context set while the wheel is open (for example the equipped wieldable changed)
+## closes it without activating anything.
 func set_context_set(new_set: CogitoQuickslotSet) -> void:
 	if is_open and new_set != context_set:
 		close(false)
@@ -195,7 +224,8 @@ func handle_quickslot_input(event: InputEvent, context: Object) -> bool:
 	return open()
 
 
-## Opens the wheel, inside the context set if open_in_wieldable_set. Returns false if there is nothing to show.
+## Opens the wheel, inside the context set if open_in_wieldable_set. Returns false if there is
+## nothing to show.
 func open() -> bool:
 	if is_open or !is_inside_tree():
 		return false
@@ -233,7 +263,8 @@ func open() -> bool:
 	return true
 
 
-## Closes the wheel. If activate is true, the hovered slot gets activated. Returns the activated index or -1.
+## Closes the wheel. If activate is true, the hovered slot gets activated. Returns the activated
+## index or -1.
 func close(activate: bool = false) -> int:
 	if !is_open:
 		return -1
@@ -245,7 +276,8 @@ func close(activate: bool = false) -> int:
 	var activated_index: int = -1
 	if activate and _activate_hovered():
 		activated_index = hovered_index
-	# Activated sets keep their new selection (_activate_hovered() stored it), everything else is restored.
+	# Activated sets keep their new selection (_activate_hovered() stored it), everything else is
+	# restored.
 	for touched_set: CogitoQuickslotSet in _selection_before:
 		touched_set.select(_selection_before[touched_set])
 	_selection_before.clear()
@@ -259,7 +291,8 @@ func close(activate: bool = false) -> int:
 	return activated_index
 
 
-## Returns the slot at a direction (length 0-1) for a wheel with slot_count slots, -1 inside the deadzone.
+## Returns the slot at a direction (length 0-1) for a wheel with slot_count slots, -1 inside the
+## deadzone.
 ## Slot 0 is at the top, the others follow clockwise (screen coordinates, y pointing down).
 static func get_slot_at(direction: Vector2, slot_count: int, deadzone_length: float = 0.0) -> int:
 	if slot_count <= 0 or direction.length() <= deadzone_length or direction.is_zero_approx():
@@ -279,14 +312,16 @@ func get_stick() -> Vector2:
 	return _stick
 
 
-## Number of segments: the slots of current_set, plus the Back / context set segment if there is one.
+## Number of segments: the slots of current_set, plus the Back / context set segment if there is
+## one.
 ## At the root there is no context set segment if a slot's submenu is the context set.
 func get_segment_count() -> int:
 	var slot_count := current_set.size() if current_set else 0
 	return slot_count + (1 if _has_navigation_segment() else 0)
 
 
-## Index of the Back segment (inside a submenu) or the context set segment (at the root), -1 if there is none.
+## Index of the Back segment (inside a submenu) or the context set segment (at the root), -1 if
+## there is none.
 ## It is always the last segment.
 func get_navigation_index() -> int:
 	if !_has_navigation_segment():
@@ -295,8 +330,10 @@ func get_navigation_index() -> int:
 
 
 ## The set that the segment at index of the shown set enters (it gets a marker), or null:
-## the entry's submenu (CogitoQuickslotEntry.get_submenu(), only if it has slots and the entry is available),
-## or context_set for the context set segment. Back returns null, it goes back instead (see go_back()).
+## the entry's submenu (CogitoQuickslotEntry.get_submenu(), only if it has slots and the entry is
+## available),
+## or context_set for the context set segment. Back returns null, it goes back instead (see
+## go_back()).
 func get_segment_submenu(index: int) -> CogitoQuickslotSet:
 	if index < 0:
 		return null
@@ -310,7 +347,8 @@ func is_at_root() -> bool:
 	return _path.is_empty()
 
 
-## Enters a set as a submenu while the wheel is open. Returns false if the wheel is closed or the set has no slots.
+## Enters a set as a submenu while the wheel is open. Returns false if the wheel is closed or the
+## set has no slots.
 func enter_set(target_set: CogitoQuickslotSet) -> bool:
 	if !is_open or !target_set or target_set.size() == 0:
 		return false
@@ -334,7 +372,8 @@ func _on_router_input(event: InputEvent) -> void:
 	if !is_open:
 		return
 	if _is_action(event, open_action):
-		# Over a segment with a submenu its entry gets activated like any slot (a pure submenu entry does nothing).
+		# Over a segment with a submenu its entry gets activated like any slot (a pure submenu entry does
+		# nothing).
 		# Over Back or the context segment this closes without activation, they are no entries.
 		if event.is_released():
 			close(activate_on_release)
@@ -414,7 +453,8 @@ func _has_context_set() -> bool:
 	return context_set != null and context_set.size() > 0 and context_set != quickslot_set
 
 
-# Back inside a submenu. At the root the context set segment, unless a root slot already leads to the context set.
+# Back inside a submenu. At the root the context set segment, unless a root slot already leads to
+# the context set.
 func _has_navigation_segment() -> bool:
 	if !_path.is_empty():
 		return true
@@ -442,7 +482,8 @@ func _is_hovering_navigation() -> bool:
 	return get_segment_submenu(hovered_index) != null
 
 
-# Enters the hovered segment's submenu, or goes back. Returns false if the hovered segment doesn't navigate.
+# Enters the hovered segment's submenu, or goes back. Returns false if the hovered segment doesn't
+# navigate.
 func _navigate_hovered() -> bool:
 	if hovered_index < 0:
 		return false
@@ -690,4 +731,5 @@ func _make_label() -> Label:
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	return label
+
 #endregion

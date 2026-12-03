@@ -1,11 +1,17 @@
-extends Control
 ## HUD element for element states (CogitoProperties): a row of state icons with buildup bars,
-## and a screen-edge overlay while frozen, burning, poisoned or chilled (plus a flash when stunned by a SHOCK).
-## Bind it with bind() or bind_player(). CogitoPlayerHudManager does this when its element_status_hud is set.
+## and a screen-edge overlay while frozen, burning, poisoned or chilled (plus a flash when stunned
+## by a SHOCK).
+## Bind it with bind() or bind_player(). CogitoPlayerHudManager does this when its
+## element_status_hud is set.
 class_name CogitoElementStatusHud
+
+extends Control
 
 ## The states shown, in this order.
 enum Status { FIRE, WET, SHOCK, CHILLED, FROZEN, POISON }
+
+## Seconds between bar updates while any element level is above zero.
+const UPDATE_INTERVAL := 0.1
 
 ## CogitoProperties shown. Usually set through bind() / bind_player().
 @export var properties: CogitoProperties
@@ -45,12 +51,6 @@ enum Status { FIRE, WET, SHOCK, CHILLED, FROZEN, POISON }
 ## Seconds the stun flash lasts.
 @export var shock_flash_time: float = 0.35
 
-## Seconds between bar updates while any element level is above zero.
-const UPDATE_INTERVAL := 0.1
-
-@onready var row: HBoxContainer = $Row
-@onready var overlay: ColorRect = $Overlay
-
 var _entries: Dictionary = {}  # Status -> {root, icon, fill}
 var _timer: Timer
 var _overlay_material: ShaderMaterial
@@ -59,6 +59,9 @@ var _overlay_target: float = 0.0
 var _overlay_state: int = -1
 var _flash_left: float = 0.0
 var _connections: Array = []  # [Signal, Callable] made by bind()
+
+@onready var row: HBoxContainer = $Row
+@onready var overlay: ColorRect = $Overlay
 
 
 func _ready() -> void:
@@ -79,7 +82,8 @@ func _ready() -> void:
 		refresh()
 
 
-## Binds the HUD to the element states of a player (its cogito_properties and actor_elements). Does nothing without them.
+## Binds the HUD to the element states of a player (its cogito_properties and actor_elements). Does
+## nothing without them.
 func bind_player(player: Node) -> void:
 	var props := CogitoProperties.get_properties_of(player)
 	var elements = player.get("actor_elements") if player else null
@@ -192,34 +196,45 @@ func refresh() -> void:
 ## Returns Vector2(active, bar value) of a state.
 func _status_info(props: CogitoProperties, status: Status) -> Vector2:
 	var threshold := maxf(props.buildup_threshold, 0.001)
+	var info := Vector2.ZERO
 	match status:
 		Status.FIRE:
-			if props.is_on_fire:
-				if props.fuel > 0.0:
-					return Vector2(1, clampf(props.fuel_remaining / props.fuel, 0.0, 1.0))
-				return Vector2(1, 1)
-			return Vector2(
-				0,
-				clampf(props.get_element_level(CogitoProperties.Element.FIRE) / threshold, 0.0, 1.0)
-			)
+			info = _fire_info(props, threshold)
 		Status.WET:
-			return _level_info(props, CogitoProperties.Element.WATER, props.is_wet)
+			info = _level_info(props, CogitoProperties.Element.WATER, props.is_wet)
 		Status.SHOCK:
-			return _level_info(props, CogitoProperties.Element.SHOCK, props.is_electric)
+			info = _level_info(props, CogitoProperties.Element.SHOCK, props.is_electric)
 		Status.CHILLED:
-			if props.is_frozen:
-				return Vector2.ZERO  # The FROZEN icon shows the cold.
-			return _level_info(props, CogitoProperties.Element.COLD, props.is_chilled)
+			# The FROZEN icon shows the cold.
+			info = (
+				Vector2.ZERO
+				if props.is_frozen
+				else _level_info(props, CogitoProperties.Element.COLD, props.is_chilled)
+			)
 		Status.FROZEN:
-			if !props.is_frozen:
-				return Vector2.ZERO
-			return Vector2(
-				1,
-				clampf(props.get_element_level(CogitoProperties.Element.COLD) / threshold, 0.0, 1.0)
+			info = (
+				Vector2(
+					1,
+					clampf(
+						props.get_element_level(CogitoProperties.Element.COLD) / threshold, 0.0, 1.0
+					)
+				)
+				if props.is_frozen
+				else Vector2.ZERO
 			)
 		Status.POISON:
-			return _level_info(props, CogitoProperties.Element.POISON, props.is_poisoned)
-	return Vector2.ZERO
+			info = _level_info(props, CogitoProperties.Element.POISON, props.is_poisoned)
+	return info
+
+
+func _fire_info(props: CogitoProperties, threshold: float) -> Vector2:
+	if props.is_on_fire:
+		if props.fuel > 0.0:
+			return Vector2(1, clampf(props.fuel_remaining / props.fuel, 0.0, 1.0))
+		return Vector2(1, 1)
+	return Vector2(
+		0, clampf(props.get_element_level(CogitoProperties.Element.FIRE) / threshold, 0.0, 1.0)
+	)
 
 
 func _level_info(
@@ -283,8 +298,6 @@ func _build_entries() -> void:
 
 
 #region Overlay
-
-
 ## Briefly flashes the screen edges (stun by SHOCK).
 func flash_shock() -> void:
 	if !show_overlay or overlay_shock_flash <= 0.0:

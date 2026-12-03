@@ -1,26 +1,29 @@
 extends AnimationTree
 
-@onready var cogito_player: CogitoPlayer = get_parent()
-
-@export var rig_node: Node3D
-@export var process_animations: bool = true
-
 enum MoveState {
 	UPRIGHT,
 	CROUCHING,
 	AIRBORNE,
 }
-var current_move_state: MoveState = MoveState.UPRIGHT
 
 enum ArmState {
 	EMPTY,
 	PISTOL,
 }
+
+@export var rig_node: Node3D
+@export var process_animations: bool = true
+
+var current_move_state: MoveState = MoveState.UPRIGHT
+
 var current_arm_state: ArmState = ArmState.EMPTY
 
 var relative_velocity
-# Relative velocity of player movement on the ground as a vector2, derived from the CharacterBody velocity vector 3.
+# Relative velocity of player movement on the ground as a vector2, derived from the CharacterBody
+# velocity vector 3.
 var rel_velocity_xz: Vector2
+
+@onready var cogito_player: CogitoPlayer = get_parent()
 
 
 func _physics_process(delta: float) -> void:
@@ -35,7 +38,7 @@ func update_animations(_delta: float):
 		MoveState.UPRIGHT:
 			relative_velocity = (
 				cogito_player.global_basis.inverse()
-				* ((cogito_player.velocity * Vector3(1, 0, 1)) / cogito_player.SPRINTING_SPEED)
+				* ((cogito_player.velocity * Vector3(1, 0, 1)) / cogito_player.sprinting_speed)
 			)
 			rel_velocity_xz = Vector2(relative_velocity.x, -relative_velocity.z)
 
@@ -44,7 +47,7 @@ func update_animations(_delta: float):
 		MoveState.CROUCHING:
 			relative_velocity = (
 				cogito_player.global_basis.inverse()
-				* ((cogito_player.velocity * Vector3(1, 0, 1)) / cogito_player.CROUCHING_SPEED)
+				* ((cogito_player.velocity * Vector3(1, 0, 1)) / cogito_player.crouching_speed)
 			)
 			rel_velocity_xz = Vector2(relative_velocity.x, -relative_velocity.z)
 

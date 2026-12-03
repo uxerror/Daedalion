@@ -5,6 +5,9 @@ extends Node
 ## Reference to how a single quest is displayed in the QuestHUD
 @export var quest_entry: PackedScene
 
+#Reference of main Player HUD.
+@export var player_hud: CogitoPlayerHudManager
+
 var _quests: Node
 
 @onready var quest_display: PanelContainer = $QuestDisplay
@@ -14,9 +17,6 @@ var _quests: Node
 @onready
 var completed_group: VBoxContainer = $QuestDisplay/VBoxContainer/TabContainer/QUESTS_completed
 @onready var failed_group: VBoxContainer = $QuestDisplay/VBoxContainer/TabContainer/QUESTS_failed
-
-#Reference of main Player HUD.
-@export var player_hud: CogitoPlayerHudManager
 
 
 func _ready():
@@ -69,15 +69,15 @@ func _refresh_visible() -> void:
 
 
 func update_active_quests():
-	_fill(active_group, CogitoQuest.QuestState.Active, CogitoQuestManager.active)
+	_fill(active_group, CogitoQuest.QuestState.ACTIVE, CogitoQuestManager.active)
 
 
 func update_completed_quests():
-	_fill(completed_group, CogitoQuest.QuestState.Completed, CogitoQuestManager.completed)
+	_fill(completed_group, CogitoQuest.QuestState.COMPLETED, CogitoQuestManager.completed)
 
 
 func update_failed_quests():
-	_fill(failed_group, CogitoQuest.QuestState.Failed, CogitoQuestManager.failed)
+	_fill(failed_group, CogitoQuest.QuestState.FAILED, CogitoQuestManager.failed)
 
 
 func _fill(group: VBoxContainer, state: CogitoQuest.QuestState, offline: CogitoQuestGroup) -> void:

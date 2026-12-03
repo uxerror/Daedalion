@@ -1,8 +1,11 @@
 extends PanelContainer
 
-@onready var wieldable_icon: TextureRect = $MarginContainer/VBoxContainer/WieldableData/WieldableIcon
-@onready
-var wieldable_charge_label: Label = $MarginContainer/VBoxContainer/WieldableData/WieldableChargeLabel
+@onready var wieldable_icon: TextureRect = get_node(
+	^"MarginContainer/VBoxContainer/WieldableData/WieldableIcon"
+)
+@onready var wieldable_charge_label: Label = get_node(
+	^"MarginContainer/VBoxContainer/WieldableData/WieldableChargeLabel"
+)
 @onready var ammo_icon: TextureRect = $MarginContainer/VBoxContainer/AmmoData/AmmoIcon
 @onready var ammo_label: Label = $MarginContainer/VBoxContainer/AmmoData/AmmoLabel
 
@@ -28,7 +31,8 @@ func update_wieldable_data(
 	else:
 		wieldable_charge_label.text = str(int(wieldable_item.charge_current))
 
-	# Hides ammo data ui elements if player doesn't have any ammo in their inventory (or if wieldable doesn't use ammo)
+	# Hides ammo data ui elements if player doesn't have any ammo in their inventory (or if wieldable
+	# doesn't use ammo)
 	if _ammo_item:
 		ammo_data.show()
 		ammo_icon.texture = _ammo_item.square_icon

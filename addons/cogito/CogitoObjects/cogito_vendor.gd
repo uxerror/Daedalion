@@ -16,6 +16,12 @@ const NET_VENDOR := preload("../Networking/net_vendor.gd")
 @export_group("Sound Settings")
 @export var dispensing_sound: AudioStream
 
+var player_interaction_component: PlayerInteractionComponent
+var currency_attribute: CogitoCurrency
+
+var amount_remaining: int
+var is_dispensing: bool
+
 var _dispense_timer: Tween
 
 @onready var cogito_button = $GenericButton
@@ -23,12 +29,6 @@ var _dispense_timer: Tween
 @onready var spawn_point: Marker3D = $Spawnpoint
 @onready var stock_label = $StaticBody3D/StockLabel
 @onready var stock_counter: Label3D = $StaticBody3D/StockCounter
-
-var player_interaction_component: PlayerInteractionComponent
-var currency_attribute: CogitoCurrency
-
-var amount_remaining: int
-var is_dispensing: bool
 
 
 func _ready():

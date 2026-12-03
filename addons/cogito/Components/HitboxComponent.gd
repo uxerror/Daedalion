@@ -1,5 +1,6 @@
-extends Node
 class_name HitboxComponent
+
+extends Node
 
 signal got_hit(object: Node3D)
 

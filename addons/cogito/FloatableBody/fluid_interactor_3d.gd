@@ -1,5 +1,12 @@
-extends RefCounted
 class_name FluidInteractor3D
+
+extends RefCounted
+
+var floaters: Array[Floater3D]
+var volume: float = 0.0
+var fluid_area: FluidArea3D = null
+var float_position: Vector3 = Vector3.ZERO
+var float_force: Vector3 = Vector3.ZERO
 
 
 class Floater3D:
@@ -19,13 +26,6 @@ class Floater3D:
 
 	func is_just_exited_from_fluid() -> bool:
 		return state == 1
-
-
-var floaters: Array[Floater3D]
-var volume: float = 0.0
-var fluid_area: FluidArea3D = null
-var float_position: Vector3 = Vector3.ZERO
-var float_force: Vector3 = Vector3.ZERO
 
 
 func _init():

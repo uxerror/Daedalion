@@ -1,11 +1,13 @@
-extends RigidBody3D
 class_name FloatableBody3D
+
+extends RigidBody3D
 
 signal entered_to_fluid(Vector3)
 signal exited_to_fluid(Vector3)
 
 @export var use_collision_shapes := true
 @export var fluid_damp := 4.0
+
 @onready var fluid_interactor := FluidInteractor3D.new()
 
 

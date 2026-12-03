@@ -2,12 +2,13 @@ extends Node
 
 @export var laser_material: ORMMaterial3D
 @export var lifespan: float = 3.0
-@onready var timer: Timer = $Timer
 
 var mesh_instance := MeshInstance3D.new()
 var immediate_mesh := ImmediateMesh.new()
 
 var instanced_ray_material: ORMMaterial3D
+
+@onready var timer: Timer = $Timer
 
 
 # Called when the node enters the scene tree for the first time.

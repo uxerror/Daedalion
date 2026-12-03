@@ -1,9 +1,12 @@
-@icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoProperties.svg")
-extends Node
 ## Turns the element states of an actor (player, NPC) into movement and action effects.
-## Sits next to the actor's CogitoProperties: chilled actors move slower, frozen ones can't move or jump
-## (they can struggle free), a SHOCK stuns them for a moment. Actors read speed_multiplier, can_jump() and can_act().
+## Sits next to the actor's CogitoProperties: chilled actors move slower, frozen ones can't move or
+## jump
+## (they can struggle free), a SHOCK stuns them for a moment. Actors read speed_multiplier,
+## can_jump() and can_act().
+@icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoProperties.svg")
 class_name CogitoActorElements
+
+extends Node
 
 ## Emitted when speed_multiplier changed.
 signal movement_changed(speed_multiplier: float)
@@ -25,12 +28,16 @@ signal replica_stun_flash
 @export_range(0.0, 1.0, 0.01) var chilled_speed_multiplier: float = 0.6
 ## If on, a frozen actor can't act (interact, use wieldables or items). It can always look around.
 @export var frozen_blocks_actions: bool = true
-## COLD removed per struggle() call, in buildup_threshold units. When the level runs out the actor thaws.
+## COLD removed per struggle() call, in buildup_threshold units. When the level runs out the actor
+## thaws.
 @export var struggle_per_press: float = 0.2
-## Seconds after a freeze ended in which the actor can be chilled but not frozen again, so it can walk out of a cold source.
+## Seconds after a freeze ended in which the actor can be chilled but not frozen again, so it can
+## walk out of a cold source.
 @export var refreeze_immunity_time: float = 3.0
-## If off (default), COLD doesn't refresh a freeze on this actor (properties.frozen_absorbs_cold is turned off),
-## so struggling always gets it free, even inside a cold source. Turn on for the object-like behaviour.
+## If off (default), COLD doesn't refresh a freeze on this actor (properties.frozen_absorbs_cold is
+## turned off),
+## so struggling always gets it free, even inside a cold source. Turn on for the object-like
+## behaviour.
 @export var absorb_cold_while_frozen: bool = false
 ## If on, the actor struggles by itself every npc_struggle_interval seconds while frozen (for NPCs).
 ## Players call struggle() on movement input instead.
@@ -171,7 +178,8 @@ func apply_element_replica(
 		replica_stun_flash.emit()
 
 
-## Returns the stun and freeze timers as a dictionary of plain values, see CogitoProperties.get_element_save_data().
+## Returns the stun and freeze timers as a dictionary of plain values, see
+## CogitoProperties.get_element_save_data().
 func get_element_save_data() -> Dictionary:
 	return {
 		"v": CogitoProperties.ELEMENT_SAVE_VERSION,

@@ -33,22 +33,22 @@ func _ready() -> void:
 
 
 # Function to populate the OptionButton with language items
-func add_language_items(languages: Array[Dictionary]) -> void:
+func add_language_items(available_languages: Array[Dictionary]) -> void:
 	clear()  # Clear any existing items in the OptionButton
-	for i: int in range(languages.size()):
-		var language: Dictionary = languages[i]
-		var text: String = language.get("text", "")
-		var icon: Variant = language.get("icon", null)
+	for i: int in range(available_languages.size()):
+		var entry: Dictionary = available_languages[i]
+		var label: String = entry.get("text", "")
+		var item_icon: Variant = entry.get("icon", null)
 
 		# Add items with or without icons
-		if icon and icon is Texture2D:
-			add_icon_item(icon as Texture2D, text, i)
+		if item_icon and item_icon is Texture2D:
+			add_icon_item(item_icon as Texture2D, label, i)
 		else:
-			add_item(text, i)
+			add_item(label, i)
 
 
 # Function to detect and set the default language
-func detect_and_set_language(languages: Array[Dictionary]) -> void:
+func detect_and_set_language(_languages: Array[Dictionary]) -> void:
 	var os_language: String = OS.get_locale().split("_")[0].to_lower()
 	set_language_by_code(os_language)
 
@@ -69,18 +69,14 @@ func set_language_by_code(code: String) -> void:
 
 
 # Function to apply the selected language
-func apply_language(language: Dictionary) -> void:
-	var language_code: String = language["code"]
+func apply_language(entry: Dictionary) -> void:
+	var language_code: String = entry["code"]
 	if TranslationServer.get_locale() == language_code:
 		return
 	TranslationServer.set_locale(language_code)
 	save_language(language_code)
 	print(
-		"Language changed to:",
-		language["text"],
-		"(",
-		language_code,
-		") and saved to user://language.cfg"
+		"Language changed to:", entry["text"], "(", language_code, ") and saved to user://entry.cfg"
 	)
 
 

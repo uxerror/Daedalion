@@ -1,5 +1,6 @@
-extends PanelContainer
 class_name InventoryUI
+
+extends PanelContainer
 
 const Slot = preload("./Slot.tscn")
 
@@ -9,15 +10,15 @@ const Slot = preload("./Slot.tscn")
 @export var color_can_not_place: Color = Color.DARK_RED
 @export var color_can_place: Color = Color.LIME_GREEN
 
-@onready var grid_container = $MarginContainer/VBoxContainer/GridContainer
-@onready var label = $MarginContainer/VBoxContainer/Label
-@onready var button_take_all: Button = $MarginContainer/VBoxContainer/Button_TakeAll
-
 var slot_array: Array[InventorySlot] = []
 var first_slot: InventorySlotPD
 var grabbed_slot: SlotPanel
 var loaded_inventory_data: CogitoInventory
 var currently_focused_slot: SlotPanel
+
+@onready var grid_container = $MarginContainer/VBoxContainer/GridContainer
+@onready var label = $MarginContainer/VBoxContainer/Label
+@onready var button_take_all: Button = $MarginContainer/VBoxContainer/Button_TakeAll
 
 
 func _ready():
@@ -87,13 +88,15 @@ func override_slot_focus_neighbors():
 			slot.set_focus_neighbor(SIDE_RIGHT, slot_array[index + 1].get_path())
 
 		# SETTING UP NEIGHBOR:
-		if (index - loaded_inventory_data.inventory_size.x) >= 0:  #This checks if the selected slot is NOT already in the top row.
+		# This checks if the selected slot is NOT already in the top row.
+		if (index - loaded_inventory_data.inventory_size.x) >= 0:
 			slot.set_focus_neighbor(
 				SIDE_TOP, slot_array[index - loaded_inventory_data.inventory_size.x].get_path()
 			)
 
 		# SETTING UP DOWN NEIGHOR:
-		if (index + loaded_inventory_data.inventory_size.x) < slot_array.size():  #This checks that the slot is NOT already in the bottom row.
+		# This checks that the slot is NOT already in the bottom row.
+		if (index + loaded_inventory_data.inventory_size.x) < slot_array.size():
 			slot.set_focus_neighbor(
 				SIDE_BOTTOM, slot_array[index + loaded_inventory_data.inventory_size.x].get_path()
 			)
@@ -217,10 +220,9 @@ func count_intersecting_items(index: int, intersect_size: Vector2i):
 func set_colour(item_intersections):
 	if item_intersections == -1 or item_intersections > 1:
 		return color_can_not_place
-	elif item_intersections == 1:
+	if item_intersections == 1:
 		return color_can_swap
-	else:
-		return color_can_place
+	return color_can_place
 
 
 func out_of_bounds(index: int, x, y):

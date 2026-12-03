@@ -1,6 +1,8 @@
-extends ShaderMaterial
 class_name ConvertedMaterial
-## See Material3DConversion. Any changes made to this will not stick if you go back to the regular models by unbaking!
+## See Material3DConversion. Any changes made to this will not stick if you go back to the regular
+## models by unbaking!
+
+extends ShaderMaterial
 
 @export var original_material: String
 @export var original_material_cache: StandardMaterial3D

@@ -1,11 +1,12 @@
-extends Node3D
 class_name WieldableHandler
-## Part of PlayerInteractionComponent: equips and swaps wieldables and passes the player's actions to them.
+## Part of PlayerInteractionComponent: equips and swaps wieldables and passes the player's actions
+## to them.
 ## The wieldable container is exported on PlayerInteractionComponent.
 
-@onready var pic: PlayerInteractionComponent = get_parent()
+extends Node3D
 
-var is_changing_wieldables: bool = false  # Used to avoid any input acitons while wieldables are being swapped
+# Used to avoid any input acitons while wieldables are being swapped
+var is_changing_wieldables: bool = false
 # Various variables used for wieldable handling
 var equipped_wieldable_item: WieldableItemPD = null
 var equipped_wieldable_node: CogitoWieldable = null:
@@ -23,6 +24,8 @@ var wieldable_item_to_auto_equip: WieldableItemPD = null
 var auto_equip_wieldable_after_carrying: bool = false
 var primary_action_held: bool = false
 var secondary_action_held: bool = false
+
+@onready var pic: PlayerInteractionComponent = get_parent()
 
 
 func equip_wieldable(wieldable_item: WieldableItemPD):
@@ -64,7 +67,8 @@ func change_wieldable_to(next_wieldable: InventoryItemPD):
 		equipped_wieldable_item.is_being_wielded = false
 		if equipped_wieldable_node != null:
 			equipped_wieldable_node.unequip()
-			if equipped_wieldable_node.animation_player.is_playing():  # Wait until unequip animation finishes.
+			# Wait until unequip animation finishes.
+			if equipped_wieldable_node.animation_player.is_playing():
 				await (
 					get_tree()
 					. create_timer(
@@ -100,8 +104,7 @@ func attempt_action_secondary(is_released: bool):
 	if equipped_wieldable_node == null:
 		print("Nothing equipped, but is_wielding was true. This shouldn't happen!")
 		return
-	else:
-		equipped_wieldable_node.action_secondary(is_released)
+	equipped_wieldable_node.action_secondary(is_released)
 
 
 func attempt_change_ammo():
@@ -114,7 +117,8 @@ func attempt_reload():
 		equipped_wieldable_node.reload()
 
 
-# This gets a world space collision point of whatever the camera is pointed at, depending on the equipped wieldable range.
+# This gets a world space collision point of whatever the camera is pointed at, depending on the
+# equipped wieldable range.
 func get_camera_collision() -> Vector3:
 	var aim := pic.player.get_aim_transform()
 	var ray_origin := aim.origin
@@ -127,8 +131,7 @@ func get_camera_collision() -> Vector3:
 	if not intersection.is_empty():
 		var col_point = intersection.position
 		return col_point
-	else:
-		return ray_end
+	return ray_end
 
 
 func save():
@@ -179,11 +182,15 @@ func setup_wieldable_to_auto_equip(next_wieldable: WieldableItemPD = null) -> vo
 		wieldable_item_to_auto_equip = equipped_wieldable_node.item_reference
 	elif equipped_wieldable_item != null:
 		wieldable_item_to_auto_equip = equipped_wieldable_item
-	elif next_wieldable != null:  # Called when using quickslots to assign a wieldable while carrying an object
+	# Called when using quickslots to assign a wieldable while carrying an object
+	elif next_wieldable != null:
 		wieldable_item_to_auto_equip = next_wieldable
 	elif wieldable_item_to_auto_equip == null:
 		print(
-			"PIC: can't set up auto reequip as none of equipped_wieldable_node, equipped_wieldable_item, nor wieldable_to_auto_equip exist"
+			(
+				"PIC: can't set up auto reequip as none of equipped_wieldable_node, "
+				+ "equipped_wieldable_item, nor wieldable_to_auto_equip exist"
+			)
 		)
 		return
 
@@ -212,7 +219,8 @@ func auto_equip_last_wieldable() -> void:
 
 		var temp_wieldable: WieldableItemPD = wieldable_item_to_auto_equip
 		temp_wieldable.is_being_wielded = false
-		# Failing to reequip the wieldable, such as in carry->drop->carry scenarios, preserves the reequip status until it succeeds
+		# Failing to reequip the wieldable, such as in carry->drop->carry scenarios, preserves the reequip
+		# status until it succeeds
 		if temp_wieldable.use(pic.get_parent()):
 			auto_equip_wieldable_after_carrying = false
 

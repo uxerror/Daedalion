@@ -1,7 +1,9 @@
 @tool
+
+class_name MultiFlagGroup
+
 ## Allows multiple flags to be required as part of a group, forming an AND expression.
 extends CogitoFlagGroup
-class_name MultiFlagGroup
 
 @export var flags: Array[CogitoFlag]
 
@@ -27,7 +29,8 @@ func get_numeric_descriptions(quest_flags: Dictionary) -> Array[String]:
 	return descriptions
 
 
-## Test each flag in the group as an AND expression. If one expression fails, the entire group fails.
+## Test each flag in the group as an AND expression. If one expression fails, the entire group
+## fails.
 func meets_criteria(quest_flags: Dictionary) -> bool:
 	for flag in flags:
 		if not flag.check(quest_flags):

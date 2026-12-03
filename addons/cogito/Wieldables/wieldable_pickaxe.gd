@@ -4,7 +4,9 @@ extends CogitoWieldable
 @export var damage_area: Area3D
 @export var uses_stamina: bool = false
 @export var stamina_cost: int = 4
-##Collision hit can be defined using Camera-Collider raycast, or Hitbox-Collider raycast. Camera-Collider is more reliable but less accurate, Hitbox-collider is more accurate but less reliable
+## Collision hit can be defined using Camera-Collider raycast, or Hitbox-Collider raycast.
+## Camera-Collider is more reliable but less accurate, Hitbox-collider is more accurate but less
+## reliable
 @export var use_camera_collision: bool
 
 @export_group("Audio")
@@ -28,9 +30,8 @@ func _ready():
 func grab_player_stamina_attribute() -> CogitoAttribute:
 	if CogitoSceneManager.get_player().stamina_attribute:
 		return CogitoSceneManager.get_player().stamina_attribute
-	else:
-		CogitoGlobals.debug_log(true, "CogitoWieldable", "No player stamina attribute found.")
-		return null
+	CogitoGlobals.debug_log(true, "CogitoWieldable", "No player stamina attribute found.")
+	return null
 
 
 # Primary action called by the Player Interaction Component when flashlight is wielded.
@@ -47,8 +48,7 @@ func action_primary(_passed_item_reference: InventoryItemPD, _is_released: bool)
 		if player_stamina.value_current < stamina_cost:
 			CogitoGlobals.debug_log(true, "CogitoWieldable", "Not enough stamina!")
 			return
-		else:
-			player_stamina.subtract(stamina_cost)
+		player_stamina.subtract(stamina_cost)
 
 	animation_player.play(anim_action_primary)
 

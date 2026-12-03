@@ -175,7 +175,7 @@ func test_ride_reverse_and_jump_from_rising_and_falling_lift() -> void:
 	await _ticks(1)
 	var jump := _owner.prediction.state
 	assert_int(jump.support_key).is_zero()
-	assert_float(jump.main_velocity.y).is_greater(_authority.actor.JUMP_VELOCITY)
+	assert_float(jump.main_velocity.y).is_greater(_authority.actor.jump_velocity)
 	await _ticks(4)
 	await _push_in_volume(CogitoMovementState.Mode.JUMPING)
 	_driver.held = 0
@@ -195,7 +195,7 @@ func test_ride_reverse_and_jump_from_rising_and_falling_lift() -> void:
 	assert_float(_owner.prediction.state.support_velocity.y).is_less(0)
 	_driver.held = 1 << ACTION.JUMP
 	await _ticks(1)
-	assert_float(_owner.prediction.state.main_velocity.y).is_less(_authority.actor.JUMP_VELOCITY)
+	assert_float(_owner.prediction.state.main_velocity.y).is_less(_authority.actor.jump_velocity)
 	assert_int(_owner.prediction.state.support_key).is_zero()
 
 

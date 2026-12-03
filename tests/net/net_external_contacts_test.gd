@@ -105,7 +105,7 @@ func test_free_fall_stays_predicted_until_authoritative_landing(
 			if not up:
 				debits.append(amount)
 	)
-	var speed := absf(actor.FREE_FALL_MIN_DIE_VELOCITY)
+	var speed := absf(actor.free_fall_min_die_velocity)
 	var height := speed * speed / (2.0 * float(actor.gravity))
 	var floor_height := actor.position.y
 	var margin := speed / 60.0 * 2.0

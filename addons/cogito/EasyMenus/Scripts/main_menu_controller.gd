@@ -1,34 +1,39 @@
 class_name CogitoMainMenuController
+
 extends Control
+
 signal start_game_pressed
 
 @export var first_focus_button: Button
 @export var credits_packed_scene: PackedScene
 ## Music played in the main menu. Leave empty for no music.
 @export var music_state: CogitoMusicState
-@onready var v_box_container_title: VBoxContainer = %VBoxContainerTitle
-@onready var game_menu: MarginContainer = $ContentMain/GameMenu
-@onready var options_tab_menu: OptionsTabMenu = $ContentMain/OptionsTabMenu
-@onready
-var options_button: CogitoUiButton = $ContentMain/GameMenu/VBoxContainer/MarginContainer4/OptionsButton
-@onready var save_load_menu: Control = $ContentMain/SaveLoadMenu
+
+@export var sound_hover: AudioStream
+@export var sound_click: AudioStream
 
 var sub_menu: Node
 var is_sub_menu_open: bool = false
 var previously_focused_button: Button = null
 
-#region UI AUDIO
-@export var sound_hover: AudioStream
-@export var sound_click: AudioStream
 var playback: AudioStreamPlaybackPolyphonic
 
+@onready var v_box_container_title: VBoxContainer = %VBoxContainerTitle
+@onready var game_menu: MarginContainer = $ContentMain/GameMenu
+@onready var options_tab_menu: OptionsTabMenu = $ContentMain/OptionsTabMenu
+@onready var options_button: CogitoUiButton = get_node(
+	^"ContentMain/GameMenu/VBoxContainer/MarginContainer4/OptionsButton"
+)
+@onready var save_load_menu: Control = $ContentMain/SaveLoadMenu
 
+
+#region UI AUDIO
 func _enter_tree() -> void:
 	CogitoAudio.set_scene_music_state(music_state)
 
 	# Create an audio player
 	var player = AudioStreamPlayer.new()
-	player.bus = OptionsConstants.sfx_bus_name
+	player.bus = OptionsConstants.SFX_BUS_NAME
 	add_child(player)
 
 	# Create a polyphonic stream so we can play sounds directly from it

@@ -1,5 +1,6 @@
-extends Resource
 class_name InventoryItemPD
+
+extends Resource
 
 ## Name of Item as it appears in game.
 @export var name: String = ""
@@ -9,16 +10,22 @@ class_name InventoryItemPD
 @export var icon: Texture2D
 ## Sets if an item can be stackable or not. Usually used for consumables or ammo.
 @export var is_stackable: bool = false
-## Sets if an item can be dropped or not. Used for important items so they can't get lost. Items can still be moved to external inventories.
+## Sets if an item can be dropped or not. Used for important items so they can't get lost. Items can
+## still be moved to external inventories.
 @export var is_droppable: bool = true
-## LootComponent - Sets the item as a unique. Meaning there can be only one copy in player inventory and all the loot bags.
+## LootComponent - Sets the item as a unique. Meaning there can be only one copy in player inventory
+## and all the loot bags.
 @export var is_unique: bool = false
 @export_range(1, 99) var stack_size: int
-## Path to Scene that will be spawned when item is removed from inventory to be dropped into the world.
+## Path to Scene that will be spawned when item is removed from inventory to be dropped into the
+## world.
 @export_file("*.tscn") var drop_scene
-## Physical size as a spherical radius - used to account for the space an item takes up when being dropped in the world. (e.g. an item thats 1m long should have a drop size of .5 as that checks for a sphere with 1m diameter.
+## Physical size as a spherical radius - used to account for the space an item takes up when being
+## dropped in the world. (e.g. an item thats 1m long should have a drop size of .5 as that checks
+## for a sphere with 1m diameter.
 @export var item_drop_size: float = 0.5
-## Icon that is displayed with the hint that pops up when used. If left blank, the default hint icon is shown.
+## Icon that is displayed with the hint that pops up when used. If left blank, the default hint icon
+## is shown.
 @export var hint_icon_on_use: Texture2D
 ## Hint that is displayed when used. For example "Potion replenished 10 HP!"
 @export var hint_text_on_use: String
@@ -36,13 +43,14 @@ class_name InventoryItemPD
 ## Quickslot number this item will be  bound to on pickup.
 @export var slot_number: int = -1
 
+## Item rotation variables
+@export var rotated: bool = false
+
 # Variables for Wielded Items
 var player_interaction_component: PlayerInteractionComponent
 var is_being_wielded: bool
 var wielded_item
 
-## Item rotation variables
-@export var rotated: bool = false
 var rotated_texture: Texture2D:
 	get:
 		return rotated_texture if rotated_texture else set_rotated_icon()
@@ -86,17 +94,27 @@ func rotate():
 
 func get_region(x, y) -> Image:
 	var image: Image = rotated_texture.get_image() if rotated else icon.get_image()
-	var origin := Vector2i(x, y) * image.get_size() / item_size
-	var end := Vector2i(x + 1, y + 1) * image.get_size() / item_size
+	var start_pixels := Vector2i(x, y) * image.get_size()
+	var end_pixels := Vector2i(x + 1, y + 1) * image.get_size()
+	var origin := Vector2i(
+		int(float(start_pixels.x) / item_size.x), int(float(start_pixels.y) / item_size.y)
+	)
+	var end := Vector2i(
+		int(float(end_pixels.x) / item_size.x), int(float(end_pixels.y) / item_size.y)
+	)
 	var region = Rect2i(origin, end - origin)
 	return image.get_region(region)
 
 
-## Virtual: the quickslot set this item offers (fire modes, ammo types, spells...), or null for none.
-## The quickslot wheel opens it as the submenu of every quickslot holding this item (CogitoItemQuickslotEntry.get_submenu()),
+## Virtual: the quickslot set this item offers (fire modes, ammo types, spells...), or null for
+## none.
+## The quickslot wheel opens it as the submenu of every quickslot holding this item
+## (CogitoItemQuickslotEntry.get_submenu()),
 ## equipped or not, and wieldables offer it while equipped (CogitoWieldable.get_quickslot_set()).
-## passed_player_interaction_component is the interaction component of the player whose inventory holds this item.
-## Return the same set object every time (build it once), entries should call emit_changed() when their data changes.
+## passed_player_interaction_component is the interaction component of the player whose inventory
+## holds this item.
+## Return the same set object every time (build it once), entries should call emit_changed() when
+## their data changes.
 func get_quickslot_set(
 	_passed_player_interaction_component: PlayerInteractionComponent = null
 ) -> CogitoQuickslotSet:

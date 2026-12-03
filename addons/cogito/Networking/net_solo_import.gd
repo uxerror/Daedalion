@@ -111,8 +111,8 @@ static func _levels(slot: String, current: String, active_path: String) -> Dicti
 			names[file.trim_prefix(manager.cogito_scene_state_prefix).trim_suffix(".res")] = true
 	var levels := {}
 	for level_name: String in names:
-		var path := manager.scene_file(slot, level_name)
-		var legacy := manager.legacy_scene_file(slot, level_name)
+		var path := manager._scene_file(slot, level_name)
+		var legacy := manager._legacy_scene_file(slot, level_name)
 		var state := CogitoSceneState.new()
 		state.known_persist_ids = {}
 		if FileAccess.file_exists(path) or FileAccess.file_exists(legacy):
@@ -189,9 +189,9 @@ static func _import_quests(ledger: Ledger, player: CogitoPlayerState) -> void:
 		player.player_active_quests, player.player_completed_quests, player.player_failed_quests
 	]
 	var states := [
-		CogitoQuest.QuestState.Active,
-		CogitoQuest.QuestState.Completed,
-		CogitoQuest.QuestState.Failed
+		CogitoQuest.QuestState.ACTIVE,
+		CogitoQuest.QuestState.COMPLETED,
+		CogitoQuest.QuestState.FAILED
 	]
 	for i in groups.size():
 		for definition: CogitoQuest in groups[i]:

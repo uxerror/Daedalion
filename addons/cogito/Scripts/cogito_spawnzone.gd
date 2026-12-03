@@ -11,7 +11,7 @@ extends Area3D
 func _ready() -> void:
 	if !spawn_area.shape.is_class("BoxShape3D"):
 		print("spawn area is not a BoxShape3D!")
-	pass  # Replace with function body.
+	# Replace with function body.
 
 
 func spawn_objects():

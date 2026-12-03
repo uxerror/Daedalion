@@ -1,6 +1,7 @@
 extends Node3D
 ## Shared script of the element demo stands. Connect buttons of the stand to its methods:
-## reset_stand() puts the reset_nodes back the way they are in the stand scene (burned grass, charred crates,
+## reset_stand() puts the reset_nodes back the way they are in the stand scene (burned grass,
+## charred crates,
 ## hurt dummies, dropped balls), release() lets go of frozen rigid bodies, cure_all() cures poison.
 
 signal net_changed(event: StringName)

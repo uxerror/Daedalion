@@ -144,8 +144,8 @@ func _verify_replay(block: NetOwnerState) -> void:
 	var health: float = _owner.actor.player_attributes["health"].value_current
 	var noises := [_shots, _ear.jumps, _ear.feet.footsteps, _ear.feet.landings]
 	var audio_tick: int = _owner.movement_audio._previous.tick
-	var clip := _owner.actor.animationPlayer.current_animation
-	var clip_time := _owner.actor.animationPlayer.current_animation_position if clip else 0.0
+	var clip := _owner.actor.animation_player.current_animation
+	var clip_time := _owner.actor.animation_player.current_animation_position if clip else 0.0
 	var wield_seq := _owner.wield.sampled_sequence
 	var link: MemoryPeer = _network[2]
 	var capturing := link.capture
@@ -186,9 +186,9 @@ func _verify_replay(block: NetOwnerState) -> void:
 	assert_int(_owner.movement_audio._previous.tick).is_equal(audio_tick)
 	assert_array([_shots, _ear.jumps, _ear.feet.footsteps, _ear.feet.landings]).is_equal(noises)
 	assert_int(_owner.wield.sampled_sequence).is_equal(wield_seq)
-	assert_str(_owner.actor.animationPlayer.current_animation).is_equal(clip)
+	assert_str(_owner.actor.animation_player.current_animation).is_equal(clip)
 	if clip:
-		assert_float(_owner.actor.animationPlayer.current_animation_position).is_equal(clip_time)
+		assert_float(_owner.actor.animation_player.current_animation_position).is_equal(clip_time)
 	assert_float(_owner.actor.stamina_attribute.value_current).is_equal(stamina)
 	assert_float(_owner.actor.player_attributes["oxygen"].value_current).is_equal(oxygen)
 	assert_float(_owner.actor.player_attributes["health"].value_current).is_equal(health)

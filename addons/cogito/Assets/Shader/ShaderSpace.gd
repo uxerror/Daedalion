@@ -1,21 +1,29 @@
 @tool
-extends Node3D
+
 class_name ShaderSpace
-## Node to override any materials with a ShaderMaterial -- useful for applying shaders to lots of StandardMaterials
+## Node to override any materials with a ShaderMaterial -- useful for applying shaders to lots of
+## StandardMaterials
 ##
-## Any child (recursively) of this node will have all their StandardMaterial3Ds converted to ShaderMaterial code, allowing
+## Any child (recursively) of this node will have all their StandardMaterial3Ds converted to
+## ShaderMaterial code, allowing
 ## injection of custom shader code to a wide variety of ShaderMaterials.
-## Includes 'injected_vars' and 'injected_vertex' as a start, though ultimately code can be modified directly via `shader.code`
+## Includes 'injected_vars' and 'injected_vertex' as a start, though ultimately code can be modified
+## directly via `shader.code`
 ##
 ## If you're looking for viewmodel rendering, use ViewmodelSpace.gd
 ## @experimental
 
-## Godot's rendering engine will only compile a shader when it appears in the camera for the first time which can cause stutters.
+extends Node3D
+
+## Godot's rendering engine will only compile a shader when it appears in the camera for the first
+## time which can cause stutters.
 ## This flag will force Godot to render all shaders when this space enters the scene.
 @export var precompile_on_enter: bool = true
-var _bake: bool = false
-## This will 'bake' the custom materials this script generates -- otherwise the materials are generated when this node enters the scene.
-## WARNING: Please note any changes you make to the *baked* versions of the Materials will not stay if/when you revert back to unbaked.
+
+## This will 'bake' the custom materials this script generates -- otherwise the materials are
+## generated when this node enters the scene.
+## WARNING: Please note any changes you make to the *baked* versions of the Materials will not stay
+## if/when you revert back to unbaked.
 ## It is recommended to make permanent changes only on unbaked versions.
 @export var bake: bool = false:
 	get:
@@ -31,13 +39,15 @@ var _bake: bool = false
 				child_entered_tree.disconnect(new_child)
 				connected_signal = false
 
-var connected_signal = false
-
 @export var tracked_nodes: Array[GeometryInstance3D]
+
+var connected_signal = false
 
 var injected_vars: String
 
 var injected_vertex: String
+
+var _bake: bool = false
 
 
 func _enter_tree():
@@ -134,7 +144,7 @@ func convert_surface(mat: Material):
 		if Engine.is_editor_hint() and not _bake:
 			# un-baking
 			return mat.get_original_material()
-		elif precompile_on_enter and not Engine.is_editor_hint():
+		if precompile_on_enter and not Engine.is_editor_hint():
 			ShaderPrecompiler.precompile(get_tree(), mat)
 		return mat
 	if not mat is StandardMaterial3D:

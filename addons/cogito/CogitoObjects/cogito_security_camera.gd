@@ -1,6 +1,7 @@
 @icon("res://addons/cogito/Assets/Graphics/Editor/Icon_CogitoObject.svg")
-extends Node3D
 class_name CogitoSecurityCamera
+
+extends Node3D
 
 signal started_detecting
 signal object_detected
@@ -10,10 +11,13 @@ signal turned_off
 ## Online: the server detects and replicates the state; clients only show it.
 signal net_changed(event: StringName)
 
-@export var audio_stream_player_3d: AudioStreamPlayer3D
+## Uses Time directly to until detection is trigger  ##Uses Time * Lightmeter until detection is
+## triggered. Scaled by light_level_detection_multipler.
+enum DetectionMethod { TIME, LIGHTMETER }
 
-@onready var lightmeter: CogitoAttribute
-@onready var detected_light_level: float
+enum DetectorState { SEARCHING, DETECTING, DETECTED, OFFLINE }
+
+@export var audio_stream_player_3d: AudioStreamPlayer3D
 
 @export var detection_ray_cast_3d: RayCast3D
 @export var indicator_light: OmniLight3D
@@ -24,8 +28,6 @@ signal net_changed(event: StringName)
 @export var only_detect_player: bool = true
 ## Threshold at which Player is detected
 @export var detection_threshold: float = 4.0
-
-enum DetectionMethod { TIME, LIGHTMETER }  ##Uses Time directly to until detection is trigger  ##Uses Time * Lightmeter until detection is triggered. Scaled by light_level_detection_multipler.
 
 ##How should the player be detected?
 @export var detection_method: DetectionMethod = DetectionMethod.TIME
@@ -43,12 +45,13 @@ enum DetectionMethod { TIME, LIGHTMETER }  ##Uses Time directly to until detecti
 @export var color_detecting: Color = Color.YELLOW
 @export var color_detected: Color = Color.RED
 
-enum DetectorState { SEARCHING, DETECTING, DETECTED, OFFLINE }
-
 var current_state: DetectorState
 var objects_in_detection_area: Array[Node3D]
 var detected_objects: Array[Node3D]
 var detection_time: float = 0
+
+@onready var lightmeter: CogitoAttribute
+@onready var detected_light_level: float
 
 
 # Called when the node enters the scene tree for the first time.
@@ -180,8 +183,7 @@ func object_visibile_for_detector(target: Node3D) -> bool:
 
 	if detected_object == target:
 		return true
-	else:
-		return false
+	return false
 
 
 func on_body_entered_detection(body: Node3D):
@@ -201,7 +203,8 @@ func on_body_entered_detection(body: Node3D):
 			)
 			objects_in_detection_area.append(body)
 	if detection_method == DetectionMethod.LIGHTMETER:
-		find_lightmeter(body)  # Check for Lightmeter on any entered body, if using Lightmeter detection method
+		# Check for Lightmeter on any entered body, if using Lightmeter detection method
+		find_lightmeter(body)
 
 
 func find_lightmeter(body):
@@ -226,8 +229,7 @@ func is_relevant_non_player(body: Node3D) -> bool:
 	##TODO Better way of defining this than names array
 	if body.name in non_player_detection_list:
 		return true
-	else:
-		return false
+	return false
 
 
 func on_body_left_detection(body: Node3D):

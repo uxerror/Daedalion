@@ -26,8 +26,7 @@ func _process(_delta: float) -> void:
 	if interactable == null:
 		visible = false
 		return
-	else:
-		visible = true
+	visible = true
 
 	if not "prompt_pos_mode" in interactable:
 		return
@@ -116,20 +115,19 @@ func _convert_3d_pos_to_2d_pos(parent_position: Vector3) -> Vector2:
 		var diff := angle_difference(look.basis.get_euler().x, camera_transform.basis.get_euler().x)
 		unprojected_position.y = viewport_base_size.y * (0.5 + (diff / deg_to_rad(camera.fov)))
 
-	var _2d_pos = Vector2(
+	var screen_pos = Vector2(
 		clamp(unprojected_position.x, MARGIN, viewport_base_size.x - MARGIN),
 		clamp(unprojected_position.y, MARGIN, viewport_base_size.y - MARGIN)
 	)
-	return _2d_pos
+	return screen_pos
 
 
 func _get_interactable_center(node: Node) -> Vector3:
 	var aabb: AABB = _get_node_aabb(node)
 	if aabb != AABB():
 		return aabb.get_center()
-	else:
-		# Fallback: usa a origem se não houver geometria visual
-		return node.global_transform.origin
+	# Fallback: usa a origem se não houver geometria visual
+	return node.global_transform.origin
 
 
 func _get_node_aabb(node: Node) -> AABB:

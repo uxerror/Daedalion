@@ -4,11 +4,9 @@
 Godot only reports its static warnings (unused variables, shadowing, unsafe
 calls...) inside the editor, so this starts `godot --headless --editor
 --lsp-port`, opens every project script over LSP and collects the diagnostics.
-Existing warnings are recorded in tools/gd_warnings_baseline.json; the check
-fails on parse errors and on warnings a file did not have before.
+The check fails on any warning or error.
 
-    GODOT_BIN=godot python3 tools/gd_warnings.py            # check
-    GODOT_BIN=godot python3 tools/gd_warnings.py --update   # rewrite the baseline
+    GODOT_BIN=godot python3 tools/gd_warnings.py
 """
 
 import argparse
@@ -19,12 +17,9 @@ import socket
 import subprocess
 import sys
 import time
-from collections import Counter
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-BASELINE = ROOT / "tools" / "gd_warnings_baseline.json"
-EXCLUDED = ("addons/gdUnit4/", "addons/godot_state_charts/", "addons/input_helper/")
+from project_scripts import ROOT, project_scripts
+
 PORT = int(os.environ.get("GD_LSP_PORT", "6105"))
 
 
@@ -34,6 +29,8 @@ class Lsp:
             try:
                 self.sock = socket.create_connection(("127.0.0.1", port), timeout=5)
                 break
+            except PermissionError:
+                raise
             except OSError:
                 if time.time() > deadline:
                     raise RuntimeError("Godot LSP did not start")
@@ -71,22 +68,6 @@ class Lsp:
                 self.buf += chunk
             except socket.timeout:
                 yield None  # lets callers check their own exit conditions
-
-
-def project_scripts() -> list[str]:
-    out = subprocess.run(
-        ["git", "ls-files", "--cached", "--others", "--exclude-standard", "*.gd"],
-        cwd=ROOT, check=True, capture_output=True, text=True,
-    ).stdout.split()
-    return sorted(p for p in out if not p.startswith(EXCLUDED) and (ROOT / p).exists())
-
-
-def normalize(message: str) -> str:
-    # Warning kind without names/numbers, so renames and line shifts don't matter.
-    m = re.match(r"\s*\(([A-Z_]+)\)", message) or re.search(r"\(([A-Z_]+)\)\s*$", message)
-    if m:
-        return m.group(1)
-    return re.sub(r'"[^"]*"|\d+', "_", message).strip()[:80]
 
 
 def collect(godot: str, scripts: list[str]) -> dict[str, list[dict]]:
@@ -133,60 +114,33 @@ def collect(godot: str, scripts: list[str]) -> dict[str, list[dict]]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--update", action="store_true")
-    parser.add_argument("--verbose", action="store_true")
-    args = parser.parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.parse_args()
     godot = os.environ.get("GODOT_BIN", "godot")
     scripts = project_scripts()
-    diags = collect(godot, scripts)
+    try:
+        diags = collect(godot, scripts)
+    except (OSError, RuntimeError) as error:
+        print(f"gd_warnings: {error}", file=sys.stderr)
+        return 1
 
-    missing = [p for p in scripts if p not in diags]
-    errors: list[str] = []
-    counts: dict[str, Counter] = {}
-    details: dict[str, list[str]] = {}
-    for path, items in diags.items():
-        c = Counter()
-        for d in items:
-            line = d["range"]["start"]["line"] + 1
-            text = f"{path}:{line}: {d['message']}"
-            if d.get("severity") == 1:
-                errors.append(text)
-                continue
-            key = normalize(d["message"])
-            c[key] += 1
-            details.setdefault(path, []).append(f"{text} [{key}]")
-        if c:
-            counts[path] = c
-
-    if args.update:
-        BASELINE.write_text(json.dumps(
-            {p: dict(sorted(c.items())) for p, c in sorted(counts.items())}, indent=1) + "\n")
-        print(f"baseline updated: {sum(sum(c.values()) for c in counts.values())} warnings")
-        for e in errors:
-            print("ERROR", e)
-        return 1 if errors else 0
-
-    known = json.loads(BASELINE.read_text()) if BASELINE.exists() else {}
-    failures = [f"ERROR {e}" for e in errors]
-    for path, c in counts.items():
-        allowed = Counter(known.get(path, {}))
-        for key, n in c.items():
-            if n > allowed[key]:
-                failures.append(f"{path}: {key} {allowed[key]} -> {n}")
-                failures += [f"    {l}" for l in details[path] if l.endswith(f"[{key}]")]
-    if args.verbose:
-        for path in sorted(details):
-            for l in details[path]:
-                print(l)
-    for f in failures:
-        print(f)
+    missing = [path for path in scripts if path not in diags]
+    errors = 0
+    warnings = 0
+    for path in sorted(diags):
+        for diagnostic in diags[path]:
+            line = diagnostic["range"]["start"]["line"] + 1
+            if diagnostic.get("severity") == 1:
+                errors += 1
+                level = "ERROR"
+            else:
+                warnings += 1
+                level = "WARNING"
+            print(f"{level} {path}:{line}: {diagnostic['message']}")
     if missing:
-        print(f"note: no diagnostics received for {len(missing)} script(s), e.g. {missing[:3]}")
-    total = sum(sum(c.values()) for c in counts.values())
-    print(f"gd_warnings: {len(scripts)} files, {total} warnings, {len(errors)} errors, "
-          f"{len(failures) - len(errors)} new")
-    return 1 if failures else 0
+        print(f"no diagnostics received for {len(missing)} script(s), e.g. {missing[:3]}")
+    print(f"gd_warnings: {len(scripts)} files, {warnings} warnings, {errors} errors")
+    return 1 if warnings or errors or missing else 0
 
 
 if __name__ == "__main__":

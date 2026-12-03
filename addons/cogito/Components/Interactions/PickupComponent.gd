@@ -1,5 +1,6 @@
-extends InteractionComponent
 class_name PickupComponent
+
+extends InteractionComponent
 
 @export var slot_data: InventorySlotPD
 @export var display_item_name: bool = false
@@ -22,17 +23,17 @@ func pick_up(_player_interaction_component: PlayerInteractionComponent):
 	### Currency Item handling
 	if slot_data.inventory_item is CurrencyItemPD and slot_data.inventory_item.add_on_pickup:
 		if slot_data.inventory_item.use(_player_interaction_component.get_parent()):
-			#_player_interaction_component.send_hint(slot_data.inventory_item.hint_icon_on_use, slot_data.inventory_item.hint_text_on_use)
+			# _player_interaction_component.send_hint(slot_data.inventory_item.hint_icon_on_use,
+			# slot_data.inventory_item.hint_text_on_use)
 			CogitoAudio.play_sound(slot_data.inventory_item.sound_pickup)
 			was_interacted_with.emit(interaction_text, input_map_action)
 			self.get_parent().queue_free()
 			return
-		else:
-			_player_interaction_component.send_hint(
-				slot_data.inventory_item.square_icon,
-				tr(slot_data.inventory_item.name) + " " + tr("HINT_cant_pick_up")
-			)
-			return
+		_player_interaction_component.send_hint(
+			slot_data.inventory_item.square_icon,
+			tr(slot_data.inventory_item.name) + " " + tr("HINT_cant_pick_up")
+		)
+		return
 
 	if not _player_interaction_component.get_inventory().pick_up_slot_data(slot_data):
 		_player_interaction_component.send_hint(
@@ -49,9 +50,6 @@ func pick_up(_player_interaction_component: PlayerInteractionComponent):
 			== slot_data.inventory_item.name
 		)
 		if is_ammo and is_current_ammo:
-			var equipped_wieldable = (
-				_player_interaction_component.wieldables.equipped_wieldable_item
-			)
 			_player_interaction_component.wieldables.equipped_wieldable_item.update_wieldable_data(
 				_player_interaction_component
 			)

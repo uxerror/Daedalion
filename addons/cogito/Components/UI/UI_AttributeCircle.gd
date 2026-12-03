@@ -1,17 +1,17 @@
 extends Control
 
-@onready var attribute_icon: TextureRect = $VBoxContainer/HBoxContainer/AttributeIcon
-@onready var attribute_value: Label = $VBoxContainer/AttributeValue
-
-var assigned_player_attribute: CogitoAttribute
-
 # WHEEL ATTRIBUTES
 @export var wheel_center_pos: Vector2 = Vector2(25, 25)
 @export var bg_color: Color = Color(0, 0, 0, 0.4)
-var fg_color: Color
+
 @export var radius: float = 20
 @export var width: float = 4
 @export var origin_angle_deg: float = -90
+
+var assigned_player_attribute: CogitoAttribute
+
+var fg_color: Color
+
 var origin_angle_rad: float
 
 var current_angle_rad: float
@@ -19,6 +19,9 @@ var current_value: float:  # Needs to be between 0.0 and 1.0
 	set(value):
 		current_value = value
 		update_wheel()
+
+@onready var attribute_icon: TextureRect = $VBoxContainer/HBoxContainer/AttributeIcon
+@onready var attribute_value: Label = $VBoxContainer/AttributeValue
 
 
 # Called when the node enters the scene tree for the first time.

@@ -260,8 +260,8 @@ func test_single_pushed_box_agrees_at_rest_within_two_poses(
 	var rider := _authority.actor.global_position
 	var key := Vector2i(box.get_meta(&"cogito_contact").key, Avatar.ContactSet.WIRE)
 	var pushes: RefCounted = _server.player_world.world.pushes
-	var walk := _authority.actor.WALKING_SPEED
-	var force := _authority.actor.PLAYER_PUSH_FORCE
+	var walk := _authority.actor.walking_speed
+	var force := _authority.actor.player_push_force
 	var rests := 0
 	var p := _owner.prediction
 	var latest := -1

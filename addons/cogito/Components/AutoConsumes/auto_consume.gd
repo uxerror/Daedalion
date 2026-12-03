@@ -11,13 +11,16 @@ extends Node
 ## Auto-consume when the attribute value increases above the threshold value.
 ## By default auto-consumes when the attribute value decreases below the threshold value.
 @export var consume_on_increase: bool
-## Always auto-consume an item that increases the max value of this attribute (value_to_change == ValueType.MAX).
+## Always auto-consume an item that increases the max value of this attribute (value_to_change ==
+## ValueType.MAX).
 ## Receives the inventory signal "picked_up_new_inventory_item".
 @export var consume_if_increases_max: bool
-## A list of valid consumables that can be auto-consumed when the attribute falls below the threshold value. Only the first valid item found will be consumed.
+## A list of valid consumables that can be auto-consumed when the attribute falls below the
+## threshold value. Only the first valid item found will be consumed.
 @export var consumables: Array[ConsumableItemPD] = []
 
-## Icon that is displayed with the hint that pops up when used. If left blank, the default hint icon is shown.
+## Icon that is displayed with the hint that pops up when used. If left blank, the default hint icon
+## is shown.
 @export var hint_icon_on_use: Texture2D
 ## Hint that is displayed when used."
 @export var hint_text_on_use: String = "Auto-consumed"
@@ -120,7 +123,8 @@ func _auto_consume(value_max_increased: bool, remainder: float = 0.0) -> void:
 				):
 					continue
 				# Used if the remainder between value_current and last_value_current is set
-				# Used when health is depleted to see if a consumable can offset the remaining damage_value that was suffered
+				# Used when health is depleted to see if a consumable can offset the remaining damage_value that
+				# was suffered
 				if remainder > 0.0 and consumable.attribute_change_amount <= remainder:
 					CogitoGlobals.debug_log(
 						true, "AutoConsume", consumable.name + " isn't effective enough to be used."

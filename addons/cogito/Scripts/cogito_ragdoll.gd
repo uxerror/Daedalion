@@ -1,5 +1,6 @@
-extends Node3D
 class_name CogitoRagdoll
+
+extends Node3D
 
 ## If you want ragdolls to be saved / loaded, set this to on.
 @export var make_persistent: bool = true

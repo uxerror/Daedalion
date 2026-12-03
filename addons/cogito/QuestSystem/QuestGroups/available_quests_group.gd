@@ -1,2 +1,3 @@
-extends CogitoQuestGroup
 class_name AvailableQuestsGroup
+
+extends CogitoQuestGroup

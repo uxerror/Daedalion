@@ -19,17 +19,17 @@ extends CogitoWieldable
 ## Sound played when reloading
 @export var sound_reload: AudioStream
 
+# Internal variables
+var is_action_pressed: bool = false
+var can_toggle: bool = true  # If the flashlight can be toggled
+var cooldown_timer: float = 0.0
+
 # Onready variables
 ## The light node that gets toggled
 @onready var spot_light_3d = $SpotLight3D
 
 ### Every wieldable needs the following functions:
 ### equip(_player_interaction_component), unequip(), action_primary(), action_secondary(), reload()
-
-# Internal variables
-var is_action_pressed: bool = false
-var can_toggle: bool = true  # If the flashlight can be toggled
-var cooldown_timer: float = 0.0
 
 
 func _ready():

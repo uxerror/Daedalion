@@ -1,7 +1,7 @@
 class_name ExtendedPickupInteraction
 extends HoldInteraction
 
-signal on_hold_complete(player_interaction_component: PlayerInteractionComponent)
+@warning_ignore("unused_signal")
 signal interaction_complete(player_interaction_component: PlayerInteractionComponent)
 
 @export var hold_interaction_text: String = "INTERFACE_Use"
@@ -52,7 +52,8 @@ func _on_object_state_change(_interaction_text: String):
 	pass
 
 
-## Picks the item up with its PickupComponent, which is disabled while this component handles the prompt.
+## Picks the item up with its PickupComponent, which is disabled while this component handles the
+## prompt.
 func perform_quick_action(_player_interaction_component: PlayerInteractionComponent) -> void:
 	player_interaction_component = _player_interaction_component
 	pickup.is_disabled = false
@@ -120,7 +121,8 @@ func set_disabled(player: CogitoPlayer) -> bool:
 	return is_disabled
 
 
-# Whether using the item is impossible right now. Only checks, unlike set_disabled() it changes nothing.
+# Whether using the item is impossible right now. Only checks, unlike set_disabled() it changes
+# nothing.
 func _is_use_blocked(player: CogitoPlayer) -> bool:
 	if !pickup:
 		return true
@@ -135,12 +137,10 @@ func _is_use_blocked(player: CogitoPlayer) -> bool:
 			)
 			if consumable.value_to_change == ConsumableItemPD.ValueType.CURRENT:
 				return attribute.value_current == attribute.value_max
-			elif consumable.value_to_change == ConsumableItemPD.ValueType.MAX:
+			if consumable.value_to_change == ConsumableItemPD.ValueType.MAX:
 				return false  # Since there's no limit to max, always allow it
 	elif item is AmmoItemPD:
-		if pic.wieldables.is_wielding:
-			return _cant_reload_wieldable_of(pic)
-		return true
+		return not pic.wieldables.is_wielding or _cant_reload_wieldable_of(pic)
 	elif item is WieldableItemPD:
 		# Disable if no space in inventory
 		return (
@@ -190,7 +190,8 @@ func _cant_reload_wieldable_of(pic: PlayerInteractionComponent) -> bool:
 
 
 ## Called if the PickupComponent item is an AmmoItem type.
-## Based on the attempt_reload function in PIC, but doesn't reference player inventory and just looks at the pickup itself
+## Based on the attempt_reload function in PIC, but doesn't reference player inventory and just
+## looks at the pickup itself
 func attempt_reload_current_wieldable(ammo: AmmoItemPD) -> void:
 	if (
 		player_interaction_component

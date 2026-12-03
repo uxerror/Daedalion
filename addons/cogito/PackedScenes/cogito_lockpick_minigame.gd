@@ -4,7 +4,11 @@ signal unlocked  # a signal emmited when the lock has been unlocked
 signal cancelled  # Emitted when the player cancels out by pressing 'menu'
 signal lockpick_broke  # Emitted when a lockpick breaks.
 
-## NOTE: Use this variable to scale difficulity, the closer the number to 0 the harder the lockpicking is
+const MIN_RANGE: float = 0.0  # i'm not sure why would you change this
+const LOCKPICK_SUCCESS_ZONE: float = -90.0
+
+## NOTE: Use this variable to scale difficulity, the closer the number to 0 the harder the
+## lockpicking is
 @export var default_sweet_spot_range: float = 10.0
 ## Difficulty modifier
 
@@ -48,7 +52,8 @@ var is_jiggling: bool = false
 
 var sweet_spot_range: float
 var lockpick_spot: float = 0.0  # the lockpick postion tanges from MIN_RANGE to max_range
-var keyhole_rotation_speed: float = 4.0  # the speed in which the keyhole rotates when pressing right
+# the speed in which the keyhole rotates when pressing right
+var keyhole_rotation_speed: float = 4.0
 var sweet_spot: float = 0.0  # The distance to the sweet spot.
 
 var lockpick_attribute: CogitoAttribute
@@ -57,11 +62,11 @@ var lockpick_attribute: CogitoAttribute
 var joystick_v_event
 var joystick_h_event
 
-@onready var animation_player: AnimationPlayer = $AnimationPlayer
+# Used if attribute influences difficulty. This gets added to the lockpick success zone, making the
+# lock unlock on a smaller angle and thus easier to pick.
+var unlock_difficulty_modifier: float = 0
 
-const MIN_RANGE: float = 0.0  # i'm not sure why would you change this
-const LOCKPICK_SUCCESS_ZONE: float = -90.0
-var unlock_difficulty_modifier: float = 0  # Used if attribute influences difficulty. This gets added to the lockpick success zone, making the lock unlock on a smaller angle and thus easier to pick.
+@onready var animation_player: AnimationPlayer = $AnimationPlayer
 
 
 func _ready() -> void:
@@ -108,7 +113,8 @@ func _physics_process(delta: float) -> void:
 		if not is_changing_lockpicks and not is_unlocked:
 			_sample_net_input(delta)
 		return
-	# we remap the lockpick spot from -90 and 90 to a value that goes from MIN_RANGE to max_range, then we snap it for easier controls
+	# we remap the lockpick spot from -90 and 90 to a value that goes from MIN_RANGE to max_range, then
+	# we snap it for easier controls
 	lockpick_spot = snappedf(
 		remap(rad_to_deg(lockpick_pivot.rotation.z), -90, 90, MIN_RANGE, max_range), 0.1
 	)
@@ -160,8 +166,9 @@ func net_finish(event: StringName) -> void:
 	queue_free()
 
 
-# generating a random number via godot's RandomNumberGenerator class, call this function when you want to reinitialise the sweet spot
-func place_sweetspot(sweetspot_range: float) -> void:
+# generating a random number via godot's RandomNumberGenerator class, call this function when you
+# want to reinitialise the sweet spot
+func place_sweetspot(_sweetspot_range: float) -> void:
 	var rand_range: RandomNumberGenerator = RandomNumberGenerator.new()
 	# snapping the value so the lock for better solvability
 	sweet_spot = snappedf(rand_range.randf_range(MIN_RANGE, max_range), 0.1)
@@ -188,8 +195,10 @@ func _handle_keyhole(delta: float) -> void:
 		is_turning_keyhole = false
 
 	# gradually block the keyhole rotation depenting on the distance to the sweetspot
-	var distance: float = abs(lockpick_spot - sweet_spot)  # the distance to the sweet spot acording to the lockpick position
-	# we remap that distance to be in the range from 0 to the success degree, we also snap it for convience
+	# the distance to the sweet spot acording to the lockpick position
+	var distance: float = abs(lockpick_spot - sweet_spot)
+	# we remap that distance to be in the range from 0 to the success degree, we also snap it for
+	# convience
 	var grad_lock: float = snappedf(
 		remap(distance, sweet_spot_range, 0, 0, LOCKPICK_SUCCESS_ZONE), 0.1
 	)
@@ -201,7 +210,8 @@ func _handle_keyhole(delta: float) -> void:
 		unlock_lock()
 	elif is_turning_keyhole:
 		if distance <= 1:  # Within range where keyhole turns
-			if abs(grad_lock - rad_to_deg(keyhole_pivot.rotation.z)) <= 1:  # is within hitting the grad_lock range:
+			# is within hitting the grad_lock range:
+			if abs(grad_lock - rad_to_deg(keyhole_pivot.rotation.z)) <= 1:
 				jiggle_lock(delta, distance)
 		else:
 			jiggle_lock(delta, distance)

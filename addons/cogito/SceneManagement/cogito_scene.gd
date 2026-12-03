@@ -4,13 +4,16 @@ const NET_GRIP := preload("res://addons/cogito/Networking/net_contact_grip.gd")
 
 ## Optional translated name for multiplayer travel messages.
 @export var level_display_name: String
-## List of connector nodes. These are used to place the Player in the correct position when they transition to this scene from a different scene. The Node name needs to match the passed string for this to work.
+## List of connector nodes. These are used to place the Player in the correct position when they
+## transition to this scene from a different scene. The Node name needs to match the passed string
+## for this to work.
 @export var connectors: Array[Node3D]
 ## Saves scene and player temp states
 @export var save_temp_on_enter: bool = false
 
 @export_category("Music Settings")
-## Music played while this scene is active. If the next scene uses the same layers, they keep playing.
+## Music played while this scene is active. If the next scene uses the same layers, they keep
+## playing.
 ## Leave empty for no music.
 @export var music_state: CogitoMusicState
 ## Music requested by NPCs while they chase, attack or search for the player. NPCs with their own
@@ -94,10 +97,12 @@ func _enter_tree() -> void:
 		save_temp.call_deferred()
 
 
-# A notification instead of _ready(), so scenes that extend this script and override _ready() still get it.
+# A notification instead of _ready(), so scenes that extend this script and override _ready() still
+# get it.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_READY:
-		# Every node of the level is ready now, so the Persist nodes placed in it get their ids before anything moves.
+		# Every node of the level is ready now, so the Persist nodes placed in it get their ids before
+		# anything moves.
 		CogitoPersistentId.stamp_level(self)
 	elif what == NOTIFICATION_EXIT_TREE:
 		# A freed root must not stay registered: the next level, or a test that saves

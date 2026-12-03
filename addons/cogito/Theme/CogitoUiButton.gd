@@ -1,16 +1,18 @@
-extends Button
 class_name CogitoUiButton
 
+extends Button
+
 signal pressed_string(text: String)
+
+static var used_shortcut = false
+
+# Will accept ui_accept keys as long as other shortcuts have been used in context
+@export var accepts_contextual_enter: bool = false
 
 var tween_time: float = 0.2
 var tween_stylebox: StyleBoxFlat
 var styleboxes: Dictionary = {}
 var current_state = BaseButton.DRAW_NORMAL
-
-# Will accept ui_accept keys as long as other shortcuts have been used in context
-@export var accepts_contextual_enter: bool = false
-static var used_shortcut = false
 
 var tween: Tween
 
@@ -46,7 +48,8 @@ func press_button_manually():
 		tween.kill()
 	tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_parallel()
 
-	# That tweens some properties of our tween stylebox to the target stylebox depending on the current state
+	# That tweens some properties of our tween stylebox to the target stylebox depending on the current
+	# state
 	var target = styleboxes[BaseButton.DRAW_PRESSED] as StyleBoxFlat
 	tween.tween_property(tween_stylebox, "bg_color", target.bg_color, tween_time)
 	tween.tween_property(tween_stylebox, "border_color", target.border_color, tween_time)
@@ -70,7 +73,8 @@ func _process(_delta: float) -> void:
 			tween.kill()
 		tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_parallel()
 
-		# That tweens some properties of our tween stylebox to the target stylebox depending on the current state
+		# That tweens some properties of our tween stylebox to the target stylebox depending on the
+		# current state
 		var target = styleboxes[current_state] as StyleBoxFlat
 		tween.tween_property(tween_stylebox, "bg_color", target.bg_color, tween_time)
 		tween.tween_property(tween_stylebox, "border_color", target.border_color, tween_time)
@@ -86,7 +90,8 @@ func _on_focus_entered() -> void:
 		tween.kill()
 	tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_parallel()
 
-	# That tweens some properties of our tween stylebox to the target stylebox depending on the current state
+	# That tweens some properties of our tween stylebox to the target stylebox depending on the current
+	# state
 	var target = styleboxes[BaseButton.DRAW_HOVER] as StyleBoxFlat
 	tween.tween_property(tween_stylebox, "bg_color", target.bg_color, tween_time)
 	tween.tween_property(tween_stylebox, "border_color", target.border_color, tween_time)
@@ -111,7 +116,8 @@ func _on_focus_exited() -> void:
 		tween.kill()
 	tween = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC).set_parallel()
 
-	# That tweens some properties of our tween stylebox to the target stylebox depending on the current state
+	# That tweens some properties of our tween stylebox to the target stylebox depending on the current
+	# state
 	var target = styleboxes[BaseButton.DRAW_NORMAL] as StyleBoxFlat
 	tween.tween_property(tween_stylebox, "bg_color", target.bg_color, tween_time)
 	tween.tween_property(tween_stylebox, "border_color", target.border_color, tween_time)

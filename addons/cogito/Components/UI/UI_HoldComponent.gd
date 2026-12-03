@@ -1,16 +1,17 @@
 class_name UiHoldComponent
+
 extends Control
 
 ## Buffer time until the hold is first registered, prevents showing Hold UI for presses
 @export var buffer_time: float = 0.1
 @export var prompt_area: VBoxContainer
 
-@onready var progress_wheel: CogitoProgressWheel = $ProgressWheel
-@onready var hold_timer: Timer = $HoldTimer
-
 var hold_interaction: HoldInteraction
 var is_holding: bool = false
 var player_interaction_component: PlayerInteractionComponent
+
+@onready var progress_wheel: CogitoProgressWheel = $ProgressWheel
+@onready var hold_timer: Timer = $HoldTimer
 
 
 func _ready() -> void:

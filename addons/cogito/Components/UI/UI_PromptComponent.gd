@@ -1,5 +1,6 @@
-extends Control
 class_name UiPromptComponent
+
+extends Control
 
 @onready var interaction_button: Node = $HBoxContainer/Container/InteractionButton
 @onready var interaction_text: RichTextLabel = $HBoxContainer/InteractionText

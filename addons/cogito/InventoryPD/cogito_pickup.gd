@@ -26,8 +26,7 @@ func interact(body):
 func get_item_type() -> int:
 	if slot_data and slot_data.inventory_item:
 		return slot_data.inventory_item.item_type
-	else:
-		return -1
+	return -1
 
 
 # Function to handle persistency and saving

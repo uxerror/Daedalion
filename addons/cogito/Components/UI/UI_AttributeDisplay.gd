@@ -1,17 +1,19 @@
 class_name CogitoAttributeDisplay
-extends Control
 
-@onready var attribute_name: Label = $HBoxContainer/VBoxContainer/HBox_Top/AttributeName
-@onready var attribute_icon: TextureRect = $HBoxContainer/AttributeIcon
-@onready var attribute_bar: CogitoDynamicBar = $HBoxContainer/VBoxContainer/HBox_Bottom/AttributeBar
-@onready
-var attribute_label_current: Label = $HBoxContainer/VBoxContainer/HBox_Top/HBoxValues/AttributeLabelCurrent
-@onready
-var attribute_label_max: Label = $HBoxContainer/VBoxContainer/HBox_Top/HBoxValues/AttributeLabelMax
+extends Control
 
 @export var bar_stylebox: StyleBoxFlat
 
 var assigned_player_attribute: CogitoAttribute
+
+@onready var attribute_name: Label = $HBoxContainer/VBoxContainer/HBox_Top/AttributeName
+@onready var attribute_icon: TextureRect = $HBoxContainer/AttributeIcon
+@onready var attribute_bar: CogitoDynamicBar = $HBoxContainer/VBoxContainer/HBox_Bottom/AttributeBar
+@onready var attribute_label_current: Label = get_node(
+	^"HBoxContainer/VBoxContainer/HBox_Top/HBoxValues/AttributeLabelCurrent"
+)
+@onready
+var attribute_label_max: Label = $HBoxContainer/VBoxContainer/HBox_Top/HBoxValues/AttributeLabelMax
 
 
 func initiate_interface_ui(_player_attribute: CogitoAttribute):

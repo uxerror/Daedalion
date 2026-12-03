@@ -1,6 +1,7 @@
 extends InteractionComponent
 
-## String name of the function that will be called when interacted. The player interaction component will be passed.
+## String name of the function that will be called when interacted. The player interaction component
+## will be passed.
 @export var function_to_call: String = "interact"
 @onready var parent_node = get_parent()
 

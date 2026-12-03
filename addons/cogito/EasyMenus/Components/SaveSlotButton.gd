@@ -1,15 +1,16 @@
-extends CogitoUiButton
 class_name CogitoSaveSlotButton
 
-@onready var screenshot_spot: TextureRect = $MarginContainer/HBoxContainer/Screenshot_Spot
-@onready var slot_name_label: Label = $MarginContainer/HBoxContainer/VBoxContainer/SlotName
-@onready var save_time_label: Label = $MarginContainer/HBoxContainer/VBoxContainer/SaveTime
+extends CogitoUiButton
 
 @export var save_slot_manager_node: Control
 @export var manual_save_slot_name: String
 @export var empty_slot_screenshot: Texture2D
 
 var slot_status := CogitoSceneManager.SlotStatus.EMPTY
+
+@onready var screenshot_spot: TextureRect = $MarginContainer/HBoxContainer/Screenshot_Spot
+@onready var slot_name_label: Label = $MarginContainer/HBoxContainer/VBoxContainer/SlotName
+@onready var save_time_label: Label = $MarginContainer/HBoxContainer/VBoxContainer/SaveTime
 
 
 func _ready() -> void:
@@ -38,9 +39,11 @@ func _ready() -> void:
 
 
 func refresh() -> void:
-	var slot := CogitoSceneManager.prepare_slot(manual_save_slot_name)
+	var slot := CogitoSceneManager._prepare_slot(manual_save_slot_name)
 	slot_status = slot.status
-	screenshot_spot.texture = CogitoSceneManager.slot_screenshot(slot.player, empty_slot_screenshot)
+	screenshot_spot.texture = CogitoSceneManager._slot_screenshot(
+		slot.player, empty_slot_screenshot
+	)
 	save_time_label.text = ""
 	match slot_status:
 		CogitoSceneManager.SlotStatus.EMPTY:
@@ -64,7 +67,7 @@ func _on_save_slot_button_pressed() -> void:
 			else:
 				save_in_slot()
 			return
-		elif CogitoSceneManager.previous_menu_button_pressed == "load":
+		if CogitoSceneManager.previous_menu_button_pressed == "load":
 			if slot_status != CogitoSceneManager.SlotStatus.EMPTY:
 				var last_saved_slot = CogitoSceneManager.get_last_saved_slot()
 				if (
@@ -170,7 +173,7 @@ func dialog_remove_confirmed():
 	if CogitoSceneManager.delete_save(manual_save_slot_name) != OK:
 		save_time_label.text = "Cannot delete slot."
 		return
-	if CogitoSceneManager.delete_from_saved_slots(manual_save_slot_name) != OK:
+	if CogitoSceneManager._delete_from_saved_slots(manual_save_slot_name) != OK:
 		save_time_label.text = "Cannot update save list."
 		return
 	save_slot_manager_node.load_all_save_slots(false)

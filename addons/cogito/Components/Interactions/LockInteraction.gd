@@ -1,8 +1,8 @@
 extends InteractionComponent
 
-@onready var parent_node = get_parent()  #Grabbing reference to parent
-
 var player_interaction_component: PlayerInteractionComponent
+
+@onready var parent_node = get_parent()  #Grabbing reference to parent
 
 
 # Called when the node enters the scene tree for the first time.
@@ -55,7 +55,8 @@ func check_for_item(interactor, item) -> bool:
 #pass
 
 
-## Like start_hold_check(), but without using up a key that is discarded after use. Used to list the hold action.
+## Like start_hold_check(), but without using up a key that is discarded after use. Used to list the
+## hold action.
 func can_start_hold(interactor) -> bool:
 	return _has_item(interactor, parent_node.key) or _has_item(interactor, parent_node.lockpick)
 
@@ -71,12 +72,12 @@ func _has_item(interactor, item) -> bool:
 	return false
 
 
-##Used for dual interaction component. This function checks keys presence before allowing a hold to start.
+## Used for dual interaction component. This function checks keys presence before allowing a hold to
+## start.
 func start_hold_check(interactor) -> bool:
-	var keyResult: bool = check_for_item(interactor, parent_node.key)  #
-	var lockpickResult: bool = check_for_item(interactor, parent_node.lockpick)
+	var key_result: bool = check_for_item(interactor, parent_node.key)  #
+	var lockpick_result: bool = check_for_item(interactor, parent_node.lockpick)
 
-	if keyResult or lockpickResult == true:
+	if key_result or lockpick_result == true:
 		return true
-	else:
-		return false
+	return false

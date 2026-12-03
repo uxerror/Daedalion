@@ -1,9 +1,10 @@
 extends StateProcessor
 
+enum TravelStatus { SUCCESS, FAILURE, RUNNING, WAITING = 3 }
+
 @export var patrol_point_wait_time: float = 3.0
 @export var patrol_point_threshold: float = 0.4
 
-enum TravelStatus { SUCCESS, FAILURE, RUNNING, WAITING = 3 }
 var current_travel_status: TravelStatus = TravelStatus.WAITING
 
 var patrol_wait_timer: Timer
@@ -22,8 +23,7 @@ func set_next_patrol_point_destination():
 	if npc.patrol_path:
 		var new_destination = npc.patrol_path.target_next_patrol_point().global_position
 		return new_destination
-	else:
-		return null
+	return null
 
 
 func _running(delta: float):
@@ -101,9 +101,3 @@ func _on_patrolling_state_physics_processing(delta: float) -> void:
 			if npc.patrol_path:
 				npc.nav_agent.target_position = set_next_patrol_point_destination()
 				current_travel_status = TravelStatus.RUNNING
-
-	var look_ahead := Vector3(
-		npc.global_position.x + npc.velocity.x,
-		npc.global_position.y,
-		npc.global_position.z + npc.velocity.z
-	)

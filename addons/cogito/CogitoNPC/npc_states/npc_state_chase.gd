@@ -1,22 +1,25 @@
 extends StateProcessor
 
 enum ChaseStatus { CAUGHT, LOST, CHASING, WAITING = 3 }
-var current_chase_status: ChaseStatus
-var chase_target: Node3D = null
 
 ## How close does a target have to be before considered in melee distance
 @export var target_melee_distance: float = 1.5
 ## How close does a target have to be within the wieldable range before a ranged attack happens?
 @export var target_ranged_distance_offset: float = 1
 @export var action_when_caught: String = "attack"
-## If the NPC navigation agent can't reach the chase target for this amount of time (in sec), they'll return to their previous state.
+## If the NPC navigation agent can't reach the chase target for this amount of time (in sec),
+## they'll return to their previous state.
 @export var giveup_chase_time: float = 5.0
 ## If the NPC can no longer see the player for this duration (in sec), they'll start a search
 @export var wait_after_broken_los_time: float = 3.0
 @export var face_target_while_waiting: bool = true
-## Reference to the searching state processor so the variables can be set (software eng gods please dont strike me down)
+## Reference to the searching state processor so the variables can be set (software eng gods please
+## dont strike me down)
 @export var searching_state: StateProcessor
 @export var chase_start_bark: AudioStream
+
+var current_chase_status: ChaseStatus
+var chase_target: Node3D = null
 
 var los_broken_timer: Timer
 var chase_wait_timer: Timer
@@ -125,11 +128,11 @@ func _on_chasing_state_entered() -> void:
 		state_chart.send_event("body_walk")
 	else:
 		# Don't bark if re-entering state from the attacking state
-		if not npc.previous_behaviour == behaviours.Attacking:
+		if not npc.previous_behaviour == behaviours.ATTACKING:
 			bark(chase_start_bark)
 		state_chart.send_event("body_run")
 		# Draw the weapon: a chase can start straight from patrol or idle, without investigating first.
-		if not npc.previous_behaviour == behaviours.Attacking:
+		if not npc.previous_behaviour == behaviours.ATTACKING:
 			state_chart.send_event("ubody_raise_weapon")
 		npc.move_speed = npc.sprint_speed
 		current_chase_status = ChaseStatus.CHASING
@@ -203,9 +206,3 @@ func _on_chasing_state_physics_processing(delta: float) -> void:
 				true, "npc_state_chase.gd", "ChaseStatus LOST, going to state = search"
 			)
 			return
-
-	var look_ahead := Vector3(
-		npc.global_position.x + npc.velocity.x,
-		npc.global_position.y,
-		npc.global_position.z + npc.velocity.z
-	)

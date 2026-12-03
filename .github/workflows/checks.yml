@@ -49,7 +49,7 @@ jobs:
         env:
           GODOT_BIN: /home/runner/godot/godot
       - name: Tests and smoke
-        run: tools/check.sh tests smoke
+        run: tools/check.sh tests goldens smoke
         env:
           GODOT_BIN: /home/runner/godot/godot
           NICE: ""

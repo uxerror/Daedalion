@@ -1,25 +1,27 @@
 @tool
-extends Node3D
+
 class_name CogitoSnapSlot
+
+extends Node3D
 
 signal net_changed(event: StringName)
 signal object_placed
 signal object_removed
 signal object_state_updated(interaction_text: String)
 
-@onready var snap_area_3d: Area3D = $SnapArea3D
-@onready var snap_shape: Node3D = $SnapShape
-@onready var snap_position: Node3D = $SnapPosition
-
-## PackedScene of the carryable object that this snapslot is expecting.
-@export var expected_object: PackedScene
-
 enum PromptPositionMode {
 	ORIGIN,
 	MARKER,
 	AABB_CENTER,
 }
-## This sets where interaction prompt gets displayed on the object. ORIGIN = at the objects origin point. Recommended for smaller objects. MARKER = at the position of an assigned Marker3D node. Recommended for big objects/doors. AABB_CENTER = at the center of the calculated AABoundingBox. Works well but has a slight performance impact.
+
+## PackedScene of the carryable object that this snapslot is expecting.
+@export var expected_object: PackedScene
+
+## This sets where interaction prompt gets displayed on the object. ORIGIN = at the objects origin
+## point. Recommended for smaller objects. MARKER = at the position of an assigned Marker3D node.
+## Recommended for big objects/doors. AABB_CENTER = at the center of the calculated AABoundingBox.
+## Works well but has a slight performance impact.
 @export var prompt_pos_mode: PromptPositionMode = PromptPositionMode.ORIGIN
 @export var prompt_marker: Marker3D
 
@@ -32,7 +34,8 @@ enum PromptPositionMode {
 @export var active_sound_loop: AudioStream
 
 @export_group("Interaction Settings")
-## Is active or not. You might want to only activate this slot when another condition is met. Also used to deactivate after object is placed.
+## Is active or not. You might want to only activate this slot when another condition is met. Also
+## used to deactivate after object is placed.
 @export var is_active: bool = true
 ## Text that appears on the interaction prompt when an inventory item is expected.
 @export var interaction_text_to_place: String = "Place"
@@ -40,7 +43,8 @@ enum PromptPositionMode {
 @export var interaction_text_to_remove: String = "Remove"
 ## Hint that is displayed if the player interacts while the snapslot is empty.
 @export var expected_object_hint: String = "Looks like an object could fit here."
-## Delay in seconds after slotting or removing an object. This is there to prevent immediate re-slotting of an object that can be removed.
+## Delay in seconds after slotting or removing an object. This is there to prevent immediate
+## re-slotting of an object that can be removed.
 @export var setter_delay: float = 0.8
 
 var instanced_expected_object
@@ -50,8 +54,6 @@ var interaction_text = null
 var interaction_nodes: Array[Node]
 var cogito_properties: CogitoProperties = null
 var player_interaction_component: PlayerInteractionComponent
-## Stable MP2 address of the body occupying this slot.
-@onready var snapped_id := ""
 
 var is_holding_object: bool:
 	set(value):
@@ -89,6 +91,13 @@ var is_holding_object: bool:
 				snap_area_3d.body_entered.connect(_on_body_entered_snap_area)
 
 		object_state_updated.emit(interaction_text)
+
+@onready var snap_area_3d: Area3D = $SnapArea3D
+@onready var snap_shape: Node3D = $SnapShape
+@onready var snap_position: Node3D = $SnapPosition
+
+## Stable MP2 address of the body occupying this slot.
+@onready var snapped_id := ""
 
 
 func _ready() -> void:
@@ -171,7 +180,6 @@ func _on_body_entered_snap_area(body: Node3D):
 				true, "cogito_snap_slot.gd", "Expected object detected: " + body.cogito_name
 			)
 			place_carryable(body)
-	pass
 
 
 func _on_body_exited_snap_area(body: Node3D):
@@ -196,7 +204,8 @@ func set_state():
 
 	interaction_text = interaction_text_to_place
 	object_state_updated.emit(interaction_text)
-	interaction_nodes = find_children("", "InteractionComponent", true)  #Grabs all attached interaction components
+	# Grabs all attached interaction components
+	interaction_nodes = find_children("", "InteractionComponent", true)
 
 
 func save():

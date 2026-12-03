@@ -32,7 +32,8 @@ extends CogitoPlayerState
 @export var is_ejected: bool = false
 @export var currently_tweening: bool = false
 @export var current_sittable_path: NodePath
-## Persistent id of the sittable the player sits on. Saves made before ids only have current_sittable_path.
+## Persistent id of the sittable the player sits on. Saves made before ids only have
+## current_sittable_path.
 @export var current_sittable_id: String
 
 #Collision shapes
@@ -60,7 +61,8 @@ extends CogitoPlayerState
 @export var state_chart: SerializedStateChart = null
 
 ## Element states of the player: {"properties": CogitoProperties.get_element_save_data(),
-## "actor": CogitoActorElements.get_element_save_data()}. Empty in saves made before element states were saved.
+## "actor": CogitoActorElements.get_element_save_data()}. Empty in saves made before element states
+## were saved.
 @export var element_state: Dictionary = {}
 
 
@@ -84,9 +86,9 @@ func populate_player_data(player):
 		player.current_speed = self.current_speed
 
 	if player.try_crouch:
-		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.Crouching
+		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.CROUCHING
 	else:
-		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.Standing
+		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.STANDING
 
 	_load_state_chart(player)
 
@@ -147,7 +149,8 @@ func _save_element_state(player):
 func _load_element_state(player):
 	if element_state.is_empty():
 		return
-	# Deferred like the scene's element states, so the on-ready states of a freshly loaded level come first.
+	# Deferred like the scene's element states, so the on-ready states of a freshly loaded level come
+	# first.
 	var props: CogitoProperties = player.get("cogito_properties")
 	if props and element_state.has("properties"):
 		props.apply_element_save_data.call_deferred(element_state["properties"].duplicate(true))

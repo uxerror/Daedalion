@@ -1,22 +1,11 @@
 class_name CogitoInventoryInterface
+
 extends Control
 
 signal drop_slot_data(slot_data: InventorySlotPD)
 signal inventory_open(is_true: bool)
 
 @export var inventory_ui: InventoryUI
-@onready var grabbed_slot_node: SlotPanel = $GrabbedSlot
-@onready var external_inventory_ui = $ExternalInventoryUI
-@onready var quick_slots: CogitoQuickslots = $QuickSlots
-@onready var info_panel = $InfoPanel
-@onready var item_name = $InfoPanel/MarginContainer/VBoxContainer/ItemName
-@onready var item_description: Control = $InfoPanel/MarginContainer/VBoxContainer/ItemDescription
-@onready var drop_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxDrop
-@onready var assign_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxAssign
-@onready var use_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxUse
-@onready var cogito_tab_menu: CogitoTabMenu = $CogitoTabMenu
-## net_inventory_ui.gd cursor, set by an online session; null offline.
-@onready var network_cursor: RefCounted = null
 
 ## Sound that plays as a generic error.
 @export var sound_error: AudioStream
@@ -40,6 +29,19 @@ var previously_focused_slot: SlotPanel
 var slot_in_focus: SlotPanel
 var input_event = null
 
+@onready var grabbed_slot_node: SlotPanel = $GrabbedSlot
+@onready var external_inventory_ui = $ExternalInventoryUI
+@onready var quick_slots: CogitoQuickslots = $QuickSlots
+@onready var info_panel = $InfoPanel
+@onready var item_name = $InfoPanel/MarginContainer/VBoxContainer/ItemName
+@onready var item_description: Control = $InfoPanel/MarginContainer/VBoxContainer/ItemDescription
+@onready var drop_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxDrop
+@onready var assign_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxAssign
+@onready var use_prompt: Control = $InfoPanel/MarginContainer/VBoxContainer/HBoxUse
+@onready var cogito_tab_menu: CogitoTabMenu = $CogitoTabMenu
+## net_inventory_ui.gd cursor, set by an online session; null offline.
+@onready var network_cursor: RefCounted = null
+
 
 func _ready():
 	# Connect to signal that detects change of input device
@@ -51,8 +53,8 @@ func _ready():
 	info_panel.hide()
 	cogito_tab_menu.hide()
 
-	grabbed_slot_node.set_mouse_filter(2)  # Setting mouse filter to ignore.
-	grabbed_slot_node.set_focus_mode(0)  # Setting focus mode to none.
+	grabbed_slot_node.set_mouse_filter(Control.MOUSE_FILTER_IGNORE)
+	grabbed_slot_node.set_focus_mode(Control.FOCUS_NONE)
 
 
 func _on_input_device_change(_device: String, _device_index: int):
@@ -81,7 +83,8 @@ func open_inventory():
 	cogito_tab_menu.current_tab = 0
 
 	if InputHelper.device_index != -1:  # Check if gamepad is used
-		inventory_ui.slot_array[0].grab_focus.call_deferred()  # Grab focus of inventory slot for gamepad users.
+		# Grab focus of inventory slot for gamepad users.
+		inventory_ui.slot_array[0].grab_focus.call_deferred()
 	else:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 
@@ -99,8 +102,10 @@ func close_inventory():
 			network_cursor.cancel(self)
 			if external_inventory_owner:
 				network_cursor.external("close", get_parent().player)
-		elif grabbed_slot_data != null:  # If the player was holding/moving items, these will be added back to the inventory.
-			# If there is space, return the item. If not, drop the item (short circuit if drop_item_on_close is false). If the item can't be dropped, reset the inventory to a previously valid state
+		# If the player was holding/moving items, these will be added back to the inventory.
+		elif grabbed_slot_data != null:
+			# If there is space, return the item. If not, drop the item (short circuit if drop_item_on_close
+			# is false). If the item can't be dropped, reset the inventory to a previously valid state
 			var is_space = get_parent().player.inventory_data.pick_up_slot_data(grabbed_slot_data)
 			if not is_space and (not drop_item_on_close or not _drop_item(grabbed_slot_data)):
 				inventory_ui.loaded_inventory_data.reset_to_valid_state()
@@ -138,7 +143,7 @@ func out_of_bounds_check_mouse():
 	var grid = inventory_ui.grid_container
 	var ui_rect = Rect2(
 		grid.global_position - Vector2(0, slot_size),
-		grid.size + Vector2(slot_size / 4, slot_size / 2)
+		grid.size + Vector2(int(slot_size / 4.0), int(slot_size / 2.0))
 	)
 	var mouse_rect = Rect2(get_global_mouse_position(), Vector2(1, 1))
 	if !ui_rect.encloses(mouse_rect):
@@ -199,8 +204,8 @@ func _on_focus_changed(control: Control):
 	# How a grabbed item gets displayed.
 	if grabbed_slot_node.visible:
 		grabbed_slot_node.hide_slot_border()
-		grabbed_slot_node.set_mouse_filter(2)  # Setting mouse filter to ignore.
-		grabbed_slot_node.set_focus_mode(0)  # Setting focus mode to none.
+		grabbed_slot_node.set_mouse_filter(Control.MOUSE_FILTER_IGNORE)
+		grabbed_slot_node.set_focus_mode(Control.FOCUS_NONE)
 		if InputHelper.device_index != -1:  # Updating grabbed item position if using gamepad
 			update_grabbed_slot_position()
 
@@ -225,7 +230,8 @@ func unhighlight_slots_if_moving_between():
 func update_grabbed_slot_position():
 	if slot_in_focus == null:
 		return
-	# print("Inventory interface: update grabbed slot position to ", slot_in_focus, " at ", slot_in_focus.global_position)
+	# print("Inventory interface: update grabbed slot position to ", slot_in_focus, " at ",
+	# slot_in_focus.global_position)
 	grabbed_slot_node.global_position = slot_in_focus.global_position + (slot_in_focus.size / 2)
 
 
@@ -259,7 +265,8 @@ func set_external_inventory(_external_inventory_owner):
 	external_inventory_owner = _external_inventory_owner
 	var inventory_data = external_inventory_owner.inventory_data
 
-	inventory_data.owner = external_inventory_owner  # Setting reference to external inventory owner node
+	# Setting reference to external inventory owner node
+	inventory_data.owner = external_inventory_owner
 	if !inventory_data.inventory_button_press.is_connected(on_inventory_button_press):
 		inventory_data.inventory_button_press.connect(
 			on_inventory_button_press.bind(external_inventory_ui)
@@ -352,7 +359,10 @@ func on_inventory_button_press(
 			inventory_data.use_slot_data(index)
 		[_, "inventory_use_item"]:
 			print(
-				"Inventory_interface.gd: Gamepad use_item pressed while grabbed_slot_data. Calling release_single_slot_data..."
+				(
+					"Inventory_interface.gd: Gamepad use_item pressed while grabbed_slot_data. Calling "
+					+ "release_single_slot_data..."
+				)
 			)
 			grabbed_slot_data = inventory_data.release_single_slot_data(grabbed_slot_data, index)
 		[null, "inventory_drop_item"]:
@@ -369,7 +379,8 @@ func on_inventory_button_press(
 					grabbed_slot_data.inventory_item.has_method("update_wieldable_data")
 					and grabbed_slot_data.inventory_item.is_being_wielded
 				):
-					#if grabbed_slot_data.inventory_item.ItemType.WIELDABLE and grabbed_slot_data.inventory_item.is_being_wielded:
+					# if grabbed_slot_data.inventory_item.ItemType.WIELDABLE and
+					# grabbed_slot_data.inventory_item.is_being_wielded:
 					CogitoAudio.play_sound(sound_error)
 					CogitoGlobals.debug_log(
 						true, "inventory_interface.gd", "Can't drop while wielding this item."
