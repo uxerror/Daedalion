@@ -30,6 +30,7 @@ This release adds multiplayer to the Advanced demo and keeps independent travel 
 
 ## Fixed
 
+- Spatial interaction prompts follow moving objects on every rendered frame instead of every physics tick, including replicated bodies, moving platforms and sliding doors on joined clients.
 - A joined player's throw keeps its speed as it approaches a surface and follows the impact through to rest.
 - Interacting with a box that requires more strength shows its pickup hint and leaves the box in place.
 

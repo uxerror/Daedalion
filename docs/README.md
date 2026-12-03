@@ -4,7 +4,7 @@ Based on the Cogito wiki page Home (https://codeberg.org/Phazorknight/Cogito/wik
 
 Daedalion is a first-person immersive-sim template for Godot 4.7.2. It is an independent fork of [Cogito](https://codeberg.org/Phazorknight/Cogito) by Philip Drobar and contributors. The demo brings together a player controller, interactive objects, inventory, quests and persistent levels.
 
-Documentation for Daedalion 1.3.1; docs for other versions: browse the docs/ folder at that git tag.
+Documentation for Daedalion 1.4.0; docs for other versions: browse the docs/ folder at that git tag.
 
 ![Cogito first-person demo with interactive objects](img/COGITO_assetstore_202504_01.jpg)
 

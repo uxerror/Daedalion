@@ -4,7 +4,7 @@ extends RefCounted
 const WorldFiles := preload("../SceneManagement/cogito_world_files.gd")
 const PROTOCOL_VERSION := 28
 ## Keep equal to `version` in addons/cogito/plugin.cfg (net_core_test checks it).
-const CONTENT_VERSION := "1.3.1"
+const CONTENT_VERSION := "1.4.0"
 const DEMO_LEVEL := "res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn"
 const ENET_CEILING := 4095
 const DEFAULT_PORT := 7777
