@@ -261,7 +261,7 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 			excluded.append(exception.get_rid())
 	var held: Node = actor.player_interaction_component.carrying.carried_object
 	if is_instance_valid(held) and held.get_parent() is PhysicsBody3D:
-		excluded.append(held.get_parent().get_rid())
+		excluded.append_array(NetNpcCorpse.held_rids(held.get_parent()))
 	room.set_exclusions(excluded)
 	var origin := actor.global_transform
 	grip_root = origin

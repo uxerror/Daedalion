@@ -4,13 +4,21 @@ extends CogitoRagdoll
 
 const Codec := preload("net_corpse_codec.gd")
 const SLEEP_CAP := 10.0
+## Smoothing time of the owner's drag shift, for starting and ending a drag.
+const SHIFT_TIME := 0.1
 
 var bones: Array[PhysicalBone3D] = []
 var anchor: PhysicalBone3D
 var replica := false
+## Bone the local owner drags, or -1.
 var corrected_bone := -1
-var corrected_pose := Transform3D.IDENTITY
+## Owner's predicted travel since the delayed authority frame being presented.
+var lead := Vector3.ZERO
 var resting := false
+## Replica translation from the delayed authority pose towards the owner's predicted grip.
+var shift := Vector3.ZERO
+var _shift_from := Vector3.ZERO
+var _shift_frame := -1
 var _elapsed := 0.0
 var _awake_seconds := 0.0
 var _started := false
@@ -26,6 +34,20 @@ static func is_ragdoll(scene: PackedScene) -> bool:
 		if state.get_node_property_name(0, prop) == &"script":
 			return state.get_node_property_value(0, prop) == preload("../Scripts/cogito_ragdoll.gd")
 	return false
+
+
+## Bodies the carrier's movement ignores. A dragged bone brings its whole corpse:
+## another limb under the carrier would otherwise end the movement checkpoint.
+static func held_rids(body: PhysicsBody3D) -> Array[RID]:
+	var corpse_root: Node = body
+	while corpse_root and not corpse_root is NetNpcCorpse:
+		corpse_root = corpse_root.get_parent()
+	if not body is PhysicalBone3D or not corpse_root:
+		return [body.get_rid()]
+	var rids: Array[RID] = []
+	for bone in (corpse_root as NetNpcCorpse).bones:
+		rids.append(bone.get_rid())
+	return rids
 
 
 static func create(scene: PackedScene, as_replica := false) -> NetNpcCorpse:
@@ -122,14 +144,25 @@ func restore_frame(root: Transform3D, bytes: PackedByteArray) -> void:
 	resting = true
 
 
+## One filter step per rendered frame; repeated applications in a frame reuse its start.
+func _filter_shift(target: Vector3) -> Vector3:
+	var frame := Engine.get_process_frames()
+	if frame != _shift_frame:
+		_shift_frame = frame
+		_shift_from = shift
+	shift = target + (_shift_from - target) * exp(-get_process_delta_time() / SHIFT_TIME)
+	if corrected_bone < 0 and shift.length_squared() < 0.000001:
+		shift = Vector3.ZERO
+	return shift
+
+
 ## Global body pose includes the authored body offset from the skeleton joint.
 func apply_frame(root: Transform3D, poses: Array, following: Array = [], weight := 0.0) -> void:
 	if replica:
-		if corrected_bone >= 0:
-			var local: Transform3D = poses[corrected_bone]
-			if not following.is_empty():
-				local = local.interpolate_with(following[corrected_bone], weight)
-			root = corrected_pose * local.affine_inverse()
+		# The predicted grip proxy is a lone bone while the authority drags a jointed
+		# body, so each checkpoint corrects it by centimetres. A dragged replica keeps
+		# the authority's whole delayed pose and only moves with the owner's own travel.
+		root.origin += _filter_shift(lead if corrected_bone >= 0 else Vector3.ZERO)
 		global_transform = root
 		if not _presented:
 			for bone in bones:

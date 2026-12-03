@@ -56,7 +56,7 @@ func prepare() -> void:
 			exclusions.append(exception.get_rid())
 	var held: Node = _actor.player_interaction_component.carrying.carried_object
 	if is_instance_valid(held) and held.get_parent() is PhysicsBody3D:
-		exclusions.append(held.get_parent().get_rid())
+		exclusions.append_array(NetNpcCorpse.held_rids(held.get_parent()))
 	room.set_exclusions(exclusions)
 
 

@@ -383,11 +383,12 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 					id, "owner", _private_poses.get(id, _bodies[id].global_transform), render_tick
 				)
 			if dragged:
+				dragged.lead = _owner_lead(render_tick)
 				_timelines[id].pose(render_tick, Engine.physics_ticks_per_second, dragged)
 			continue
 		if _releases.has(id) and _present_release(id, render_tick, delta):
 			continue
-		if was_dragged and _timelines[id].resting:
+		if dragged and _timelines[id].resting and (was_dragged or dragged.shift != Vector3.ZERO):
 			_timelines[id].snap_corpse(dragged)
 		if _timelines[id].resting and _private_poses.erase(id) and _visuals.has(id):
 			_present_rigid(id, _bodies[id].global_transform)
@@ -417,6 +418,19 @@ func present(render_tick: float, delta := 1.0 / 60) -> void:
 					_trace(id, source, pose, render_tick)
 			elif not corpse:
 				_bodies[id].global_transform = pose
+
+
+## Owner travel between its authority frame at the presented tick and its predicted pose.
+func _owner_lead(render_tick: float) -> Vector3:
+	var room := get_parent()
+	var actor: CogitoPlayerAdvanced = room.local_actor
+	var avatar: Variant = room.avatar_for(actor.get_meta(&"net_player_id", ""))
+	if not avatar or not avatar.timeline or avatar.timeline.latest().is_empty():
+		return Vector3.ZERO
+	var frame: Dictionary = avatar.timeline.at_tick(render_tick, Engine.physics_ticks_per_second)
+	var travel: Vector3 = actor.position - frame.position
+	var parent := actor.get_parent_node_3d()
+	return parent.global_basis * travel if parent and not actor.top_level else travel
 
 
 ## The private grant can end between render frames, including a server-side distance drop.
@@ -561,7 +575,6 @@ func _present_owner_grip(id: String) -> bool:
 		pose.origin = state.display_origin(contacts.space.handles[grip.handle].rid, shift)
 	if corpse:
 		corpse.corrected_bone = bone
-		corpse.corrected_pose = pose
 	else:
 		if grip.flight:
 			if not _releases.has(id):
