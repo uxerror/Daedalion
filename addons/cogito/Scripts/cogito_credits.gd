@@ -6,25 +6,28 @@ signal closed
 signal opened
 
 @export var auto_scroll_speed: float = 60.0
-@export var input_scroll_speed : float = 400.0
-@export var scroll_restart_delay : float = 1.5
+@export var input_scroll_speed: float = 400.0
+@export var scroll_restart_delay: float = 1.5
 
-var timer : Timer = Timer.new()
-var _current_scroll_position : float = 0.0
-var scroll_paused : bool = false
+var timer: Timer = Timer.new()
+var _current_scroll_position: float = 0.0
+var scroll_paused: bool = false
 
-@onready var header_space : Control = %Header
-@onready var footer_space : Control = %Footer
-@onready var credits_label : Control = %CreditsRTL
-@onready var scroll_container : ScrollContainer = %ScrollContainer
+@onready var header_space: Control = %Header
+@onready var footer_space: Control = %Footer
+@onready var credits_label: Control = %CreditsRTL
+@onready var scroll_container: ScrollContainer = %ScrollContainer
 
 ## Path to your credits txt. Supports BBCode.
-@export_file("*.txt") var credits_text_file : String
-
+@export_file("*.txt") var credits_text_file: String
 
 
 func set_header_and_footer() -> void:
-	CogitoGlobals.debug_log(true, "cogito_credits", "setting header/footer size. size.x x size.y =" + str(size.x) + "x" + str(size.y))
+	CogitoGlobals.debug_log(
+		true,
+		"cogito_credits",
+		"setting header/footer size. size.x x size.y =" + str(size.x) + "x" + str(size.y)
+	)
 	scroll_container.custom_minimum_size.x = size.x
 	scroll_container.custom_minimum_size.y = size.y
 	header_space.custom_minimum_size.x = size.x
@@ -41,6 +44,7 @@ func load_file(file_path) -> String:
 		push_warning("File open error: %s" % FileAccess.get_open_error())
 		return ""
 	return file_text
+
 
 func _on_resized() -> void:
 	set_header_and_footer()
@@ -64,7 +68,7 @@ func _check_end_reached() -> void:
 	_end_reached()
 
 
-func _scroll_container(amount : float) -> void:
+func _scroll_container(amount: float) -> void:
 	if not visible or scroll_paused:
 		return
 	_current_scroll_position += amount
@@ -72,7 +76,7 @@ func _scroll_container(amount : float) -> void:
 	_check_end_reached()
 
 
-func _on_gui_input(event : InputEvent) -> void:
+func _on_gui_input(event: InputEvent) -> void:
 	# Captures the mouse scroll wheel input event
 	if event is InputEventMouseButton:
 		scroll_paused = true
@@ -109,21 +113,21 @@ func _ready() -> void:
 	visibility_changed.connect(_on_visibility_changed)
 	timer.timeout.connect(_on_scroll_restart_timer_timeout)
 	set_header_and_footer()
-	
+
 	var credits_text = load_file(credits_text_file)
 	credits_label.text = ""
 	credits_label.append_text(credits_text)
-	
+
 	add_child(timer)
 
 
-func _unhandled_input(event : InputEvent) -> void:
+func _unhandled_input(event: InputEvent) -> void:
 	if visible and event.is_action_released("menu"):
 		close()
 		get_viewport().set_input_as_handled()
 
 
-func _process(delta : float) -> void:
+func _process(delta: float) -> void:
 	var input_axis = Input.get_axis("ui_up", "ui_down")
 	if input_axis != 0:
 		_scroll_container(input_axis * input_scroll_speed * delta)
@@ -132,7 +136,8 @@ func _process(delta : float) -> void:
 
 
 func close() -> void:
-	if not visible: return
+	if not visible:
+		return
 	hide()
 	closed.emit()
 

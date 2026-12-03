@@ -2,7 +2,7 @@
 extends CogitoSittable
 class_name CogitoVehicle
 
-signal vehicle_moved()
+signal vehicle_moved
 
 const Drive := preload("../Networking/net_vehicle_drive.gd")
 
@@ -16,6 +16,7 @@ var velocity: Vector3 = Vector3.ZERO
 var rotation_momentum: float = 0.0
 var acceleration: Vector3 = Vector3.ZERO
 #endregion
+
 
 func _ready():
 	super._ready()

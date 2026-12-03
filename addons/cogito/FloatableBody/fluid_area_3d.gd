@@ -9,6 +9,7 @@ class_name FluidArea3D
 @onready var noise := FastNoiseLite.new()
 var surface_height: float = 0.0
 
+
 func _init() -> void:
 	element = CogitoProperties.Element.WATER
 	amount_per_second = 4.0
@@ -59,4 +60,4 @@ func body_exit(body: Node3D) -> void:
 
 
 func get_height(pos: Vector3) -> float:
-	return surface_height + 0.3 * noise.get_noise_3d(time * 2.0 + pos.x, pos.y, time * 5.0 + pos.z)	
+	return surface_height + 0.3 * noise.get_noise_3d(time * 2.0 + pos.x, pos.y, time * 5.0 + pos.z)

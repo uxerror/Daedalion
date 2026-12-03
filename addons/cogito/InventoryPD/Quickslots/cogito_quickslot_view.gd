@@ -8,14 +8,14 @@ class_name CogitoQuickslotView
 ## If true, CogitoQuickslots gives this view the equipped wieldable's own set (CogitoWieldable.get_quickslot_set(), for example
 ## its ammo types) as context_set while the wieldable offers one. quickslot_set stays the inventory set.
 ## The default quickslot wheel uses this. The quickslot bar (CogitoQuickslots itself) only shows the inventory set.
-@export var shows_wieldable_set : bool = false
+@export var shows_wieldable_set: bool = false
 
 ## The set this view displays. Setting it reconnects the signals and refreshes the view.
-var quickslot_set : CogitoQuickslotSet:
+var quickslot_set: CogitoQuickslotSet:
 	set = set_quickslot_set
 ## An additional set that belongs to the current situation (the equipped wieldable's set, see shows_wieldable_set), or null.
 ## Views decide how to offer it, the quickslot wheel shows it as a submenu. Views that don't support it ignore it.
-var context_set : CogitoQuickslotSet:
+var context_set: CogitoQuickslotSet:
 	set = set_context_set
 
 

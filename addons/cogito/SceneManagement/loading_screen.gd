@@ -5,11 +5,11 @@ signal save_load_ready(error: Error)
 const CogitoScene := preload("res://addons/cogito/SceneManagement/cogito_scene.gd")
 
 ## Adds a forced wait time to the loading screen. Used to avoid loading screen flickering if load time is too short.
-@export var forced_delay : float = 0.5
+@export var forced_delay: float = 0.5
 @onready var label_progress: Label = $Control/VBoxContainer/LabelProgress
 
-var next_scene_path : String
-var connector_name : String
+var next_scene_path: String
+var connector_name: String
 var load_mode: CogitoSceneManager.CogitoSceneLoadMode
 var progress_array: Array
 var prepared_slot: CogitoSceneManager.PreparedSlot
@@ -19,7 +19,9 @@ var new_game := false
 func request_scene() -> Error:
 	if next_scene_path.is_empty():
 		return ERR_FILE_BAD_PATH
-	return ResourceLoader.load_threaded_request(next_scene_path, "PackedScene", false, ResourceLoader.CACHE_MODE_IGNORE)
+	return ResourceLoader.load_threaded_request(
+		next_scene_path, "PackedScene", false, ResourceLoader.CACHE_MODE_IGNORE
+	)
 
 
 func _process(_delta: float) -> void:
@@ -38,7 +40,9 @@ func _process(_delta: float) -> void:
 	if not level:
 		if prepared_slot:
 			CogitoSceneManager.finish_transition()
-			save_load_ready.emit(CogitoSceneManager.slot_error("Cannot open saved level.", next_scene_path))
+			save_load_ready.emit(
+				CogitoSceneManager.slot_error("Cannot open saved level.", next_scene_path)
+			)
 		else:
 			CogitoSceneManager.scene_load_failed(next_scene_path, ERR_CANT_OPEN)
 			save_load_ready.emit(ERR_CANT_OPEN)
@@ -76,14 +80,19 @@ func _process(_delta: float) -> void:
 		CogitoSceneManager.CogitoSceneLoadMode.RESET:
 			if new_game:
 				CogitoSceneManager.starting_a_new_game()
-	if load_mode != CogitoSceneManager.CogitoSceneLoadMode.RESET and CogitoSceneManager.get_player():
+	if (
+		load_mode != CogitoSceneManager.CogitoSceneLoadMode.RESET
+		and CogitoSceneManager.get_player()
+	):
 		CogitoSceneManager.get_player().resume()
 	shader_precompilation()
 	if not connector_name.is_empty():
 		if level.has_method("move_player_to_connector") and CogitoSceneManager.get_player():
 			level.move_player_to_connector(connector_name)
 		else:
-			push_warning("Cannot place player at connector %s in %s." % [connector_name, next_scene_path])
+			push_warning(
+				"Cannot place player at connector %s in %s." % [connector_name, next_scene_path]
+			)
 	_finish_load.call_deferred(level)
 
 

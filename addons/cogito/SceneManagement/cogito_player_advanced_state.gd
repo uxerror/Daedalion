@@ -1,17 +1,15 @@
 class_name CogitoPlayerAdvancedState
 extends CogitoPlayerState
 
+@export var version: int = 1
 
-@export var version : int = 1
-
-
-@export var player_uid : int
-@export var player_try_crouch : bool
+@export var player_uid: int
+@export var player_try_crouch: bool
 
 #Using Vector2 for saving player attributes. X = current, Y = max.
 @export var player_health: Vector2
-@export var player_stamina : Vector2
-@export var player_sanity : Vector2
+@export var player_stamina: Vector2
+@export var player_sanity: Vector2
 
 #New way of saving player attributes
 
@@ -38,8 +36,8 @@ extends CogitoPlayerState
 @export var current_sittable_id: String
 
 #Collision shapes
-@export var standing_collision_shape_enabled : bool = true
-@export var crouching_collision_shape_enabled : bool = false
+@export var standing_collision_shape_enabled: bool = true
+@export var crouching_collision_shape_enabled: bool = false
 
 @export var player_transform: Transform3D
 @export var body_transform: Transform3D
@@ -63,7 +61,7 @@ extends CogitoPlayerState
 
 ## Element states of the player: {"properties": CogitoProperties.get_element_save_data(),
 ## "actor": CogitoActorElements.get_element_save_data()}. Empty in saves made before element states were saved.
-@export var element_state : Dictionary = {}
+@export var element_state: Dictionary = {}
 
 
 func populate_player_data(player):
@@ -72,34 +70,34 @@ func populate_player_data(player):
 	player.try_crouch = self.player_try_crouch
 	# important: ensures the player isn't crouching on game load, regardless
 	# of whether the option "Toggle Crouching" is set to OFF or ON
-	
+
 	## Loading player sitting state
-	self.load_sitting_state(player) 
+	self.load_sitting_state(player)
 	self.load_collision_shapes(player)
 	self.load_node_transforms(player)
-	
+
 	if CogitoSceneManager.scene_load_mode != CogitoSceneManager.CogitoSceneLoadMode.TEMP:
 		player.main_velocity = self.main_velocity
 		player.last_velocity = self.last_velocity
 		player.direction = self.direction
-	
+
 		player.current_speed = self.current_speed
-	
+
 	if player.try_crouch:
 		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.Crouching
 	else:
 		player.current_body_posture_state = CogitoPlayerAdvanced.BodyPostureState.Standing
-	
+
 	_load_state_chart(player)
-	
+
 	player.jump_target_speed = jump_target_speed
-	
+
 	player.swimming_head_shapecast.global_position = swimming_head_shapecast_position
 	if player.under_water_effect:
 		player.under_water_effect.visible = is_under_water_effect_visible
-	
+
 	_load_element_state(player)
-	
+
 
 func _load_state_chart(player):
 	StateChartSerializer.deserialize(state_chart, player.state_chart)
@@ -107,27 +105,27 @@ func _load_state_chart(player):
 
 func populate_save_data(player, slot):
 	save_common_data(player, slot)
-	
+
 	self.player_uid = player.uid
 	self.player_try_crouch = player.try_crouch
-	
+
 	## Save player sitting state
 	self.save_sitting_state(player)
 	self.save_collision_shapes(player)
 	self.save_node_transforms(player)
-	
+
 	self.main_velocity = player.main_velocity
 	self.last_velocity = player.last_velocity
 	self.direction = player.direction
-	
+
 	self.current_speed = player.current_speed
-	
+
 	jump_target_speed = player.jump_target_speed
-	
+
 	swimming_head_shapecast_position = player.swimming_head_shapecast.global_position
 	var effect: ColorRect = player.under_water_effect
 	is_under_water_effect_visible = effect != null and effect.visible
-	
+
 	_save_state_chart(player)
 	_save_element_state(player)
 
@@ -138,10 +136,10 @@ func _save_state_chart(player):
 
 func _save_element_state(player):
 	element_state = {}
-	var props : CogitoProperties = player.get("cogito_properties")
+	var props: CogitoProperties = player.get("cogito_properties")
 	if props:
 		element_state["properties"] = props.get_element_save_data()
-	var actor_elements : CogitoActorElements = player.get("actor_elements")
+	var actor_elements: CogitoActorElements = player.get("actor_elements")
 	if actor_elements:
 		element_state["actor"] = actor_elements.get_element_save_data()
 
@@ -150,10 +148,10 @@ func _load_element_state(player):
 	if element_state.is_empty():
 		return
 	# Deferred like the scene's element states, so the on-ready states of a freshly loaded level come first.
-	var props : CogitoProperties = player.get("cogito_properties")
+	var props: CogitoProperties = player.get("cogito_properties")
 	if props and element_state.has("properties"):
 		props.apply_element_save_data.call_deferred(element_state["properties"].duplicate(true))
-	var actor_elements : CogitoActorElements = player.get("actor_elements")
+	var actor_elements: CogitoActorElements = player.get("actor_elements")
 	if actor_elements and element_state.has("actor"):
 		actor_elements.apply_element_save_data.call_deferred(element_state["actor"].duplicate(true))
 
@@ -214,13 +212,10 @@ func load_sitting_state(player):
 	player.is_ejected = is_ejected
 	player.currently_tweening = currently_tweening
 	if is_sitting and !current_sittable_id.is_empty():
-		player.current_seat = CogitoPersistentId.find_in_level(
-			player, current_sittable_id
-		)
+		player.current_seat = CogitoPersistentId.find_in_level(player, current_sittable_id)
 	elif is_sitting and current_sittable_path != null:
 		player.current_seat = CogitoPersistentId.resolve_path(
 			player, current_sittable_path, CogitoSceneManager
 		)
-
 
 # Functions for attributes

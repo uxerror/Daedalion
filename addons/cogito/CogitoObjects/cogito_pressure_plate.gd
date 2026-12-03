@@ -4,33 +4,32 @@ extends Node3D
 
 ## Authoritative change observed by the bound level's replication endpoint.
 signal net_changed(event: StringName)
-signal object_state_updated(interaction_text: String) #used to display correct interaction prompts
-signal plate_activated()
-signal plate_deactivated()
-signal damage_received(damage_value:float)
-
+signal object_state_updated(interaction_text: String)  #used to display correct interaction prompts
+signal plate_activated
+signal plate_deactivated
+signal damage_received(damage_value: float)
 
 ## Sets this pressure plate as active (can be activated etc)
-@export var is_usable : bool = true
+@export var is_usable: bool = true
 ## Toggle if switchable can be interacted with repeatedly or not.
-@export var allows_repeated_interaction : bool = true
+@export var allows_repeated_interaction: bool = true
 @export var audio_stream_player_3d: AudioStreamPlayer3D
 ## Sound that plays when weighed down.
-@export var activation_sound : AudioStream
+@export var activation_sound: AudioStream
 
 ## Nodes that will have their interact function called when this switch is used.
-@export var objects_call_interact : Array[NodePath]
-@export var objects_call_delay : float = 0.0
+@export var objects_call_interact: Array[NodePath]
+@export var objects_call_delay: float = 0.0
 
 @export_group("Plate settings")
-@export var plate_node : Node3D
-@export var unweighted_plate_position : Vector3
-@export var weighted_down_plate_position : Vector3
-@export var tween_time : float = .3
+@export var plate_node: Node3D
+@export var unweighted_plate_position: Vector3
+@export var weighted_down_plate_position: Vector3
+@export var tween_time: float = .3
 
-var is_activated : bool = false
-var cogito_properties : CogitoProperties = null
-var player_interaction_component : PlayerInteractionComponent
+var is_activated: bool = false
+var cogito_properties: CogitoProperties = null
+var player_interaction_component: PlayerInteractionComponent
 var _sensor: Area3D
 var _occupants: Array[PhysicsBody3D] = []
 var _was_frozen := false
@@ -49,8 +48,9 @@ func _ready():
 			surface.set_meta(&"cogito_walkable_box_top", true)
 	if not audio_stream_player_3d:
 		var players: Array[Node] = find_children("", "AudioStreamPlayer3D")
-		if len(players) > 0: audio_stream_player_3d = players[0]
-	
+		if len(players) > 0:
+			audio_stream_player_3d = players[0]
+
 	if audio_stream_player_3d:
 		audio_stream_player_3d.stream = activation_sound
 
@@ -58,14 +58,15 @@ func _ready():
 func weigh_down():
 	if is_inside_tree() and not multiplayer.is_server():
 		return
-	if audio_stream_player_3d: audio_stream_player_3d.play()
-	
+	if audio_stream_player_3d:
+		audio_stream_player_3d.play()
+
 	is_activated = true
 	if has_meta(&"cogito_net_world"):
 		_start_stroke()
 		net_changed.emit(&"down")
 	plate_activated.emit()
-	
+
 	if !objects_call_interact:
 		return
 	var instigator := player_interaction_component
@@ -150,16 +151,15 @@ func _start_stroke() -> void:
 
 func save():
 	var state_dict = {
-		"node_path" : self.get_path(),
-		"is_activated" : is_activated,
-		"is_usable" : is_usable,
-		"pos_x" : position.x,
-		"pos_y" : position.y,
-		"pos_z" : position.z,
-		"rot_x" : rotation.x,
-		"rot_y" : rotation.y,
-		"rot_z" : rotation.z,
-		
+		"node_path": self.get_path(),
+		"is_activated": is_activated,
+		"is_usable": is_usable,
+		"pos_x": position.x,
+		"pos_y": position.y,
+		"pos_z": position.z,
+		"rot_x": rotation.x,
+		"rot_y": rotation.y,
+		"rot_z": rotation.z,
 	}
 	return state_dict
 
@@ -170,7 +170,7 @@ func _on_plate_body_exited(body: Node) -> void:
 	if is_inside_tree() and not multiplayer.is_server():
 		return
 	if body is CogitoObject:
-		CogitoGlobals.debug_log(true,"cogito_pressure_plate.gd", str(body) + " has exited.")
+		CogitoGlobals.debug_log(true, "cogito_pressure_plate.gd", str(body) + " has exited.")
 		weight_lifted()
 	if body is CogitoPlayer:
 		plate_node.constant_force = Vector3(0, 0, 0)
@@ -181,13 +181,17 @@ func _on_plate_body_entered(body: Node) -> void:
 		return
 	if is_inside_tree() and not multiplayer.is_server():
 		return
-	CogitoGlobals.debug_log(true,"cogito_pressure_plate.gd","Detected " + body.name)
+	CogitoGlobals.debug_log(true, "cogito_pressure_plate.gd", "Detected " + body.name)
 	if body is CogitoPlayer:
-		CogitoGlobals.debug_log(true,"cogito_pressure_plate.gd", "Player detected. applying force.")
+		CogitoGlobals.debug_log(
+			true, "cogito_pressure_plate.gd", "Player detected. applying force."
+		)
 		var plate := plate_node as RigidBody3D
 		var gravity := float(ProjectSettings.get_setting("physics/3d/default_gravity"))
 		# Overcome the upward return force of the slider when a player loads it.
-		plate.constant_force = Vector3.DOWN * plate.mass * gravity * (1.0 + absf(plate.gravity_scale))
+		plate.constant_force = (
+			Vector3.DOWN * plate.mass * gravity * (1.0 + absf(plate.gravity_scale))
+		)
 
 
 ## Use an overlap above the moving plate to count simultaneous authoritative occupants.

@@ -1,18 +1,19 @@
 extends RefCounted
 class_name FluidInteractor3D
 
+
 class Floater3D:
 	var position: Vector3
 	var radius: float
 	var state: int
-	
+
 	func _init(pos: Vector3, r: float):
 		position = pos
 		radius = r
-	
+
 	func is_in_fluid() -> bool:
 		return state >= 2
-	
+
 	func is_just_entered_to_fluid() -> bool:
 		return state == 2
 
@@ -45,9 +46,9 @@ func process(transform: Transform3D, mass: float = 1.0, gravity_scale: float = 1
 	for floater in floaters:
 		var floater_position = transform * floater.position
 		var surface_height = fluid_area.get_height(floater_position)
-		var diff_b: float = floater_position.y - floater.radius - surface_height;
-		var diff_u: float = floater_position.y + floater.radius - surface_height;
-		
+		var diff_b: float = floater_position.y - floater.radius - surface_height
+		var diff_u: float = floater_position.y + floater.radius - surface_height
+
 		max_diff = max(max_diff, diff_u)
 		min_diff = min(min_diff, diff_b)
 		floater.state >>= 1
@@ -55,7 +56,7 @@ func process(transform: Transform3D, mass: float = 1.0, gravity_scale: float = 1
 			sum_positions += floater_position * -diff_b
 			sum_weights += -diff_b
 			floater.state |= 2
-	
+
 	if sum_weights > 0.0:
 		var float_volume: float = volume
 		var float_diff: float = abs(min_diff - max_diff)
@@ -64,7 +65,15 @@ func process(transform: Transform3D, mass: float = 1.0, gravity_scale: float = 1
 			float_diff = abs(min_diff)
 
 		float_position = sum_positions / sum_weights - transform.origin
-		float_force = Vector3.UP * float_diff * float_volume / mass * fluid_area.density * 1000.0 * gravity_scale
+		float_force = (
+			Vector3.UP
+			* float_diff
+			* float_volume
+			/ mass
+			* fluid_area.density
+			* 1000.0
+			* gravity_scale
+		)
 
 
 func add_collision_shape(collision: CollisionShape3D) -> void:
@@ -72,21 +81,28 @@ func add_collision_shape(collision: CollisionShape3D) -> void:
 	if shape is BoxShape3D:
 		var extent: Vector3 = shape.size * 0.5
 		add_floater(collision.transform * Vector3(-extent.x, 0.0, -extent.z))
-		add_floater(collision.transform * Vector3(-extent.x, 0.0,  extent.z))
-		add_floater(collision.transform * Vector3( extent.x, 0.0, -extent.z))
-		add_floater(collision.transform * Vector3( extent.x, 0.0,  extent.z))
+		add_floater(collision.transform * Vector3(-extent.x, 0.0, extent.z))
+		add_floater(collision.transform * Vector3(extent.x, 0.0, -extent.z))
+		add_floater(collision.transform * Vector3(extent.x, 0.0, extent.z))
 		volume += shape.size.x * shape.size.y * shape.size.z
 	elif shape is SphereShape3D:
 		add_floater(collision.position, shape.radius)
 		volume += (4.0 / 3.0) * PI * pow(shape.radius, 3.0)
 	elif shape is CylinderShape3D:
-		add_floater(collision.transform * Vector3(0.0, -shape.height * 0.5 + shape.radius, 0.0), shape.radius)
-		add_floater(collision.transform * Vector3(0.0, +shape.height * 0.5 - shape.radius, 0.0), shape.radius)
+		add_floater(
+			collision.transform * Vector3(0.0, -shape.height * 0.5 + shape.radius, 0.0),
+			shape.radius
+		)
+		add_floater(
+			collision.transform * Vector3(0.0, shape.height * 0.5 - shape.radius, 0.0), shape.radius
+		)
 		volume += PI * pow(shape.radius, 2.0) * shape.height
 	elif shape is CapsuleShape3D:
 		add_floater(collision.transform * Vector3(0.0, -shape.height * 0.5, 0.0), shape.radius)
-		add_floater(collision.transform * Vector3(0.0, +shape.height * 0.5, 0.0), shape.radius)
-		volume += (4.0 / 3.0) * PI * pow(shape.radius, 3.0) + PI * pow(shape.radius, 2.0) * shape.height
+		add_floater(collision.transform * Vector3(0.0, shape.height * 0.5, 0.0), shape.radius)
+		volume += (
+			(4.0 / 3.0) * PI * pow(shape.radius, 3.0) + PI * pow(shape.radius, 2.0) * shape.height
+		)
 
 
 func add_floater(position: Vector3, radius: float = 0.0) -> void:

@@ -3,15 +3,14 @@ extends Resource
 
 ## Set of authored Persist IDs captured at level entry. Null denotes a pre-manifest save.
 @export_storage var known_persist_ids: Variant
-@export var saved_nodes : Array
-@export var saved_states : Array
+@export var saved_nodes: Array
+@export var saved_states: Array
 ## Element states (CogitoProperties, CogitoElementArea, CogitoActorElements) of the scene.
 ## Entries: {"cogito_id", "path", "data"}, see CogitoSceneManager.get_element_state_key().
-@export var saved_element_states : Array
+@export var saved_element_states: Array
 ## Nodes destroyed during play that aren't Persist nodes (e.g. burned out with BurnOutResult.DESTROY).
 ## Entries: {"cogito_id", "path"}. They get freed again when the scene state loads.
-@export var saved_destroyed_nodes : Array
-
+@export var saved_destroyed_nodes: Array
 
 ## Current and maximum values for scene components, including those on static objects.
 @export var saved_attribute_states: Array[Dictionary] = []
@@ -44,7 +43,9 @@ func capture_attributes(tree: SceneTree, context: Node = null) -> void:
 
 func restore_attributes(context: Node = null) -> void:
 	for entry in saved_attribute_states:
-		var attribute := CogitoSceneManager.find_element_state_node(entry, context) as CogitoAttribute
+		var attribute := (
+			CogitoSceneManager.find_element_state_node(entry, context) as CogitoAttribute
+		)
 		if attribute:
 			attribute.restore_attribute(entry.get("value", attribute.value_current), entry.max)
 
@@ -66,4 +67,6 @@ func add_state_data_to_array(state_data):
 
 
 func write_state(slot: String, level_name: String) -> Error:
-	return CogitoSceneManager.write_state_resource(self, CogitoSceneManager.scene_file(slot, level_name))
+	return CogitoSceneManager.write_state_resource(
+		self, CogitoSceneManager.scene_file(slot, level_name)
+	)

@@ -9,7 +9,8 @@ var carried_object = null:  # Used for carryable handling.
 	set = _set_carried_object
 
 var is_carrying: bool:
-	get: return carried_object != null
+	get:
+		return carried_object != null
 
 
 func start_carrying(_carried_object):
@@ -19,7 +20,7 @@ func start_carrying(_carried_object):
 func stop_carrying():
 	carried_object = null
 	if pic.is_inside_tree():
-		pic.targeting.rebuild_interaction_prompts() # Ensures the drop prompt gets deleted
+		pic.targeting.rebuild_interaction_prompts()  # Ensures the drop prompt gets deleted
 
 
 func get_carryable_destination_point(distance_offset: float) -> Vector3:
@@ -35,10 +36,13 @@ func get_carryable_destination_point(distance_offset: float) -> Vector3:
 	var carried_object_parent = carried_object.get_parent()
 	if carried_object_parent and carried_object_parent.has_method("get_aabb"):
 		var aabb = carried_object.get_parent().get_aabb()
-		var biggest_dimension = max(aabb.size.x,max(aabb.size.y, aabb.size.z))
+		var biggest_dimension = max(aabb.size.x, max(aabb.size.y, aabb.size.z))
 		safe_distance_offset = biggest_dimension * 0.5 + look_down_factor
 
-	var destination_point = pic.carryable_position.global_position + (distance_offset + safe_distance_offset) * looking_vector
+	var destination_point = (
+		pic.carryable_position.global_position
+		+ (distance_offset + safe_distance_offset) * looking_vector
+	)
 
 	if pic.network_interactions:
 		return pic.network_interactions.get_parent().carry.clamp_anchor(
@@ -48,7 +52,10 @@ func get_carryable_destination_point(distance_offset: float) -> Vector3:
 	if interaction_raycast.is_colliding():
 		var collision_point = interaction_raycast.get_collision_point()
 
-		if interaction_raycast.global_position.distance_squared_to(destination_point) < interaction_raycast.global_position.distance_squared_to(collision_point):
+		if (
+			interaction_raycast.global_position.distance_squared_to(destination_point)
+			< interaction_raycast.global_position.distance_squared_to(collision_point)
+		):
 			return destination_point
 		else:
 			return collision_point

@@ -1,13 +1,14 @@
 class_name HoldInteraction
 extends InteractionComponent
 
-signal is_being_held(time_left:float, delta_time: float)
+signal is_being_held(time_left: float, delta_time: float)
 
-@export var hold_time : float = 3.0
+@export var hold_time: float = 3.0
 
-@onready var parent_node = get_parent() #Grabbing reference to door
+@onready var parent_node = get_parent()  #Grabbing reference to door
 
 var player_interaction_component
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -18,7 +19,7 @@ func _ready() -> void:
 func interact(_player_interaction_component):
 	was_interacted_with.emit(interaction_text, input_map_action)
 	player_interaction_component = _player_interaction_component
-	
+
 	var hud = _player_interaction_component.get_hud()
 	if !hud.is_holding():
 		hud.start_hold(self)
@@ -38,5 +39,7 @@ func perform_hold_action(_player_interaction_component: PlayerInteractionCompone
 	parent_node.interact(_player_interaction_component)
 
 
-func get_actions(_player_interaction_component: PlayerInteractionComponent) -> Array[CogitoInteractionAction]:
+func get_actions(
+	_player_interaction_component: PlayerInteractionComponent
+) -> Array[CogitoInteractionAction]:
 	return [CogitoInteractionAction.new(interaction_text, self, perform_hold_action, !is_disabled)]

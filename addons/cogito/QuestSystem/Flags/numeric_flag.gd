@@ -17,6 +17,7 @@ enum Op {
 @export var should_be: Op = Op.GREATER_OR_EQL
 @export var expected: int
 
+
 ## Check the flag matches the expected parameters
 func check(flags: Dictionary) -> bool:
 	if not flags.has(flag_name):

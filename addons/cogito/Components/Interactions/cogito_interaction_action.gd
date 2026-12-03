@@ -7,19 +7,22 @@ extends RefCounted
 ## Stable key within the component, independent of translation and UI order.
 var action_id: StringName
 ## Text to show for the action, like the interaction prompt.
-var text : String
+var text: String
 ## The component the action belongs to.
-var component : InteractionComponent
+var component: InteractionComponent
 ## False if the action can't be done right now, for example unlocking a door without its key.
-var enabled : bool
+var enabled: bool
 
 # Called with the PlayerInteractionComponent.
-var _perform : Callable
+var _perform: Callable
 
 
 func _init(
-	action_text: String, action_component: InteractionComponent, perform_callable: Callable,
-	is_enabled: bool = true, key: StringName = &""
+	action_text: String,
+	action_component: InteractionComponent,
+	perform_callable: Callable,
+	is_enabled: bool = true,
+	key: StringName = &""
 ) -> void:
 	action_id = key
 	if action_id.is_empty() and action_component:

@@ -5,8 +5,14 @@ class_name MultiFlagGroup
 
 @export var flags: Array[CogitoFlag]
 
+
 func get_flag_names() -> Array[String]:
-	return flags.map(func(x): if x is NumericFlag or x is BooleanFlag: return x.flag_name)
+	var names: Array[String] = []
+	for flag in flags:
+		if flag is NumericFlag or flag is BooleanFlag:
+			names.append(flag.flag_name)
+	return names
+
 
 ## Returns all numeric flags to be used for an objective description
 func get_numeric_descriptions(quest_flags: Dictionary) -> Array[String]:
@@ -15,8 +21,11 @@ func get_numeric_descriptions(quest_flags: Dictionary) -> Array[String]:
 		if flag is NumericFlag:
 			var current_value = quest_flags.get(flag.flag_name, 0)
 			var flag_data = flag as NumericFlag
-			descriptions.append(flag.specific_objective_text + "(%s / %s)" % [current_value, flag_data.expected])
+			descriptions.append(
+				flag.specific_objective_text + "(%s / %s)" % [current_value, flag_data.expected]
+			)
 	return descriptions
+
 
 ## Test each flag in the group as an AND expression. If one expression fails, the entire group fails.
 func meets_criteria(quest_flags: Dictionary) -> bool:

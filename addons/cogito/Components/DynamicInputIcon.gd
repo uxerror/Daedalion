@@ -2,21 +2,21 @@ extends Sprite2D
 class_name DynamicInputIcon
 
 ## Name of action as called in the Input Map
-@export var action_name : String
+@export var action_name: String
 ## Spritesheet of gamepad icons, this is currently applied to all gamepads (no matter if PS, Xbox, Switch, generic)
-@export var gamepad_icons : Texture2D
+@export var gamepad_icons: Texture2D
 ## Spritesheet of keyboard icons
-@export var keyboard_icons : Texture2D
+@export var keyboard_icons: Texture2D
 ## Spritesheet for Xbox gamepad icons
-@export var xbox_icons : Texture2D
+@export var xbox_icons: Texture2D
 ## Spritesheet for Playstation gamepad icons
-@export var playstation_icons : Texture2D
+@export var playstation_icons: Texture2D
 ## Spritesheet for Steam Deck gamepad icons
-@export var steam_deck_icons : Texture2D
+@export var steam_deck_icons: Texture2D
 ## Spritesheet for Nintendo Switch gamepad icons
-@export var switch_icons : Texture2D
+@export var switch_icons: Texture2D
 
-enum InputIconType{
+enum InputIconType {
 	DYNAMIC,
 	DYNAMIC_GAMEPAD,
 	KBM,
@@ -33,8 +33,8 @@ var device_index
 
 func _ready():
 	InputHelper.device_changed.connect(update_device)
-	update_device(InputHelper.device,InputHelper.device_index)
-	
+	update_device(InputHelper.device, InputHelper.device_index)
+
 	InputHelper.keyboard_input_changed.connect(check_for_input_change)
 	InputHelper.joypad_input_changed.connect(check_for_input_change)
 
@@ -45,12 +45,14 @@ func update_device(_device, _device_index):
 	# Rudimentary Steam Deck detection, treating it as an Xbox Controller
 	if _is_steam_deck():
 		device = "steam_deck"
-	
-	update_input_icon.call_deferred() #Calling this deferred as there's been Input Icons that exist before the cfg is loaded.
-	
-	
+
+	update_input_icon.call_deferred()  #Calling this deferred as there's been Input Icons that exist before the cfg is loaded.
+
+
 func update_input_icon():
-	CogitoGlobals.debug_log(true,"DynamicInputIcon.gd","update_input_icon() called. current device = " + str(device))
+	CogitoGlobals.debug_log(
+		true, "DynamicInputIcon.gd", "update_input_icon() called. current device = " + str(device)
+	)
 	match input_icon_type:
 		InputIconType.DYNAMIC:
 			update_input_icon_dynamic()
@@ -87,24 +89,29 @@ func update_input_icon_dynamic():
 			update_gamepad_icon(xbox_icons)
 
 
-func update_gamepad_icon(icon_textures:Texture2D = gamepad_icons):
+func update_gamepad_icon(icon_textures: Texture2D = gamepad_icons):
 	hframes = 12
 	vframes = 12
 	set_texture(icon_textures)
-	
+
 	var joypad_input = InputHelper.get_joypad_input_for_action(action_name)
 	if joypad_input is InputEventJoypadButton:
 		frame = joypad_input.button_index
 	elif joypad_input is InputEventJoypadMotion:
 		frame = gamepad_motion_to_frame_index(joypad_input)
 	else:
-		CogitoGlobals.debug_log(true, "DynamicInputIcon.gd", "Action " + action_name + ": No gamepad input map assigned.")
+		CogitoGlobals.debug_log(
+			true,
+			"DynamicInputIcon.gd",
+			"Action " + action_name + ": No gamepad input map assigned."
+		)
 		frame = 140
 		return
 
-func update_icon_kbm(): # Sets the bound action to keyboard and mouse icon
+
+func update_icon_kbm():  # Sets the bound action to keyboard and mouse icon
 	set_texture(keyboard_icons)
-	
+
 	var keyboard_input = InputHelper.get_keyboard_input_for_action(action_name)
 	if keyboard_input is InputEventKey:
 		var keycode: int = maxi(keyboard_input.physical_keycode, keyboard_input.keycode)
@@ -122,10 +129,13 @@ func update_icon_kbm(): # Sets the bound action to keyboard and mouse icon
 			frame = keycode_to_frame_index("Mouse Wheel Up")
 		if keyboard_input.get_button_index() == MOUSE_BUTTON_WHEEL_DOWN:
 			frame = keycode_to_frame_index("Mouse Wheel Down")
-		
-		
+
 	else:
-		CogitoGlobals.debug_log(true, "DynamicInputIcon.gd", "Action " + action_name + ": No primary keyboard/mouse input map assigned.")
+		CogitoGlobals.debug_log(
+			true,
+			"DynamicInputIcon.gd",
+			"Action " + action_name + ": No primary keyboard/mouse input map assigned."
+		)
 		frame = 0
 		return
 
@@ -134,8 +144,10 @@ func _is_steam_deck() -> bool:
 	if RenderingServer.get_rendering_device() == null:
 		print("DynamicInputIcon: ISSUE: No rendering device detected.")
 		return false
-	if RenderingServer.get_rendering_device().get_device_name().contains("RADV VANGOGH") \
-	or OS.get_processor_name().contains("AMD CUSTOM APU 0405"):
+	if (
+		RenderingServer.get_rendering_device().get_device_name().contains("RADV VANGOGH")
+		or OS.get_processor_name().contains("AMD CUSTOM APU 0405")
+	):
 		return true
 	else:
 		return false
@@ -143,29 +155,29 @@ func _is_steam_deck() -> bool:
 
 func gamepad_motion_to_frame_index(joypad_input_motion: InputEventJoypadMotion):
 	match joypad_input_motion.axis:
-		0: # LEFT STICK H AXIS
-			if joypad_input_motion.axis_value > 0: # LEFT STICK RIGHT
+		0:  # LEFT STICK H AXIS
+			if joypad_input_motion.axis_value > 0:  # LEFT STICK RIGHT
 				return 38
-			else: # LEFT STICK LEFT
+			else:  # LEFT STICK LEFT
 				return 37
-		1: # LEFT STICK V AXIS
-			if joypad_input_motion.axis_value < 0: # LEFT STICK UP
+		1:  # LEFT STICK V AXIS
+			if joypad_input_motion.axis_value < 0:  # LEFT STICK UP
 				return 39
-			else: # LEFT STICK DOWN
+			else:  # LEFT STICK DOWN
 				return 40
-		2: # RIGHT STICK H AXIS
-			if joypad_input_motion.axis_value > 0: # RIGHT STICK RIGHT
+		2:  # RIGHT STICK H AXIS
+			if joypad_input_motion.axis_value > 0:  # RIGHT STICK RIGHT
 				return 49
-			else: # RIGHT STICK LEFT
+			else:  # RIGHT STICK LEFT
 				return 50
-		3: # RIGHT STICK V AXIS
-			if joypad_input_motion.axis_value < 0: # RIGHT STICK UP
+		3:  # RIGHT STICK V AXIS
+			if joypad_input_motion.axis_value < 0:  # RIGHT STICK UP
 				return 51
-			else: # RIGHT STICK DOWN
-				return 52 
-		5: # RIGHT TRIGGER
+			else:  # RIGHT STICK DOWN
+				return 52
+		5:  # RIGHT TRIGGER
 			return 34
-		4: # LEFT TRIGGER
+		4:  # LEFT TRIGGER
 			return 35
 		null:
 			return 10
@@ -287,7 +299,7 @@ func keycode_to_frame_index(key_code_string: String) -> int:
 			return 50
 		"^":
 			return 51
-		"\"":
+		'"':
 			return 52
 		"?":
 			return 53
@@ -313,6 +325,6 @@ func keycode_to_frame_index(key_code_string: String) -> int:
 			return 65
 		"Shift":
 			return 66
-		
+
 		_:
 			return -1

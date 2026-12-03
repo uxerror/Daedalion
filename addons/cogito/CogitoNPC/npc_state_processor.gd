@@ -13,7 +13,8 @@ class_name StateProcessor
 ## Reference to the enum definition so you don't have to keep typing CogitoNPC.BehaviourState.XXX
 var behaviours = CogitoNPC.BehaviourState
 
-## Might be the most unhinged method i've ever written. 
+
+## Might be the most unhinged method i've ever written.
 ## In theory this should use reflection to automatically connect signals if they haven't already been added in editor.
 ## Does a check to see if the immediate parent is a StateChartState, if not this is ignored.
 func _ready() -> void:
@@ -45,7 +46,7 @@ func exit_state():
 ## Binds a signal to a callable from a method name
 func bind_to_signal(sig: Signal, callable: Callable):
 	if not sig.is_connected(callable):
-			sig.connect(callable)
+		sig.connect(callable)
 
 
 ## Plays a bark. Passes in a sound that could be null if not configured, so checks a barker exists and sound exists before attempting to play it

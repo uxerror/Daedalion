@@ -30,89 +30,90 @@ signal closed(activated_index: int)
 signal menu_changed(current_set: CogitoQuickslotSet)
 
 ## Shown in the centre while the Back segment is hovered.
-const BACK_TEXT : String = "QUICKSLOT_back"
+const BACK_TEXT: String = "QUICKSLOT_back"
 
 ## Holding this action keeps the wheel open.
-@export var open_action : String = "quickslot_wheel"
+@export var open_action: String = "quickslot_wheel"
 ## If true, releasing open_action activates the hovered slot. If false, confirm_action activates the hovered slot
 ## (the wheel stays open) and releasing open_action only closes the wheel.
-@export var activate_on_release : bool = true
+@export var activate_on_release: bool = true
 ## Enters the hovered submenu / goes back when the Back segment is hovered.
 ## Also activates the hovered slot when activate_on_release is false.
-@export var confirm_action : String = "action_primary"
+@export var confirm_action: String = "action_primary"
 ## If true and there is a context_set (the equipped wieldable's set), the wheel opens inside it, Back leads to quickslot_set.
 ## If false, the wheel opens at quickslot_set and the context set is one segment of it.
-@export var open_in_wieldable_set : bool = true
+@export var open_in_wieldable_set: bool = true
 ## Hovering a segment with a submenu, the context set segment or Back for this many seconds (real time) navigates without confirm_action. 0 = off.
-@export var submenu_hover_time : float = 0.0
+@export var submenu_hover_time: float = 0.0
 ## These actions close the wheel and are then passed on, so for example the pause menu or the inventory still open.
-@export var passthrough_actions : Array[String] = ["menu", "inventory"]
+@export var passthrough_actions: Array[String] = ["menu", "inventory"]
 ## Engine.time_scale while the wheel is open. 1 = no slow motion. The previous time scale is restored on close.
-@export_range(0.0, 1.0, 0.01) var time_scale_while_open : float = 1.0
+@export_range(0.0, 1.0, 0.01) var time_scale_while_open: float = 1.0
 
 @export_group("Selection")
 ## Part of the stick range (0-1) in the centre where nothing is hovered.
-@export_range(0.0, 0.95, 0.01) var deadzone : float = 0.35
+@export_range(0.0, 0.95, 0.01) var deadzone: float = 0.35
 ## How far (in pixels of mouse motion) the virtual mouse stick reaches. Lower = more sensitive.
-@export var mouse_stick_radius : float = 120.0
+@export var mouse_stick_radius: float = 120.0
 ## If true, the gamepad keeps the hovered slot when the stick returns to the centre,
 ## so the stick can be let go before releasing open_action. The mouse never does this, move back to the centre to cancel.
-@export var gamepad_keeps_hover : bool = true
+@export var gamepad_keeps_hover: bool = true
 
 @export_group("Look")
 ## Outer radius of the wheel in pixels.
-@export var radius : float = 170.0
+@export var radius: float = 170.0
 ## Width of the slot ring in pixels.
-@export var ring_width : float = 90.0
+@export var ring_width: float = 90.0
 ## Gap between two segments in degrees.
-@export var segment_gap_degrees : float = 2.0
+@export var segment_gap_degrees: float = 2.0
 ## Size of the slot icons in pixels.
-@export var icon_size : float = 48.0
-@export var segment_color : Color = Color(0.101961, 0.101961, 0.101961, 0.784314)
-@export var hovered_color : Color = Color(0.974511, 0.772854, 0.0, 0.35)
-@export var outline_color : Color = Color(0.974511, 0.772854, 0.0, 1.0)
+@export var icon_size: float = 48.0
+@export var segment_color: Color = Color(0.101961, 0.101961, 0.101961, 0.784314)
+@export var hovered_color: Color = Color(0.974511, 0.772854, 0.0, 0.35)
+@export var outline_color: Color = Color(0.974511, 0.772854, 0.0, 1.0)
 ## Fill of the segments drawn by the wheel (Back, the context set segment) and of the submenu marker.
-@export var navigation_color : Color = Color(0.2, 0.2, 0.2, 0.85)
+@export var navigation_color: Color = Color(0.2, 0.2, 0.2, 0.85)
 ## Icon of the Back segment. If empty, an arrow is drawn.
-@export var back_icon : Texture2D
+@export var back_icon: Texture2D
 
 @export_group("Sounds")
 ## Plays when the wheel opens.
-@export var sound_open : AudioStream
+@export var sound_open: AudioStream
 ## Plays when a non-empty slot gets hovered.
-@export var sound_hover : AudioStream
+@export var sound_hover: AudioStream
 ## Plays when the wheel enters a submenu or goes back.
-@export var sound_navigate : AudioStream
+@export var sound_navigate: AudioStream
 
 ## True while the wheel is open.
-var is_open : bool = false
+var is_open: bool = false
 ## The segment that is currently hovered, -1 if none. Segments 0 to current_set.size() - 1 are the slots of current_set,
 ## get_navigation_index() is the Back / context set segment.
-var hovered_index : int = -1
+var hovered_index: int = -1
 ## The set that is shown right now: quickslot_set at the root, otherwise the submenu that was entered last.
-var current_set : CogitoQuickslotSet:
-	get: return _path.back() if !_path.is_empty() else quickslot_set
+var current_set: CogitoQuickslotSet:
+	get:
+		return _path.back() if !_path.is_empty() else quickslot_set
 ## Context passed to CogitoQuickslotSet.activate() (usually the player). Set by CogitoQuickslots when it opens the wheel.
-var activation_context : Object
+var activation_context: Object
 
 # Current direction, length 0-1. Mouse motion accumulates into it, the gamepad stick sets it.
-var _stick : Vector2 = Vector2.ZERO
-var _joy : Vector2 = Vector2.ZERO
-var _joy_device : int = -1
+var _stick: Vector2 = Vector2.ZERO
+var _joy: Vector2 = Vector2.ZERO
+var _joy_device: int = -1
 # After navigating, the gamepad stick has to return to the centre before it hovers again.
-var _joy_needs_recentre : bool = false
+var _joy_needs_recentre: bool = false
 # Submenus entered since opening, below the root (quickslot_set).
-var _path : Array[CogitoQuickslotSet] = []
+var _path: Array[CogitoQuickslotSet] = []
 # The set whose signals are connected (the shown set while open).
-var _shown_set : CogitoQuickslotSet
+var _shown_set: CogitoQuickslotSet
 # Selection of every set shown while open, from before it got shown (or after an activation). Restored on leaving / closing.
-var _selection_before : Dictionary = {}
-var _hover_started_msec : int = 0
-var _time_scale_before_open : float = -1.0
-var _icons : Array[TextureRect] = []
-var _counters : Array[Label] = []
-var _name_label : Label
-var _count_label : Label
+var _selection_before: Dictionary = {}
+var _hover_started_msec: int = 0
+var _time_scale_before_open: float = -1.0
+var _icons: Array[TextureRect] = []
+var _counters: Array[Label] = []
+var _name_label: Label
+var _count_label: Label
 
 
 func _init() -> void:
@@ -153,10 +154,21 @@ func _process(_delta: float) -> void:
 	if !is_open:
 		return
 	# Something else took over input (pause menu, death screen, a keypad...) or the release got lost.
-	if !InputRouter.is_input_active(self) or (open_action != "" and InputMap.has_action(open_action) and !Input.is_action_pressed(open_action)):
+	if (
+		!InputRouter.is_input_active(self)
+		or (
+			open_action != ""
+			and InputMap.has_action(open_action)
+			and !Input.is_action_pressed(open_action)
+		)
+	):
 		close(false)
 		return
-	if submenu_hover_time > 0.0 and _is_hovering_navigation() and Time.get_ticks_msec() - _hover_started_msec >= submenu_hover_time * 1000.0:
+	if (
+		submenu_hover_time > 0.0
+		and _is_hovering_navigation()
+		and Time.get_ticks_msec() - _hover_started_msec >= submenu_hover_time * 1000.0
+	):
 		_navigate_hovered()
 
 
@@ -207,7 +219,16 @@ func open() -> bool:
 	set_process(true)
 	show()
 	CogitoAudio.play_sound(sound_open)
-	CogitoGlobals.debug_log(true, "cogito_quickslot_wheel.gd", "Opened with " + str(get_segment_count()) + " segments, in a submenu: " + str(!_path.is_empty()))
+	CogitoGlobals.debug_log(
+		true,
+		"cogito_quickslot_wheel.gd",
+		(
+			"Opened with "
+			+ str(get_segment_count())
+			+ " segments, in a submenu: "
+			+ str(!_path.is_empty())
+		)
+	)
 	opened.emit()
 	return true
 
@@ -221,7 +242,7 @@ func close(activate: bool = false) -> int:
 	InputRouter.remove(_on_router_input)
 	_restore_time_scale()
 	_return_stick_to_input()
-	var activated_index : int = -1
+	var activated_index: int = -1
 	if activate and _activate_hovered():
 		activated_index = hovered_index
 	# Activated sets keep their new selection (_activate_hovered() stored it), everything else is restored.
@@ -231,7 +252,9 @@ func close(activate: bool = false) -> int:
 	_path.clear()
 	_show_set(null)
 	hide()
-	CogitoGlobals.debug_log(true, "cogito_quickslot_wheel.gd", "Closed, activated slot: " + str(activated_index))
+	CogitoGlobals.debug_log(
+		true, "cogito_quickslot_wheel.gd", "Closed, activated slot: " + str(activated_index)
+	)
 	closed.emit(activated_index)
 	return activated_index
 
@@ -441,7 +464,17 @@ func _on_navigated() -> void:
 	_joy_needs_recentre = _joy.length() > deadzone
 	_show_set(current_set)
 	CogitoAudio.play_sound(sound_navigate)
-	CogitoGlobals.debug_log(true, "cogito_quickslot_wheel.gd", "Showing " + ("the root" if _path.is_empty() else "submenu '" + current_set.display_name + "'") + ", " + str(get_segment_count()) + " segments.")
+	CogitoGlobals.debug_log(
+		true,
+		"cogito_quickslot_wheel.gd",
+		(
+			"Showing "
+			+ ("the root" if _path.is_empty() else "submenu '" + current_set.display_name + "'")
+			+ ", "
+			+ str(get_segment_count())
+			+ " segments."
+		)
+	)
 	menu_changed.emit(current_set)
 
 
@@ -543,7 +576,7 @@ func _display_slot(index: int) -> void:
 	var entry := current_set.get_entry(index)
 	icon.texture = entry.get_icon() if entry else null
 	icon.modulate = Color.WHITE if !entry or entry.is_available() else Color(1, 1, 1, 0.4)
-	var count : int = entry.get_count() if entry else -1
+	var count: int = entry.get_count() if entry else -1
 	counter.text = str(count)
 	counter.visible = count >= 0
 	queue_redraw()
@@ -555,7 +588,9 @@ func _layout() -> void:
 	for i in _icons.size():
 		var icon := _icons[i]
 		icon.size = Vector2(icon_size, icon_size)
-		icon.position = centre + get_slot_direction(i, _icons.size()) * icon_radius - icon.size / 2.0
+		icon.position = (
+			centre + get_slot_direction(i, _icons.size()) * icon_radius - icon.size / 2.0
+		)
 	queue_redraw()
 
 
@@ -570,7 +605,7 @@ func _update_centre() -> void:
 	else:
 		# Nothing hovered: the shown set's name as a title (for example the equipped wieldable's name).
 		_name_label.text = current_set.display_name if current_set else ""
-	var count : int = entry.get_count() if entry else -1
+	var count: int = entry.get_count() if entry else -1
 	_count_label.text = "x" + str(count) if count >= 0 else ""
 	_count_label.visible = count >= 0
 
@@ -592,7 +627,9 @@ func _draw() -> void:
 		var points := _ring_segment(centre, inner_radius, radius, from, to)
 		draw_colored_polygon(points, navigation_color if i == navigation_index else segment_color)
 		if i == back_index and !back_icon:
-			_draw_back_arrow(centre + get_slot_direction(i, slot_count) * (radius - ring_width / 2.0))
+			_draw_back_arrow(
+				centre + get_slot_direction(i, slot_count) * (radius - ring_width / 2.0)
+			)
 		if get_segment_submenu(i):
 			_draw_submenu_marker(centre, mid_angle)
 		if i == hovered_index:
@@ -608,7 +645,14 @@ func _draw_back_arrow(at: Vector2) -> void:
 	var half := icon_size * 0.3
 	var tip := at - Vector2(half, 0.0)
 	draw_line(tip, at + Vector2(half, 0.0), Color.WHITE, 3.0, true)
-	draw_polyline(PackedVector2Array([tip + Vector2(half * 0.6, -half * 0.6), tip, tip + Vector2(half * 0.6, half * 0.6)]), Color.WHITE, 3.0, true)
+	draw_polyline(
+		PackedVector2Array(
+			[tip + Vector2(half * 0.6, -half * 0.6), tip, tip + Vector2(half * 0.6, half * 0.6)]
+		),
+		Color.WHITE,
+		3.0,
+		true
+	)
 
 
 # A small chevron at the outer edge of a slot, pointing outwards: this slot opens a submenu.
@@ -624,7 +668,9 @@ func _draw_submenu_marker(centre: Vector2, angle: float) -> void:
 	draw_polyline(points, outline_color, 1.5, true)
 
 
-func _ring_segment(centre: Vector2, inner: float, outer: float, from: float, to: float) -> PackedVector2Array:
+func _ring_segment(
+	centre: Vector2, inner: float, outer: float, from: float, to: float
+) -> PackedVector2Array:
 	var steps := maxi(ceili((to - from) / deg_to_rad(6.0)), 1)
 	var points := PackedVector2Array()
 	for s in steps + 1:

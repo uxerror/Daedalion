@@ -9,11 +9,11 @@ class_name CogitoSubmenuQuickslotEntry
 ## Activating it does nothing, so releasing the wheel over it or pressing a quickslot key bound to it does nothing.
 
 ## The set this entry opens.
-@export var submenu : CogitoQuickslotSet
+@export var submenu: CogitoQuickslotSet
 ## Icon of this entry. If empty, the submenu's icon is used.
-@export var icon : Texture2D
+@export var icon: Texture2D
 ## Name of this entry. If empty, the submenu's display_name is used.
-@export var display_name : String = ""
+@export var display_name: String = ""
 
 
 func _init(passed_submenu: CogitoQuickslotSet = null) -> void:

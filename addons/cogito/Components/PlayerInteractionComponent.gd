@@ -6,12 +6,14 @@ class_name PlayerInteractionComponent
 # Signals for UI/HUD use
 signal interaction_prompt(interaction_text: String)
 signal hint_prompt(hint_icon: Texture2D, hint_text: String)
-signal updated_wieldable_data(wielded_item: WieldableItemPD, ammo_in_inventory: int, ammo_item: AmmoItemPD)
+signal updated_wieldable_data(
+	wielded_item: WieldableItemPD, ammo_in_inventory: int, ammo_item: AmmoItemPD
+)
 ## Emitted when equipped_wieldable_node changes (equipped, unequipped, swapped, re-equipped after loading). Null if nothing is equipped.
 signal equipped_wieldable_node_changed(wieldable_node: CogitoWieldable)
 # Signals for Interaction raycast system
 signal interactive_object_detected(interaction_nodes: Array[Node])
-signal nothing_detected()
+signal nothing_detected
 signal started_carrying(interaction_node: Node)
 signal update_crosshair(is_visible: bool)
 
@@ -63,7 +65,9 @@ var can_cycle_quickslots: bool = true
 
 func _ready():
 	player = get_parent() as CogitoPlayer
-	cycle_quickslots_interrupt_timer.connect("timeout", Callable(self, "_on_can_cycle_quickslots_timeout"))
+	cycle_quickslots_interrupt_timer.connect(
+		"timeout", Callable(self, "_on_can_cycle_quickslots_timeout")
+	)
 
 
 func exclude_player(rid: RID):
@@ -175,7 +179,11 @@ func start_interaction(action: String) -> void:
 		var seat := targeting.interactable as CogitoSittable
 		if seat and not carrying.is_carrying:
 			var sit: InteractionComponent = seat.BasicInteraction
-			if sit.input_map_action == action and not sit.is_disabled and not _is_interaction_blocked(sit):
+			if (
+				sit.input_map_action == action
+				and not sit.is_disabled
+				and not _is_interaction_blocked(sit)
+			):
 				sit.interact(self)
 		return
 	# if carrying an object, drop it.
@@ -187,11 +195,17 @@ func start_interaction(action: String) -> void:
 				return
 			else:
 				# Allow 'take' input actions for the carried object
-				var carry_parent: CogitoObject = carrying.carried_object.get_parent() as CogitoObject
+				var carry_parent: CogitoObject = (
+					carrying.carried_object.get_parent() as CogitoObject
+				)
 				if carry_parent:
 					for node: InteractionComponent in carry_parent.interaction_nodes:
 						if node.input_map_action == action and not node.is_disabled:
-							if node is PickupComponent or node is BackpackComponent or node is ExtendedPickupInteraction:
+							if (
+								node is PickupComponent
+								or node is BackpackComponent
+								or node is ExtendedPickupInteraction
+							):
 								if !node.ignore_open_gui and get_parent().is_showing_ui:
 									return
 								node.interact(self)
@@ -249,7 +263,10 @@ func perform_action(action: CogitoInteractionAction) -> void:
 	var node := action.component
 	# While carrying, only the carried object's own actions work, like with input actions in start_interaction().
 	if carrying.is_carrying:
-		if !is_instance_valid(carrying.carried_object) or node.get_parent() != carrying.carried_object.get_parent():
+		if (
+			!is_instance_valid(carrying.carried_object)
+			or node.get_parent() != carrying.carried_object.get_parent()
+		):
 			return
 	if _is_interaction_blocked(node):
 		return
@@ -281,6 +298,7 @@ func send_hint(hint_icon: Texture2D, hint_text: String):
 
 #region Interaction contract
 # What interactables may use from the one interacting with them, instead of reaching into the player node.
+
 
 ## Returns the attribute with this name (for example "health" or "stamina"), or null if there is none.
 func get_attribute(attribute_name: String) -> CogitoAttribute:
@@ -316,6 +334,8 @@ func set_mouselook_enabled(is_enabled: bool) -> void:
 ## Node that follows the player's view, for interactables that show 3D content in front of the player (like the lockpick minigame).
 func get_view_anchor() -> Node3D:
 	return player.head
+
+
 #endregion
 
 
@@ -360,56 +380,76 @@ func get_inventory() -> CogitoInventory:
 
 ## @deprecated: Use [code]targeting.interactable[/code] instead.
 var interactable:
-	get: return targeting.interactable
-	set(value): targeting.interactable = value
+	get:
+		return targeting.interactable
+	set(value):
+		targeting.interactable = value
 
 ## @deprecated: Use [code]carrying.carried_object[/code] instead.
 var carried_object:
-	get: return carrying.carried_object
-	set(value): carrying.carried_object = value
+	get:
+		return carrying.carried_object
+	set(value):
+		carrying.carried_object = value
 
 ## @deprecated: Use [code]carrying.is_carrying[/code] instead.
 var is_carrying: bool:
-	get: return carrying.is_carrying
+	get:
+		return carrying.is_carrying
 
 ## @deprecated: Use [code]wieldables.is_changing_wieldables[/code] instead.
 var is_changing_wieldables: bool:
-	get: return wieldables.is_changing_wieldables
-	set(value): wieldables.is_changing_wieldables = value
+	get:
+		return wieldables.is_changing_wieldables
+	set(value):
+		wieldables.is_changing_wieldables = value
 
 ## @deprecated: Use [code]wieldables.equipped_wieldable_item[/code] instead.
 var equipped_wieldable_item: WieldableItemPD:
-	get: return wieldables.equipped_wieldable_item
-	set(value): wieldables.equipped_wieldable_item = value
+	get:
+		return wieldables.equipped_wieldable_item
+	set(value):
+		wieldables.equipped_wieldable_item = value
 
 ## @deprecated: Use [code]wieldables.equipped_wieldable_node[/code] instead.
 var equipped_wieldable_node: CogitoWieldable:
-	get: return wieldables.equipped_wieldable_node
-	set(value): wieldables.equipped_wieldable_node = value
+	get:
+		return wieldables.equipped_wieldable_node
+	set(value):
+		wieldables.equipped_wieldable_node = value
 
 ## @deprecated: Use [code]wieldables.wieldable_was_on[/code] instead.
 var wieldable_was_on: bool:
-	get: return wieldables.wieldable_was_on
-	set(value): wieldables.wieldable_was_on = value
+	get:
+		return wieldables.wieldable_was_on
+	set(value):
+		wieldables.wieldable_was_on = value
 
 ## @deprecated: Use [code]wieldables.is_wielding[/code] instead.
 var is_wielding: bool:
-	get: return wieldables.is_wielding
+	get:
+		return wieldables.is_wielding
 
 ## @deprecated: Use [code]wieldables.wieldable_item_to_auto_equip[/code] instead.
 var wieldable_item_to_auto_equip: WieldableItemPD:
-	get: return wieldables.wieldable_item_to_auto_equip
-	set(value): wieldables.wieldable_item_to_auto_equip = value
+	get:
+		return wieldables.wieldable_item_to_auto_equip
+	set(value):
+		wieldables.wieldable_item_to_auto_equip = value
 
 ## @deprecated: Use [code]wieldables.auto_equip_wieldable_after_carrying[/code] instead.
 var auto_equip_wieldable_after_carrying: bool:
-	get: return wieldables.auto_equip_wieldable_after_carrying
-	set(value): wieldables.auto_equip_wieldable_after_carrying = value
+	get:
+		return wieldables.auto_equip_wieldable_after_carrying
+	set(value):
+		wieldables.auto_equip_wieldable_after_carrying = value
 
 ## @deprecated: Use [code]wieldables.primary_action_held[/code] instead.
 var primary_action_held: bool:
-	get: return wieldables.primary_action_held
-	set(value): wieldables.primary_action_held = value
+	get:
+		return wieldables.primary_action_held
+	set(value):
+		wieldables.primary_action_held = value
 
 
 ## @deprecated: Use [method start_interaction] instead.

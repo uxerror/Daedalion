@@ -9,8 +9,7 @@ signal show_inventory
 signal hide_inventory
 
 ## This sets how far away from the player dropped items appear. 0 = items appear on the tip of the player interaction raycast. Negative values mean closer, positive values mean further away that this.
-@export var item_drop_distance_offset : float = -1
-
+@export var item_drop_distance_offset: float = -1
 
 ## Shows the hold progress for a hold interaction (HoldInteraction, DualInteraction, ExtendedPickupInteraction).
 @abstract func start_hold(hold_interaction: HoldInteraction) -> void
@@ -20,7 +19,8 @@ signal hide_inventory
 ## Opens the inventory interface, or closes it if it is open. Pass a container to show its inventory next to the player's.
 @abstract func toggle_inventory_interface(external_inventory_owner = null)
 ## Opens or closes the inventory interface, optionally with a container's inventory.
-@abstract func set_inventory_visibility(visible: bool, external_inventory: CogitoContainer = null) -> void
+@abstract
+func set_inventory_visibility(visible: bool, external_inventory: CogitoContainer = null) -> void
 ## True while the inventory interface is open.
 @abstract func is_inventory_visible() -> bool
 

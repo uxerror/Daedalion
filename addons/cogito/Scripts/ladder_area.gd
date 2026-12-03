@@ -1,8 +1,9 @@
 extends Area3D
 class_name Ladder
 
-@export var ladder_collision : CollisionObject3D
-var original_process_mode : ProcessMode
+@export var ladder_collision: CollisionObject3D
+var original_process_mode: ProcessMode
+
 
 func _ready():
 	body_shape_entered.connect(_on_body_shape_entered)
@@ -10,15 +11,16 @@ func _ready():
 	if ladder_collision:
 		original_process_mode = ladder_collision.process_mode
 
-func _on_body_shape_entered(_body_rid,body,_body_shape_idx,local_shape_idx):
+
+func _on_body_shape_entered(_body_rid, body, _body_shape_idx, local_shape_idx):
 	if body is CogitoPlayerAdvanced and body.uses_volume_queries():
 		return
 	if body is CogitoPlayer:
 		var local_shape_owner = shape_find_owner(local_shape_idx)
 		var local_shape_node = shape_owner_get_owner(local_shape_owner) as CollisionShape3D
-		
+
 		var ladderDir := outward(local_shape_node)
-		body.enter_ladder(local_shape_node,ladderDir)
+		body.enter_ladder(local_shape_node, ladderDir)
 		if body.on_ladder and ladder_collision:
 			original_process_mode = ladder_collision.process_mode
 			#ladder_collision.process_mode = Node.PROCESS_MODE_DISABLED

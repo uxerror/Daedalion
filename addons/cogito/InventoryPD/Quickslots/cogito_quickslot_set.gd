@@ -12,11 +12,11 @@ signal selection_changed(index: int)
 signal slot_activated(index: int, entry: CogitoQuickslotEntry)
 
 ## Name of this set, views can show it as a title (the quickslot wheel shows it while nothing is hovered).
-@export var display_name : String = ""
+@export var display_name: String = ""
 ## Icon of this set, for example on the quickslot wheel segment that opens it (see CogitoSubmenuQuickslotEntry).
-@export var icon : Texture2D
+@export var icon: Texture2D
 ## The entries of this set, one per slot. Empty slots are null.
-@export var entries : Array[CogitoQuickslotEntry] = []:
+@export var entries: Array[CogitoQuickslotEntry] = []:
 	set(value):
 		var old_entries := entries
 		entries = value
@@ -30,7 +30,7 @@ signal slot_activated(index: int, entry: CogitoQuickslotEntry)
 			select(-1)
 
 ## Index of the selected slot, -1 if nothing is selected.
-var selected_index : int = -1
+var selected_index: int = -1
 
 
 ## Returns the number of slots.
@@ -64,7 +64,9 @@ func get_entry(index: int) -> CogitoQuickslotEntry:
 ## Puts an entry into a slot (replacing what was in it). Binding null empties the slot.
 func bind(index: int, entry: CogitoQuickslotEntry) -> void:
 	if index < 0 or index >= entries.size():
-		CogitoGlobals.debug_log(true, "cogito_quickslot_set.gd", "bind(): index " + str(index) + " is out of range.")
+		CogitoGlobals.debug_log(
+			true, "cogito_quickslot_set.gd", "bind(): index " + str(index) + " is out of range."
+		)
 		return
 	var old_entry := entries[index]
 	entries[index] = entry
@@ -89,7 +91,7 @@ func clear() -> void:
 ## Returns the indexes of all non-empty slots whose entry passes the filter.
 ## The filter is an optional Callable(entry: CogitoQuickslotEntry) -> bool.
 func find_indexes(filter: Callable = Callable()) -> Array[int]:
-	var result : Array[int] = []
+	var result: Array[int] = []
 	for i in entries.size():
 		if _matches(i, filter):
 			result.append(i)
@@ -186,7 +188,11 @@ func _on_entry_changed(entry: CogitoQuickslotEntry) -> void:
 		if entries[i] != entry:
 			continue
 		if entry.is_expired():
-			CogitoGlobals.debug_log(true, "cogito_quickslot_set.gd", "Entry in slot " + str(i) + " expired, unbinding it.")
+			CogitoGlobals.debug_log(
+				true,
+				"cogito_quickslot_set.gd",
+				"Entry in slot " + str(i) + " expired, unbinding it."
+			)
 			unbind(i)
 		else:
 			slot_changed.emit(i)

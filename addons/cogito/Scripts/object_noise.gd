@@ -24,6 +24,7 @@ var source_id := ""
 var collider: CollisionShape3D
 var debug_mesh: MeshInstance3D
 
+
 func _init(spawn_debug_shape: bool):
 	self.spawn_debug_shape = spawn_debug_shape
 
@@ -36,23 +37,25 @@ func _ready() -> void:
 	self.set_collision_layer_value(1, false)
 	self.set_collision_layer_value(10, true)
 	add_child(collider)
-	
+
 	if spawn_debug_shape:
 		debug_mesh = MeshInstance3D.new()
 		debug_mesh.mesh = SphereMesh.new()
 		debug_mesh.mesh.radius = magnitude
-		debug_mesh.mesh.height = magnitude*2
+		debug_mesh.mesh.height = magnitude * 2
 		var mat = StandardMaterial3D.new()
 		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.albedo_color = Color(1,0,0,0.5)
+		mat.albedo_color = Color(1, 0, 0, 0.5)
 		debug_mesh.material_override = mat
 		add_child(debug_mesh)
-		
+
 	fire_off_noise()
 
 
 ## Sets the parameters of the noise like type, size, duration and audio layer.
-func set_parameters(noise_type: NoiseType, noise_size: float, noise_duration: float, noise_layer: int):
+func set_parameters(
+	noise_type: NoiseType, noise_size: float, noise_duration: float, noise_layer: int
+):
 	self.noise_type = noise_type
 	self.magnitude = noise_size
 	self.noise_duration = noise_duration
@@ -63,7 +66,9 @@ func set_parameters(noise_type: NoiseType, noise_size: float, noise_duration: fl
 func fire_off_noise():
 	var tween = create_tween()
 	if debug_mesh:
-		tween.tween_property(debug_mesh, "material_override:albedo_color", Color(1,0,0,0), noise_duration)
-		
+		tween.tween_property(
+			debug_mesh, "material_override:albedo_color", Color(1, 0, 0, 0), noise_duration
+		)
+
 	tween.tween_callback(func(): self.queue_free())
 	pass

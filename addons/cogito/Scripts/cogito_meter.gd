@@ -5,34 +5,33 @@ extends Node3D
 signal value_changed
 ## Publishes the authoritative value online.
 signal net_changed(event: StringName)
-signal value_changed_normalized(val_normalized:float)
+signal value_changed_normalized(val_normalized: float)
 signal maximum_reached
 signal minimum_reached
 
 @export_group("Display Settings")
-@export var display_label : Label3D
+@export var display_label: Label3D
 
 @export_group("Value Settings")
-@export var start_value : float = 0
-@export var val_min : float = 0
-@export var val_max : float = 100
-@export var prefix : String
-@export var suffix : String
-@export var change_increment : float = 1.0
+@export var start_value: float = 0
+@export var val_min: float = 0
+@export var val_max: float = 100
+@export var prefix: String
+@export var suffix: String
+@export var change_increment: float = 1.0
 
 enum MeterEvent {
-  None,
-  MaxValReached,
-  MinValReached,
+	None,
+	MaxValReached,
+	MinValReached,
 }
 
 @export_group("Event Settings")
-@export var meter_event : MeterEvent = MeterEvent.None
-@export var destroy_on_event : Array[Node3D]
-@export var sound_on_event : AudioStream
+@export var meter_event: MeterEvent = MeterEvent.None
+@export var destroy_on_event: Array[Node3D]
+@export var sound_on_event: AudioStream
 
-
-var current_value : float:
+var current_value: float:
 	set(value):
 		current_value = value
 		if current_value > val_max:
@@ -40,7 +39,8 @@ var current_value : float:
 		elif current_value < val_min:
 			current_value = val_min
 
-var previous_value : float
+var previous_value: float
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
@@ -50,19 +50,19 @@ func _ready() -> void:
 	update_display_label()
 
 
-func change_value(change:float) -> void:
+func change_value(change: float) -> void:
 	previous_value = current_value
 	current_value = current_value + change
-	
+
 	# Only update if value has actually changed.
 	if current_value == previous_value:
 		return
-	
+
 	value_changed.emit()
-	
-	var normalized_value : float = (current_value - val_min) / (val_max - val_min)
+
+	var normalized_value: float = (current_value - val_min) / (val_max - val_min)
 	value_changed_normalized.emit(normalized_value)
-	
+
 	if current_value == val_min:
 		minimum_reached.emit()
 		if meter_event == MeterEvent.MinValReached:
@@ -71,7 +71,7 @@ func change_value(change:float) -> void:
 		maximum_reached.emit()
 		if meter_event == MeterEvent.MaxValReached:
 			trigger_event_actions()
-	
+
 	update_display_label()
 	if has_meta(&"cogito_net_world"):
 		net_changed.emit(&"value")
@@ -80,6 +80,7 @@ func change_value(change:float) -> void:
 func increase_value() -> void:
 	change_value(change_increment)
 
+
 func decrease_value() -> void:
 	change_value(change_increment * -1)
 
@@ -87,7 +88,7 @@ func decrease_value() -> void:
 func update_display_label() -> void:
 	if !display_label:
 		return
-	
+
 	display_label.text = prefix + str(current_value) + suffix
 
 
@@ -117,14 +118,13 @@ func set_state():
 
 func save():
 	var state_dict = {
-		"node_path" : self.get_path(),
-		"current_value" : current_value,
-		"pos_x" : position.x,
-		"pos_y" : position.y,
-		"pos_z" : position.z,
-		"rot_x" : rotation.x,
-		"rot_y" : rotation.y,
-		"rot_z" : rotation.z,
-		
+		"node_path": self.get_path(),
+		"current_value": current_value,
+		"pos_x": position.x,
+		"pos_y": position.y,
+		"pos_z": position.z,
+		"rot_x": rotation.x,
+		"rot_y": rotation.y,
+		"rot_z": rotation.z,
 	}
 	return state_dict

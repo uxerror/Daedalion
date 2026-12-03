@@ -1,7 +1,7 @@
 extends Area3D
 
 signal net_changed(event: StringName)
-signal apply_attribute_effect()
+signal apply_attribute_effect
 
 ## Enter the player attribute that is effected within the zone.
 @export var player_attribute: String
@@ -31,7 +31,10 @@ func _ready() -> void:
 
 
 func _on_body_entered(body: Node3D) -> void:
-	if not body is CogitoPlayer or (body.network_movement_only and not body.multiplayer.is_server()):
+	if (
+		not body is CogitoPlayer
+		or (body.network_movement_only and not body.multiplayer.is_server())
+	):
 		return
 	if _occupants.has(body):
 		return

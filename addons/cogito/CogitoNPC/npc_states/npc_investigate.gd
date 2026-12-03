@@ -3,6 +3,7 @@ extends StateProcessor
 var attention_spot: Sprite3D
 @export var investigate_bark: AudioStream
 
+
 func _on_investigate_state_entered() -> void:
 	super.enter_state()
 	state_chart.send_event("ubody_raise_weapon")

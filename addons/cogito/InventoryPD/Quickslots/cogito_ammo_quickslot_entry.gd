@@ -11,14 +11,14 @@ class_name CogitoAmmoQuickslotEntry
 
 ## The wieldable item whose ammo type this entry switches to. Held weakly: the item caches the set holding this entry,
 ## a strong reference back would keep the item alive forever (reference cycle).
-var item : WieldableItemPD:
+var item: WieldableItemPD:
 	get:
 		return _item_ref.get_ref() as WieldableItemPD if _item_ref else null
 	set(value):
 		_item_ref = weakref(value) if value else null
-var _item_ref : WeakRef
+var _item_ref: WeakRef
 ## Index into item.ammo_types.
-var ammo_index : int = -1
+var ammo_index: int = -1
 
 
 func _init(passed_item: WieldableItemPD = null, passed_ammo_index: int = -1) -> void:
@@ -104,23 +104,39 @@ func _request_ammo(pic: PlayerInteractionComponent) -> bool:
 
 ## The wieldable node of item if the player has it equipped, otherwise null.
 func get_equipped_wieldable(pic: PlayerInteractionComponent) -> CogitoWieldable:
-	var wieldable : CogitoWieldable = pic.equipped_wieldable_node
-	if pic.equipped_wieldable_item != item or !is_instance_valid(wieldable) or wieldable.item_reference != item:
+	var wieldable: CogitoWieldable = pic.equipped_wieldable_node
+	if (
+		pic.equipped_wieldable_item != item
+		or !is_instance_valid(wieldable)
+		or wieldable.item_reference != item
+	):
 		return null
 	return wieldable
 
 
 func _equip_with_this_ammo(pic: PlayerInteractionComponent) -> bool:
-	var inventory : CogitoInventory = pic.get_inventory()
+	var inventory: CogitoInventory = pic.get_inventory()
 	var slot := _find_item_slot(inventory)
 	# Checked before switching anything, so a refused equip doesn't leave the ammo switched (same rules as WieldableItemPD.use()).
 	if !slot:
-		CogitoGlobals.debug_log(true, "cogito_ammo_quickslot_entry.gd", item.name + " is not in the player inventory, can't equip it.")
+		CogitoGlobals.debug_log(
+			true,
+			"cogito_ammo_quickslot_entry.gd",
+			item.name + " is not in the player inventory, can't equip it."
+		)
 		return false
 	if pic.is_changing_wieldables or item.is_being_wielded:
-		CogitoGlobals.debug_log(true, "cogito_ammo_quickslot_entry.gd", "Wieldables are changing, not equipping " + item.name + ".")
+		CogitoGlobals.debug_log(
+			true,
+			"cogito_ammo_quickslot_entry.gd",
+			"Wieldables are changing, not equipping " + item.name + "."
+		)
 		return false
-	if pic.carried_object != null and !pic.carried_object.is_carryable_while_wielding and pic.is_wielding:
+	if (
+		pic.carried_object != null
+		and !pic.carried_object.is_carryable_while_wielding
+		and pic.is_wielding
+	):
 		pic.send_hint(null, "Can't equip item while carrying.")
 		return false
 	item.player_interaction_component = pic
@@ -129,7 +145,11 @@ func _equip_with_this_ammo(pic: PlayerInteractionComponent) -> bool:
 		if !item.switch_to_ammo_type(ammo_index):
 			return false
 		switched = true
-	CogitoGlobals.debug_log(true, "cogito_ammo_quickslot_entry.gd", "Equipping " + item.name + " with ammo type " + str(ammo_index) + ".")
+	CogitoGlobals.debug_log(
+		true,
+		"cogito_ammo_quickslot_entry.gd",
+		"Equipping " + item.name + " with ammo type " + str(ammo_index) + "."
+	)
 	# The same path as the item's quickslot (CogitoItemQuickslotEntry), the item builds its node with current_ammo_type.
 	inventory.use_slot_data(slot.origin_index)
 	if switched:
@@ -149,7 +169,7 @@ func _find_item_slot(inventory: CogitoInventory) -> InventorySlotPD:
 
 
 func _get_player_interaction_component(context: Object) -> PlayerInteractionComponent:
-	var pic : PlayerInteractionComponent = null
+	var pic: PlayerInteractionComponent = null
 	if is_instance_valid(context):
 		pic = context.get("player_interaction_component") as PlayerInteractionComponent
 	if !pic and is_instance_valid(item.player_interaction_component):
@@ -159,13 +179,19 @@ func _get_player_interaction_component(context: Object) -> PlayerInteractionComp
 
 # Waits until the equip is done (the equip animation blocks reloading), then reloads.
 # Gives up if the item gets put away or replaced in the meantime.
-static func _reload_when_equipped(equipped_item: WieldableItemPD, pic: PlayerInteractionComponent) -> void:
+static func _reload_when_equipped(
+	equipped_item: WieldableItemPD, pic: PlayerInteractionComponent
+) -> void:
 	if !pic.is_inside_tree():
 		return
 	var tree := pic.get_tree()
 	while is_instance_valid(pic) and equipped_item.is_being_wielded:
-		var wieldable : CogitoWieldable = pic.equipped_wieldable_node
-		if !pic.is_changing_wieldables and is_instance_valid(wieldable) and pic.equipped_wieldable_item == equipped_item:
+		var wieldable: CogitoWieldable = pic.equipped_wieldable_node
+		if (
+			!pic.is_changing_wieldables
+			and is_instance_valid(wieldable)
+			and pic.equipped_wieldable_item == equipped_item
+		):
 			if !wieldable.animation_player or !wieldable.animation_player.is_playing():
 				wieldable.reload()
 				return

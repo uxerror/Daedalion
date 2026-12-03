@@ -3,12 +3,7 @@
 extends Resource
 class_name CogitoQuest
 
-enum QuestState {
-	NotStarted,
-	Active,
-	Completed,
-	Failed
-}
+enum QuestState { NotStarted, Active, Completed, Failed }
 
 enum Scope { SHARED, PERSONAL }
 
@@ -57,6 +52,7 @@ enum Scope { SHARED, PERSONAL }
 # Audio played when the quest fails
 @export var audio_on_fail: AudioStream
 
+
 # Starts the quest
 # Parameter _mute: if true, doesn't play start audio
 func start(_mute: bool = false) -> void:
@@ -67,13 +63,12 @@ func start(_mute: bool = false) -> void:
 	# Play start audio if available and not muted
 	if audio_on_start and not _mute:
 		CogitoAudio.play_sound(audio_on_start)
-	
+
 	# Set description to active state
 	quest_description = quest_description_active
-	
+
 	# Set the quest state to Active, wipe the flags
 	quest_state = QuestState.Active
-
 
 
 # Updates the quest by updating each associated objective against the world state
@@ -91,34 +86,38 @@ func evaluate(world_state: Dictionary, context: CogitoQuestContext) -> QuestStat
 	# Do not update the quest if the state is completed or inactive
 	if quest_state == QuestState.Completed or quest_state == QuestState.NotStarted:
 		return quest_state
-	
+
 	# Shorthand enum (please godot allow aliases)
 	var cq = CogitoQuestObjective.ObjectiveState
-	
+
 	# Assume quest will complete on update
 	var set_quest_state = QuestState.Completed
-	
+
 	# Update all quest objectives based on new world flags
-	var previous_objective_state: CogitoQuestObjective.ObjectiveState = CogitoQuestObjective.ObjectiveState.Active
+	var previous_objective_state: CogitoQuestObjective.ObjectiveState = (
+		CogitoQuestObjective.ObjectiveState.Active
+	)
 	for objective in quest_objectives:
 		var previous_done: bool = previous_objective_state == cq.Completed
 		var objective_state := (
 			objective.evaluate(world_state, previous_done, context)
-			if context else objective.update(world_state, previous_done)
+			if context
+			else objective.update(world_state, previous_done)
 		)
-		
+
 		# Fail the quest if the objective fails and is required
 		if objective.required_to_complete and objective_state == cq.Failed:
 			set_quest_state = QuestState.Failed
 			break
 		elif objective.required_to_complete and objective_state != cq.Completed:
 			set_quest_state = QuestState.Active
-			
+
 		# Store objective state for use in unhiding the next objective if boolean is set
 		previous_objective_state = objective_state
-	
+
 	quest_state = set_quest_state
 	return quest_state
+
 
 # Completes the quest
 # Parameter _mute: if true, doesn't play completion audio
@@ -130,10 +129,11 @@ func complete(_mute: bool = false) -> void:
 	# Play completion audio if available and not muted
 	if audio_on_complete and not _mute:
 		CogitoAudio.play_sound(audio_on_complete)
-	
+
 	# Update description to completed state
 	quest_state = QuestState.Completed
 	quest_description = quest_description_completed
+
 
 # Marks the quest as failed
 # Parameter _mute: if true, doesn't play failure audio
@@ -145,11 +145,12 @@ func failed(_mute: bool = false) -> void:
 	# Play failure audio if available and not muted
 	if audio_on_fail and not _mute:
 		CogitoAudio.play_sound(audio_on_fail)
-	
+
 	# Update description to failed state
 	quest_state = QuestState.Failed
 	quest_description = quest_description_failed
-	
+
+
 # Standalone objective assets have stable resource references. Built-in objectives use
 # their authored ID, with occurrence order disambiguating duplicate IDs within a quest.
 func _objective_key(objective: CogitoQuestObjective, occurrences: Dictionary) -> Variant:
@@ -182,7 +183,9 @@ func restore_objectives(states: Dictionary, flags: Dictionary) -> void:
 		else:
 			# Legacy snapshot or newly added objective. Only refresh the objective.
 			objective.update(flags, previous_completed)
-		previous_completed = objective.objective_state == CogitoQuestObjective.ObjectiveState.Completed
+		previous_completed = (
+			objective.objective_state == CogitoQuestObjective.ObjectiveState.Completed
+		)
 
 
 func get_all_flag_names() -> Array[String]:

@@ -2,12 +2,7 @@
 extends Resource
 class_name CogitoQuestObjective
 
-enum ObjectiveState {
-	Completed,
-	Failed,
-	Active,
-	Hidden
-}
+enum ObjectiveState { Completed, Failed, Active, Hidden }
 
 @export var objective_id: int
 
@@ -24,12 +19,13 @@ enum ObjectiveState {
 @export var completion_flags: Array[CogitoFlagGroup] = []
 
 ## World Flag group needed in quest to fail the objective
-@export var failure_flags:  Array[CogitoFlagGroup] = []
+@export var failure_flags: Array[CogitoFlagGroup] = []
 
 ## World Flags group needed to reveal the objective
-@export var reveal_flags:  Array[CogitoFlagGroup] = []
+@export var reveal_flags: Array[CogitoFlagGroup] = []
 ## If true, reveals the objective when the previous ones is completed
 @export var reveal_on_completion_of_previous_objective: bool = false
+
 
 func get_all_flag_names() -> Array[String]:
 	var names: Array[String] = []
@@ -41,12 +37,16 @@ func get_all_flag_names() -> Array[String]:
 		names.append_array(group.get_flag_names())
 	return names
 
+
 func get_description(flags: Dictionary) -> String:
 	var numeric_descs = ""
 	for flag in completion_flags:
 		for num in flag.get_numeric_descriptions(flags):
 			numeric_descs += "\n%s" % num if len(num) > 0 else ""
-	return tr(objective_description) + " [%s]" % ObjectiveState.keys()[objective_state] + numeric_descs
+	return (
+		tr(objective_description) + " [%s]" % ObjectiveState.keys()[objective_state] + numeric_descs
+	)
+
 
 func update(flags: Dictionary, previous_objective_completed: bool) -> ObjectiveState:
 	return evaluate(flags, previous_objective_completed, null)
@@ -66,11 +66,11 @@ func evaluate(
 			for group in reveal_flags:
 				if _matches(group, flags, context):
 					objective_state = ObjectiveState.Active
-	
+
 	for group in completion_flags:
 		if _matches(group, flags, context):
 			objective_state = ObjectiveState.Completed
-			
+
 	for group in failure_flags:
 		if _matches(group, flags, context):
 			objective_state = ObjectiveState.Failed

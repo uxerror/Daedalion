@@ -1,15 +1,15 @@
 extends InteractionComponent
 class_name PickupComponent
 
-@export var slot_data : InventorySlotPD
-@export var display_item_name : bool = false
+@export var slot_data: InventorySlotPD
+@export var display_item_name: bool = false
 
 var player_interaction_component
 
 
 func _enter_tree() -> void:
 	if display_item_name:
-		var owner_object : CogitoObject = get_parent()
+		var owner_object: CogitoObject = get_parent()
 		owner_object.display_name = slot_data.inventory_item.name
 
 
@@ -28,23 +28,38 @@ func pick_up(_player_interaction_component: PlayerInteractionComponent):
 			self.get_parent().queue_free()
 			return
 		else:
-			_player_interaction_component.send_hint(slot_data.inventory_item.square_icon, tr(slot_data.inventory_item.name) + " " +tr("HINT_cant_pick_up") )
+			_player_interaction_component.send_hint(
+				slot_data.inventory_item.square_icon,
+				tr(slot_data.inventory_item.name) + " " + tr("HINT_cant_pick_up")
+			)
 			return
-	
+
 	if not _player_interaction_component.get_inventory().pick_up_slot_data(slot_data):
-		_player_interaction_component.send_hint(slot_data.inventory_item.square_icon, "Unable to pick up %s." % slot_data.inventory_item.name)
+		_player_interaction_component.send_hint(
+			slot_data.inventory_item.square_icon,
+			"Unable to pick up %s." % slot_data.inventory_item.name
+		)
 		return
 
 	# Update wieldable UI if we have picked up ammo for current wieldable
 	if _player_interaction_component.wieldables.is_wielding:
 		var is_ammo: bool = slot_data.inventory_item.has_method("is_ammo_item")
-		var is_current_ammo: bool = _player_interaction_component.wieldables.equipped_wieldable_item.get_current_ammo().name == slot_data.inventory_item.name
+		var is_current_ammo: bool = (
+			_player_interaction_component.wieldables.equipped_wieldable_item.get_current_ammo().name
+			== slot_data.inventory_item.name
+		)
 		if is_ammo and is_current_ammo:
-			var equipped_wieldable = _player_interaction_component.wieldables.equipped_wieldable_item
-			_player_interaction_component.wieldables.equipped_wieldable_item.update_wieldable_data(_player_interaction_component)
+			var equipped_wieldable = (
+				_player_interaction_component.wieldables.equipped_wieldable_item
+			)
+			_player_interaction_component.wieldables.equipped_wieldable_item.update_wieldable_data(
+				_player_interaction_component
+			)
 
-
-	_player_interaction_component.send_hint(slot_data.inventory_item.square_icon, tr(slot_data.inventory_item.name) + " " + tr("INVENTORY_add_item") )
+	_player_interaction_component.send_hint(
+		slot_data.inventory_item.square_icon,
+		tr(slot_data.inventory_item.name) + " " + tr("INVENTORY_add_item")
+	)
 	was_interacted_with.emit(interaction_text, input_map_action)
 	CogitoAudio.play_sound(slot_data.inventory_item.sound_pickup)
 	self.get_parent().queue_free()

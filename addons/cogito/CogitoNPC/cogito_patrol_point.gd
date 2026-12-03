@@ -22,7 +22,7 @@ func clear_traversals_bools():
 	if next_patrol_points.is_empty():
 		return
 	for point in next_patrol_points:
-		# Avoid a possible recursion overflow by checking the point has already been traversed first if 
+		# Avoid a possible recursion overflow by checking the point has already been traversed first if
 		# a patrol point happens to reference another point that would form a traversal loop
 		if point.traversed:
 			point.clear_traversals_bools()
@@ -48,7 +48,7 @@ func get_next_point() -> CogitoPatrolPoint:
 		return get_return_to_point()
 	var next_patrol_point = next_patrol_points[current_point_index]
 	if not traversed:
-		traversed = true	
+		traversed = true
 		next_patrol_point.previous_patrol_point = self
-	current_point_index = wrapi(current_point_index + 1, 0, len(next_patrol_points)-1)
+	current_point_index = wrapi(current_point_index + 1, 0, len(next_patrol_points) - 1)
 	return next_patrol_point

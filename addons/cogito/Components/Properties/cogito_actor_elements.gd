@@ -8,57 +8,57 @@ class_name CogitoActorElements
 ## Emitted when speed_multiplier changed.
 signal movement_changed(speed_multiplier: float)
 ## Emitted when a SHOCK stunned the actor.
-signal stunned()
+signal stunned
 ## Emitted when a stun wore off.
-signal stun_ended()
+signal stun_ended
 ## Emitted when struggle() lowered the freeze. remaining is the COLD level left (0 = broke free).
 signal struggled(remaining: float)
 
 ## Owner HUD feedback for a live replicated stun transition.
-signal replica_stun_flash()
+signal replica_stun_flash
 
 ## The actor's CogitoProperties. Leave empty to use a sibling or child CogitoProperties.
-@export var properties : CogitoProperties
+@export var properties: CogitoProperties
 
 @export_group("Cold")
 ## Speed multiplier while chilled.
-@export_range(0.0, 1.0, 0.01) var chilled_speed_multiplier : float = 0.6
+@export_range(0.0, 1.0, 0.01) var chilled_speed_multiplier: float = 0.6
 ## If on, a frozen actor can't act (interact, use wieldables or items). It can always look around.
-@export var frozen_blocks_actions : bool = true
+@export var frozen_blocks_actions: bool = true
 ## COLD removed per struggle() call, in buildup_threshold units. When the level runs out the actor thaws.
-@export var struggle_per_press : float = 0.2
+@export var struggle_per_press: float = 0.2
 ## Seconds after a freeze ended in which the actor can be chilled but not frozen again, so it can walk out of a cold source.
-@export var refreeze_immunity_time : float = 3.0
+@export var refreeze_immunity_time: float = 3.0
 ## If off (default), COLD doesn't refresh a freeze on this actor (properties.frozen_absorbs_cold is turned off),
 ## so struggling always gets it free, even inside a cold source. Turn on for the object-like behaviour.
-@export var absorb_cold_while_frozen : bool = false
+@export var absorb_cold_while_frozen: bool = false
 ## If on, the actor struggles by itself every npc_struggle_interval seconds while frozen (for NPCs).
 ## Players call struggle() on movement input instead.
-@export var auto_struggle : bool = false
+@export var auto_struggle: bool = false
 ## Seconds between struggles with auto_struggle.
-@export var npc_struggle_interval : float = 0.5
+@export var npc_struggle_interval: float = 0.5
 
 @export_group("Shock")
 ## Seconds a SHOCK stuns the actor. 0 = no stun.
-@export var shock_stun_time : float = 0.5
+@export var shock_stun_time: float = 0.5
 ## Seconds after a stun in which a new SHOCK doesn't stun again (damage still applies).
-@export var shock_stun_cooldown : float = 1.5
+@export var shock_stun_cooldown: float = 1.5
 
 ## Multiplier for the actor's movement speed: 1 normally, chilled_speed_multiplier while chilled,
 ## 0 while frozen or stunned. Read only.
-var speed_multiplier : float = 1.0
+var speed_multiplier: float = 1.0
 ## True while a SHOCK stun lasts. Read only.
-var is_stunned : bool = false
+var is_stunned: bool = false
 ## Seconds left of the current stun. Read only.
-var stun_time_left : float = 0.0
+var stun_time_left: float = 0.0
 ## Seconds left in which a new SHOCK doesn't stun. Read only.
-var stun_cooldown_left : float = 0.0
+var stun_cooldown_left: float = 0.0
 
 ## Server action restriction for a replica, including game-specific actor overrides.
 var replica_can_act := true
 
-var _struggle_tick : float = 0.0
-var _immunity_left : float = 0.0
+var _struggle_tick: float = 0.0
+var _immunity_left: float = 0.0
 
 
 func _ready() -> void:
@@ -76,7 +76,9 @@ func _ready() -> void:
 		properties.has_become_electric.connect(_on_shocked)
 		properties.elemental_damage_taken.connect(_on_damage_taken)
 	else:
-		CogitoGlobals.debug_log(true, "cogito_actor_elements.gd", get_parent().name + ": no CogitoProperties found.")
+		CogitoGlobals.debug_log(
+			true, "cogito_actor_elements.gd", get_parent().name + ": no CogitoProperties found."
+		)
 	_update_movement()
 	_update_processing()
 
@@ -132,7 +134,9 @@ func is_movement_locked() -> bool:
 func struggle() -> bool:
 	if !is_frozen() or properties.network_replica:
 		return false
-	var remaining := properties.reduce_element(CogitoProperties.Element.COLD, struggle_per_press * properties.buildup_threshold)
+	var remaining := properties.reduce_element(
+		CogitoProperties.Element.COLD, struggle_per_press * properties.buildup_threshold
+	)
 	struggled.emit(remaining)
 	return true
 
@@ -241,7 +245,14 @@ func _update_processing() -> void:
 	if properties and properties.network_replica:
 		set_process(false)
 		return
-	set_process(is_stunned or stun_cooldown_left > 0.0 or _immunity_left > 0.0 or (auto_struggle and is_frozen()))
+	set_process(
+		(
+			is_stunned
+			or stun_cooldown_left > 0.0
+			or _immunity_left > 0.0
+			or (auto_struggle and is_frozen())
+		)
+	)
 
 
 func _process(delta: float) -> void:

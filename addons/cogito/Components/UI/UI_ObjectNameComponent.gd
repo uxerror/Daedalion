@@ -3,7 +3,8 @@ class_name UiObjectNameComponent
 
 @onready var object_name_text: RichTextLabel = $HBoxContainer/ObjectNameText
 
-func set_object_name(object_name:String):
+
+func set_object_name(object_name: String):
 	object_name_text.text = object_name
 
 

@@ -2,35 +2,36 @@ extends CogitoAttribute
 class_name CogitoHealthAttribute
 
 ## Emitted when health is reduced.
-signal damage_taken()
+signal damage_taken
 ## Emitted when health reaches zeor.
-signal death()
+signal death
 ## Emitted for each spawn_on_death object after it's placed, but before it's
 ## added to the scene, so listeners can configure it before its _ready().
 signal spawning_on_death(spawned_object: Node)
 
 ## Amount of damage received per second if sanity is zero. Usually only used for Players.
-@export var no_sanity_damage : float
+@export var no_sanity_damage: float
 ## Sound that plays when taking damage, also played on death. Useful as Bullet impact sound
-@export var sound_on_hit : AudioStream
-## Sound that plays when taking damage, not played on death. Useful as Damage NPC reaction sound 
-@export var sound_on_damage_taken : AudioStream
+@export var sound_on_hit: AudioStream
+## Sound that plays when taking damage, not played on death. Useful as Damage NPC reaction sound
+@export var sound_on_damage_taken: AudioStream
 ## Sound that plays on death.
-@export var sound_on_death : AudioStream
+@export var sound_on_death: AudioStream
 ## Nodepaths to nodes that get destroyed on death.
-@export var destroy_on_death : Array[NodePath]
+@export var destroy_on_death: Array[NodePath]
 ## Array of Scenes that will get spawned on parent position on death.
-@export var spawn_on_death : Array[PackedScene] = []
+@export var spawn_on_death: Array[PackedScene] = []
 
-var parent_position : Vector3
-var parent_rotation : Vector3
+var parent_position: Vector3
+var parent_rotation: Vector3
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	value_current = value_start
 	attribute_reached_zero.connect(on_death)
 	attribute_changed.connect(on_health_change)
-	attribute_changed.emit(attribute_name,value_current,value_max,true)
+	attribute_changed.emit(attribute_name, value_current, value_max, true)
 
 
 ## Death sound and spawn_on_death scenes. Online, a pickup scene becomes one networked item
@@ -50,7 +51,9 @@ func present_net_death(spawner: Node = null) -> void:
 		CogitoLevel.spawn_parent(self).add_child(spawned_object)
 
 
-func on_health_change(_health_name:String, _health_current:float, _health_max:float, has_increased:bool):
+func on_health_change(
+	_health_name: String, _health_current: float, _health_max: float, has_increased: bool
+):
 	if !has_increased:
 		damage_taken.emit()
 		var npc := get_parent() as CogitoNPC
@@ -62,7 +65,7 @@ func on_health_change(_health_name:String, _health_current:float, _health_max:fl
 			CogitoAudio.play_sound_3d_in(self, sound_on_damage_taken, get_parent().global_position)
 
 
-func on_death(_attribute_name:String, _value_current:float, _value_max:float):
+func on_death(_attribute_name: String, _value_current: float, _value_max: float):
 	var actor := get_parent() as CogitoPlayer
 	if actor and actor.network_movement_only and (network_frozen or actor.is_dead):
 		return
@@ -84,7 +87,7 @@ func on_death(_attribute_name:String, _value_current:float, _value_max:float):
 	death.emit()
 	var spawner: Node = world.get_parent().spawner if world else null
 	present_net_death(spawner)
-	
+
 	for nodepath in destroy_on_death:
 		var target := get_node_or_null(nodepath)
 		if target and world and target == get_parent():

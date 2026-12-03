@@ -29,17 +29,17 @@ var has_windowed_resolution_changed := false
 @onready var gp_look_sens_value_label: Label = %GPLookSensValueLabel
 @onready var gp_look_sens_slider: HSlider = %GPLookSensSlider
 
-
 # AUDIO
 @onready var master_volume_slider: HSliderWLabel = %HBoxContainer_MasterVolumeSlider
 @onready var sfx_volume_slider: HSliderWLabel = %HBoxContainer_SFXVolumeSlider
 @onready var music_volume_slider: HSliderWLabel = %HBoxContainer_MusicVolumeSlider
 
-
 # GRAPHICS
 @onready var fullscreen_resolution_slider: Slider = %FullscreenResolutionSlider
-@onready var fullscreen_resolution_current_value_label: Label = %FullscreenResolutionCurrentValueLabel
-@onready var h_box_container_fullscreen_resolution: HBoxContainer = %HBoxContainer_FullscreenResolution
+@onready
+var fullscreen_resolution_current_value_label: Label = %FullscreenResolutionCurrentValueLabel
+@onready
+var h_box_container_fullscreen_resolution: HBoxContainer = %HBoxContainer_FullscreenResolution
 @onready var windowed_resolution_option_button: OptionButton = %WindowedResolutionOptionButton
 @onready var gui_scale_current_value_label: Label = %GUIScaleCurrentValueLabel
 @onready var gui_scale_slider: HSlider = %GUIScaleSlider
@@ -48,9 +48,7 @@ var has_windowed_resolution_changed := false
 @onready var anti_aliasing_3d_option_button: OptionButton = $%AntiAliasing3DOptionButton
 @onready var fullscreen_mode_check_button: CheckBox = %FullscreenModeCheckButton
 
-
 const window_operations_delay = 0.25
-
 
 # INPUT BINDING
 @export var remap_entry: PackedScene
@@ -63,10 +61,10 @@ const window_operations_delay = 0.25
 
 func _ready() -> void:
 	reset()
-	
+
 	CogitoGameConfig.options_saved.connect(_on_options_saved)
 	CogitoGameConfig.options_loaded.connect(_on_options_loaded)
-	
+
 	# GAMEPLAY
 	add_headbob_items()
 	headbob_option_button.item_selected.connect(on_headbob_selected)
@@ -74,20 +72,26 @@ func _ready() -> void:
 	gp_look_sens_slider.value_changed.connect(_on_gp_looksens_slider_value_changed)
 	invert_y_check_button.toggled.connect(_on_invert_y_toggled)
 	toggle_crouching_check_button.toggled.connect(_on_toggle_crouch_toggled)
-	
+
 	# GRAPHICS
 	init_fullscreen_mode()
 	init_windowed_resolution()
-	windowed_resolution_option_button.item_selected.connect(CogitoGameConfig._on_resolution_selected)
+	windowed_resolution_option_button.item_selected.connect(
+		CogitoGameConfig._on_resolution_selected
+	)
 	windowed_resolution_option_button.item_selected.connect(_mark_display_changed.unbind(1))
 	fullscreen_mode_check_button.pressed.connect(_mark_display_changed)
 	CogitoGameConfig.windowed_resolution_has_changed.connect(_on_windowed_resolution_has_changed)
 	fullscreen_mode_check_button.toggled.connect(_on_fullscreen_mode_toggled)
-	anti_aliasing_2d_option_button.item_selected.connect(_on_anti_aliasing_2d_option_button_item_selected)
-	anti_aliasing_3d_option_button.item_selected.connect(_on_anti_aliasing_3d_option_button_item_selected)
+	anti_aliasing_2d_option_button.item_selected.connect(
+		_on_anti_aliasing_2d_option_button_item_selected
+	)
+	anti_aliasing_3d_option_button.item_selected.connect(
+		_on_anti_aliasing_3d_option_button_item_selected
+	)
 	gui_scale_slider.value_changed.connect(_on_gui_scale_slider_value_changed)
 	vsync_check_button.toggled.connect(_on_v_sync_check_button_toggled)
-	
+
 	# AUDIO
 	CogitoGameConfig.master_bus_index = AudioServer.get_bus_index(OptionsConstants.master_bus_name)
 	CogitoGameConfig.sfx_bus_index = AudioServer.get_bus_index(OptionsConstants.sfx_bus_name)
@@ -95,7 +99,7 @@ func _ready() -> void:
 	master_volume_slider.hslider.value_changed.connect(_on_master_volume_slider_value_changed)
 	sfx_volume_slider.hslider.value_changed.connect(_on_sfx_volume_slider_value_changed)
 	music_volume_slider.hslider.value_changed.connect(_on_music_volume_slider_value_changed)
-	
+
 	CogitoGameConfig.load_options()
 	load_keybindings_from_config()
 	create_action_remap_items()
@@ -120,7 +124,7 @@ func on_headbob_selected(index: int) -> void:
 func _on_mouse_sens_slider_value_changed(value):
 	CogitoGameConfig.mouse_sens = value
 	mouse_sens_value_label.text = str(value)
-	
+
 
 func _on_gp_looksens_slider_value_changed(value):
 	CogitoGameConfig.gp_looksens = value
@@ -133,7 +137,10 @@ func _on_invert_y_toggled(is_on: bool) -> void:
 
 func _on_toggle_crouch_toggled(is_on: bool) -> void:
 	CogitoGameConfig.toggle_crouching = is_on
+
+
 #endregion
+
 
 # Initialize the fullscreen mode check button to reflect current state.
 func init_fullscreen_mode() -> void:
@@ -154,11 +161,13 @@ func init_windowed_resolution() -> void:
 
 
 func get_gui_scale_max_value(resolution_y):
-	var scale_max_value = (resolution_y / CogitoGameConfig.resolutions_min_y) * CogitoGameConfig.max_gui_scale_ratio
+	var scale_max_value = (
+		(resolution_y / CogitoGameConfig.resolutions_min_y) * CogitoGameConfig.max_gui_scale_ratio
+	)
 	var remainder = fmod(scale_max_value, gui_scale_slider.step)
 	if remainder < gui_scale_slider.step - 0.0001:
 		scale_max_value -= remainder
-	
+
 	return scale_max_value
 
 
@@ -166,7 +175,7 @@ func _on_fullscreen_mode_toggled(button_pressed: bool) -> void:
 	if button_pressed:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_EXCLUSIVE_FULLSCREEN)
 		CogitoGameConfig.fullscreen_mode = true
-		
+
 		gui_scale_slider.max_value = get_gui_scale_max_value(DisplayServer.screen_get_size().y)
 		gui_scale_slider.value = CogitoGameConfig.gui_scale
 		apply_gui_scale_value()
@@ -174,18 +183,17 @@ func _on_fullscreen_mode_toggled(button_pressed: bool) -> void:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED)
 		DisplayServer.window_set_flag(DisplayServer.WINDOW_FLAG_BORDERLESS, false)
 		CogitoGameConfig.fullscreen_mode = false
-		
+
 		var scale_max_value = get_gui_scale_max_value(CogitoGameConfig.windowed_resolution.y)
 		gui_scale_slider.max_value = scale_max_value
 		if gui_scale_slider.value >= scale_max_value:
 			gui_scale_slider.value = scale_max_value
 		apply_gui_scale_value()
-		
+
 		await get_tree().create_timer(window_operations_delay).timeout
 		CogitoGameConfig.apply_windowed_size(CogitoGameConfig.windowed_resolution)
-		
-	refresh_resolution_controls()
 
+	refresh_resolution_controls()
 
 
 func _on_fullscreen_resolution_slider_value_changed(value: float) -> void:
@@ -193,6 +201,7 @@ func _on_fullscreen_resolution_slider_value_changed(value: float) -> void:
 	CogitoGameConfig.fullscreen_resolution_scale_val = scale
 	update_fullscreen_resolution_slider_label()
 	have_options_changed = true
+
 
 func _on_master_volume_slider_value_changed(value):
 	CogitoGameConfig.set_volume(CogitoGameConfig.master_bus_index, value)
@@ -207,18 +216,21 @@ func _on_music_volume_slider_value_changed(value):
 
 
 # Loads options and sets the controls values to loaded values. Uses default values if config file does not exist
-func _on_options_loaded(skip_applying:bool):
+func _on_options_loaded(skip_applying: bool):
 	# LOADING GAMEPLAY CFG
 	invert_y_check_button.set_pressed_no_signal(CogitoGameConfig.invert_y)
 	toggle_crouching_check_button.set_pressed(CogitoGameConfig.toggle_crouching)
-	
+
 	invert_y_check_button.toggled.emit(invert_y_check_button.is_pressed())
 	toggle_crouching_check_button.toggled.emit(invert_y_check_button.is_pressed())
-	
+
 	match CogitoGameConfig.headbob_strength:
-		1: headbob_option_button.selected = 0
-		3: headbob_option_button.selected = 1
-		7: headbob_option_button.selected = 2
+		1:
+			headbob_option_button.selected = 0
+		3:
+			headbob_option_button.selected = 1
+		7:
+			headbob_option_button.selected = 2
 
 	if !skip_applying:
 		headbob_option_button.item_selected.emit(headbob_option_button.selected)
@@ -238,32 +250,32 @@ func _on_options_loaded(skip_applying:bool):
 	# Setting index based on the option button.
 	#windowed_resolution_option_button.selected = CogitoGameConfig.current_resolution_index
 	refresh_resolution_controls()
-	
+
 	update_fullscreen_resolution_slider_value()
 	update_fullscreen_resolution_slider_label()
-	
+
 	# Need to set it like that to guarantee signal to be triggered
 	vsync_check_button.set_pressed_no_signal(CogitoGameConfig.vsync)
 	vsync_check_button.toggled.emit(vsync_check_button.is_pressed())
-	
+
 	anti_aliasing_2d_option_button.selected = CogitoGameConfig.msaa_2d
 	anti_aliasing_3d_option_button.selected = CogitoGameConfig.msaa_3d
-	
+
 	fullscreen_mode_check_button.set_pressed_no_signal(CogitoGameConfig.fullscreen_mode)
 	if CogitoGameConfig.resolution_index:
 		windowed_resolution_option_button.selected = CogitoGameConfig.current_resolution_index
-	
+
 	if CogitoGameConfig.fullscreen_mode:
 		gui_scale_slider.max_value = get_gui_scale_max_value(DisplayServer.screen_get_size().y)
 	else:
 		gui_scale_slider.max_value = get_gui_scale_max_value(CogitoGameConfig.windowed_resolution.y)
-	
+
 	gui_scale_slider.value = CogitoGameConfig.gui_scale
 	gui_scale_current_value_label.text = "%d%%" % (CogitoGameConfig.gui_scale * 100)
-	
+
 	if !skip_applying:
 		apply_gui_scale_value()
-	
+
 	# Only apply window mode + resolution + refresh when a config actually exists,
 	# and when we're not skipping applying.
 	if !skip_applying and CogitoGameConfig.have_cfg and _should_apply_display():
@@ -319,7 +331,6 @@ func update_fullscreen_resolution_slider_label() -> void:
 	fullscreen_resolution_current_value_label.text = "%d%% - %dx%d" % [pct, res_x, res_y]
 
 
-
 func _on_gui_scale_slider_value_changed(value):
 	CogitoGameConfig.gui_scale = gui_scale_slider.value
 	gui_scale_current_value_label.text = "%d%%" % int(value * 100)
@@ -353,14 +364,19 @@ func _on_anti_aliasing_3d_option_button_item_selected(index):
 	CogitoGameConfig.set_msaa("msaa_3d", index)
 
 
-
 func load_keybindings_from_config():
 	var err = config.load(OptionsConstants.config_file_name)
 	if err != 0:
-		CogitoGlobals.debug_log(true, "OptionsTabMenu.gd", "Keybindings: Loading options config failed.")
+		CogitoGlobals.debug_log(
+			true, "OptionsTabMenu.gd", "Keybindings: Loading options config failed."
+		)
 		#save_keybindings_to_config()
-		
-	var serialized_inputs = config.get_value(OptionsConstants.key_binds, OptionsConstants.input_helper_string, CogitoGameConfig.serialized_default_inputs)
+
+	var serialized_inputs = config.get_value(
+		OptionsConstants.key_binds,
+		OptionsConstants.input_helper_string,
+		CogitoGameConfig.serialized_default_inputs
+	)
 	if serialized_inputs:
 		InputHelper.deserialize_inputs_for_actions(serialized_inputs)
 	else:
@@ -369,10 +385,12 @@ func load_keybindings_from_config():
 
 func save_keybindings_to_config():
 	var serialized_inputs = InputHelper.serialize_inputs_for_actions()
-	config.set_value(OptionsConstants.key_binds, OptionsConstants.input_helper_string, serialized_inputs)
+	config.set_value(
+		OptionsConstants.key_binds, OptionsConstants.input_helper_string, serialized_inputs
+	)
 	config.save(OptionsConstants.config_file_name)
 
-	
+
 func create_action_remap_items() -> void:
 	for action in CogitoGlobals.cogito_settings.rebind_entries:
 		if action.contains("separator"):
@@ -389,7 +407,7 @@ func create_action_remap_items() -> void:
 func _on_apply_changes_pressed() -> void:
 	CogitoGameConfig.save_options()
 
-	
+
 func _on_options_saved() -> void:
 	apply_gui_scale_value()
 
@@ -398,7 +416,7 @@ func _on_options_saved() -> void:
 
 	if has_windowed_resolution_changed:
 		CogitoGameConfig.center_window()
-	
+
 	# Saved: the window now matches the config, nothing to revert on close.
 	_display_changed = false
 	reset()
@@ -409,7 +427,6 @@ func reset():
 	get_window().content_scale_size = Vector2i.ZERO
 	have_options_changed = false
 	has_windowed_resolution_changed = false
-
 
 
 func _on_tab_menu_resume():

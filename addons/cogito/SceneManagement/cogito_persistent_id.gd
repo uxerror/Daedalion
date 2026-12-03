@@ -24,7 +24,7 @@ static func of(node: Node) -> String:
 		return str(level_root.get_path_to(node))
 	if level_root == node:
 		return "."
-	return str(node.get_path()) # Outside the level, for example an autoload.
+	return str(node.get_path())  # Outside the level, for example an autoload.
 
 
 ## A child disappears with its queued ancestor, even during a same-frame save.

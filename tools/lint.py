@@ -74,12 +74,19 @@ def main() -> int:
     args = parser.parse_args()
 
     if args.format:
+        failed = 0
         for f in args.format:
             p = Path(f)
             code = p.read_text(encoding="utf-8-sig")
-            p.write_text(format_code(code, LINE_LENGTH), encoding="utf-8")
+            try:
+                p.write_text(format_code(code, LINE_LENGTH), encoding="utf-8")
+            except Exception as e:  # parse error or formatter safety check
+                failed += 1
+                first = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+                print(f"FAILED {f}: {first}")
+                continue
             print("formatted", f)
-        return 0
+        return 1 if failed else 0
 
     config = load_config()
     results = {path: check_file(path, config) for path in project_scripts()}

@@ -1,7 +1,8 @@
 class_name SlotPanel extends PanelContainer
 
-@export var sound_highlight : AudioStream
+@export var sound_highlight: AudioStream
 @onready var selection_panel = $Selected
+
 
 func get_item() -> InventoryItemPD:
 	return

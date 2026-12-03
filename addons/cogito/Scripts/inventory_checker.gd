@@ -4,17 +4,18 @@ signal item_found
 
 const Stock := preload("../Networking/net_stock.gd")
 
-@export var container_to_check : CogitoContainer
-@export var item_to_check_for : InventoryItemPD
+@export var container_to_check: CogitoContainer
+@export var item_to_check_for: InventoryItemPD
 
-var container_inventory : CogitoInventory
+var container_inventory: CogitoInventory
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	container_inventory = container_to_check.inventory_data
 
 
-func is_item_in_inventory(sought_item:InventoryItemPD, inventory: CogitoInventory) -> bool:
+func is_item_in_inventory(sought_item: InventoryItemPD, inventory: CogitoInventory) -> bool:
 	for slot in inventory.inventory_slots:
 		if slot == null:
 			continue
@@ -25,7 +26,7 @@ func is_item_in_inventory(sought_item:InventoryItemPD, inventory: CogitoInventor
 			and Stock.definition(slot.inventory_item) == sought_item
 		):
 			return true
-	
+
 	return false
 
 

@@ -23,7 +23,7 @@ func _on_alerted_state_entered() -> void:
 	shock_timer.start()
 	target = npc.attention_target.global_position
 	bark(alerted_bark)
-	npc.attention_target.visible =  show_attention_target_sprite
+	npc.attention_target.visible = show_attention_target_sprite
 
 
 func _on_alerted_state_exited() -> void:
@@ -44,22 +44,39 @@ func return_to_patrol():
 
 func _on_alerted_state_physics_processing(delta: float) -> void:
 	if not npc.attention_target:
-		CogitoGlobals.debug_log(true, "npc_state_alerted", "Null Attention Point, likely due to reload. Returning to patrol")
+		CogitoGlobals.debug_log(
+			true,
+			"npc_state_alerted",
+			"Null Attention Point, likely due to reload. Returning to patrol"
+		)
 		state_chart.send_event("patrol")
 		return
-	
+
 	if not shock_timer.is_stopped() or not return_to_patrol_timer.is_stopped():
 		npc.face_direction(npc.attention_target.global_position)
-	
-	if npc.nav_agent.target_position == npc.attention_target.global_position and not npc.nav_agent.is_target_reached():
+
+	if (
+		npc.nav_agent.target_position == npc.attention_target.global_position
+		and not npc.nav_agent.is_target_reached()
+	):
 		npc.move_npc_to_next_position(delta)
 	else:
 		npc.velocity.x = move_toward(npc.velocity.x, 0, delta * npc.move_speed)
 		npc.velocity.z = move_toward(npc.velocity.z, 0, delta * npc.move_speed)
 		npc.move_and_slide()
-	
-	if (npc.nav_agent.is_target_reached() or not npc.nav_agent.is_target_reachable()) and return_to_patrol_timer.is_stopped():
-		CogitoGlobals.debug_log(true, "npc_state_alerted", "Attention point has been reached, waiting for %s sec until returning to patrol" % [wait_time_once_reached])
+
+	if (
+		(npc.nav_agent.is_target_reached() or not npc.nav_agent.is_target_reachable())
+		and return_to_patrol_timer.is_stopped()
+	):
+		CogitoGlobals.debug_log(
+			true,
+			"npc_state_alerted",
+			(
+				"Attention point has been reached, waiting for %s sec until returning to patrol"
+				% [wait_time_once_reached]
+			)
+		)
 		return_to_patrol_timer.start()
 
 

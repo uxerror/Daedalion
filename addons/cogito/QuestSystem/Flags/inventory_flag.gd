@@ -5,6 +5,7 @@ class_name InventoryFlag
 ## Expected item to be in the players inventory
 @export var expected_item: InventoryItemPD
 
+
 ## Quest flags are not used for this method, instead this flag checks against the current player's inventory.
 func check(_flags: Dictionary) -> bool:
 	# Look the player up every time: a cached one is freed when the scene changes.

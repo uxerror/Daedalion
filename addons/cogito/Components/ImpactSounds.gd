@@ -5,23 +5,27 @@ class_name ImpactSounds
 @onready var parent_node = get_parent()
 
 ## This is used to grab sounds to play.
-@export var impact_sounds : AudioStreamRandomizer
+@export var impact_sounds: AudioStreamRandomizer
 ## Forced delay between impact times (in seconds).
-@export var next_impact_time : float = 0.3
+@export var next_impact_time: float = 0.3
 
-var is_delaying : bool
+var is_delaying: bool
+
 
 # Called when the node enters the scene tree for the first time.
 func _ready() -> void:
 	if !parent_node.is_class("RigidBody3D"):
-		CogitoGlobals.debug_log(true, "ImpactSounds", "Error: " + str(parent_node) + " needs to be RigidBody3D.")
+		CogitoGlobals.debug_log(
+			true, "ImpactSounds", "Error: " + str(parent_node) + " needs to be RigidBody3D."
+		)
 	else:
 		parent_node.body_entered.connect(_on_parent_node_collision)
 
 	if !audio_stream_player_3d:
 		var players: Array[Node] = find_children("", "AudioStreamPlayer3D")
-		if len(players): audio_stream_player_3d = players[0]
-		
+		if len(players):
+			audio_stream_player_3d = players[0]
+
 	if audio_stream_player_3d:
 		audio_stream_player_3d.stream = impact_sounds
 
@@ -31,7 +35,7 @@ func _on_parent_node_collision(_collided_node):
 	if parent is RigidBody3D:
 		if parent.linear_velocity.length() < 0.5:
 			return
-	
+
 	if not is_delaying and (not audio_stream_player_3d or not audio_stream_player_3d.playing):
 		if parent.has_meta(&"cogito_net_world"):
 			var world: Node = parent.get_meta(&"cogito_net_world")

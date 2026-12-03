@@ -5,17 +5,25 @@
 ## built-in _input(event: InputEvent) method!
 extends Node
 ## Emitted after the active callback changes, including while the tree is paused.
-signal active_changed()
+signal active_changed
 signal on_input(event: InputEvent)
 
 ## Holds all subscribed input methods. The last method in this list
 ## is what is given input events.
 var input_stack: Array[Callable]
 
+
 #region Node Methods
-func _init() -> void: process_mode = Node.PROCESS_MODE_ALWAYS
-func _input(event: InputEvent) -> void: on_input.emit(event)
+func _init() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+
+
+func _input(event: InputEvent) -> void:
+	on_input.emit(event)
+
+
 #endregion
+
 
 #region Input Methods
 ## Register the given input method and immediately put it at the top of the queue.
@@ -23,15 +31,17 @@ func push(method: Callable) -> void:
 	if method == null:
 		printerr("InputRouter / Cannot push null method!")
 		return
-		
+
 	CogitoGlobals.debug_log(true, "InputRouter", "Pushing new method")
-	
+
 	if input_stack.has(method):
 		CogitoGlobals.debug_log(true, "InputRouter", "  - Method is already in the stack")
 		if input_stack.back() == method:
-			CogitoGlobals.debug_log(true, "InputRouter", "  - And method is already the priority. Doing nothing.")
+			CogitoGlobals.debug_log(
+				true, "InputRouter", "  - And method is already the priority. Doing nothing."
+			)
 			return
-			
+
 		CogitoGlobals.debug_log(true, "InputRouter", "  - Removing method to push to front")
 		input_stack.erase(method)
 
@@ -41,12 +51,13 @@ func push(method: Callable) -> void:
 			input_stack.pop_back()
 		else:
 			on_input.disconnect(input_stack.back())
-	
+
 	CogitoGlobals.debug_log(true, "InputRouter", "  - Inserting method to top of stack")
 	Input.flush_buffered_events()
 	input_stack.push_back(method)
 	on_input.connect(method)
 	active_changed.emit()
+
 
 ## Remove the method at the top of the stack and return it. The next top
 ## method becomes the one that's in control.
@@ -54,40 +65,47 @@ func pop() -> Callable:
 	if input_stack.is_empty():
 		CogitoGlobals.debug_log(true, "InputRouter", "Nothing to pop!")
 		return Callable.create(null, "")
-	
+
 	CogitoGlobals.debug_log(true, "InputRouter", "Popping current method")
 	var callable = input_stack.pop_back()
-	if on_input.is_connected(callable): on_input.disconnect(callable)
+	if on_input.is_connected(callable):
+		on_input.disconnect(callable)
 	Input.flush_buffered_events()
-	
+
 	if !input_stack.is_empty():
 		CogitoGlobals.debug_log(true, "InputRouter", "  - Connecting to previous object on stack")
 		on_input.connect(input_stack.back())
-		
+
 	active_changed.emit()
 	return callable
-	
+
+
 ## Remove the given method, no matter where it is in the queue. If it was on
 ## top, the next method in the stack takes over, like with pop().
 func remove(method: Callable) -> void:
-	if input_stack.is_empty(): return
+	if input_stack.is_empty():
+		return
 	if input_stack.has(method):
 		var was_top: bool = input_stack.back() == method
 		if on_input.is_connected(method):
 			on_input.disconnect(method)
 		input_stack.erase(method)
-		
+
 		if was_top and !input_stack.is_empty():
-			CogitoGlobals.debug_log(true, "InputRouter", "  - Connecting to previous object on stack")
+			CogitoGlobals.debug_log(
+				true, "InputRouter", "  - Connecting to previous object on stack"
+			)
 			Input.flush_buffered_events()
 			on_input.connect(input_stack.back())
 		if was_top:
 			active_changed.emit()
 
+
 ## Get whether the given node owns the input method that's currently
 ## on the top of the method stack.
 func is_input_active(node: Node) -> bool:
-	if input_stack.is_empty(): return false
+	if input_stack.is_empty():
+		return false
 	var id = input_stack.back().get_object_id()
 	return id == node.get_instance_id()
 #endregion
