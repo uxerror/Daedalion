@@ -2,7 +2,7 @@
 # Run every check CI runs: gdlint/gdformat, Godot warnings, gdUnit4
 # tests and a smoke run of the demo scenes.
 #
-# Usage: tools/check.sh [--jobs N] [lint|warnings|tests|goldens|smoke|multiplayer ...]   (default: all)
+# Usage: tools/check.sh [--jobs N] [lint|warnings|tests|goldens|smoke|multiplayer|census ...]   (default: all)
 # Env:   GODOT_BIN (default: godot), NICE (default: "nice -n 19"; set NICE= in CI),
 #        JOBS (default 1). With N > 1 gdUnit suites run in N shards (each with its own
 #        user data and report directory), smoke scenes run together and multiplayer
@@ -53,7 +53,7 @@ step_import() {
 }
 
 step_lint() {
-	echo "== lint (gdlint + gdformat)"
+	echo "== lint (gdlint + gdformat + test map)"
 	"${PY[@]}" tools/lint.py
 }
 
@@ -171,6 +171,10 @@ step_smoke() {
 		wait "$pid" || rc=1
 	done
 	return $rc
+}
+
+step_census() {
+	NICE="$NICE" python3 tools/census.py
 }
 
 step_multiplayer() {

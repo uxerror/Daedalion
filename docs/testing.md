@@ -20,11 +20,23 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 
 | Step | What it checks |
 | --- | --- |
-| lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting. Any finding or unformatted script fails the check. |
+| lint | [lint.py](../tools/lint.py) runs gdlint and checks gdformat formatting. Any finding, unformatted script or stale test map fails the check. |
 | warnings | [gd_warnings.py](../tools/gd_warnings.py) collects the Godot language server's diagnostics. Any warning or error fails the check. |
 | tests | The bundled gdUnit4 runner discovers suites in [tests](../tests). They cover elements, saves, NPCs, items, quests, UI and objects. The wrapper creates a temporary user data directory and deletes it afterwards. |
+| goldens | Both movement runners compare fixed-60-FPS traces against the checked-in references. |
+| census | Optional composition reports for the demo scenes, player fixtures and a one-client dedicated Laboratory. |
 | smoke | The main menu, Lobby and Laboratory run headless for 400 frames each. The wrapper checks their output for script, parse and engine errors, with exceptions for known shutdown leak messages. |
 | multiplayer | Dedicated and listen scenarios use default prediction. File-transport gates also exercise both opt-outs, a prediction client against an opted-out server, impairment and a one-owner measurement. |
+
+## Composition census
+
+Run `tools/check.sh census` to write the baseline JSON files to `reports/census/`. This step is opt-in. The dedicated Laboratory uses the process fixture and file transport with one admitted client, so it also runs without sockets.
+
+Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. Compare the JSON from two output directories to check repeatability. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
+
+## Test map
+
+The [2.0a test map](dev/test-map.md) lists gdUnit suites, process scenarios and both golden runners with their migration stage and invariant. Run `python3 tools/test_map.py` after adding, moving or removing a suite, then fill in the stage and invariant for any new row. The lint gate, including CI's direct `tools/lint.py` invocation, runs `python3 tools/test_map.py --check` as part of the check.
 
 ## Run gdUnit4 directly
 

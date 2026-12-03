@@ -9,6 +9,7 @@ const PropRoute := preload("res://tests/player/prop_route.gd")
 const GripRoute := preload("res://tests/player/grip_route.gd")
 const Samples := preload("measure_samples.gd")
 const Grid := preload("res://addons/cogito/Networking/net_grid.gd")
+const Census := preload("res://tools/census/composition.gd")
 
 var args: Dictionary
 var _actor: CogitoPlayerAdvanced
@@ -148,6 +149,8 @@ func _ready() -> void:
 		_target_name = "Host" if args.get("--topology") == "listen-host" else "P1"
 	get_tree().physics_frame.connect(_frame_start)
 	if CogitoNet.is_server():
+		if args.has("--census-output"):
+			seed(140)
 		if int(args["--players"]) > 2:
 			CogitoNet.player_world.spawn_policy = _admit_at_marker
 		if CogitoNet.player_world.travel.start(args["--measure-scene"]) != OK:
@@ -222,6 +225,22 @@ func _prepare() -> void:
 				return
 	_ready_roles = true
 	print("NET MEASURE READY")
+	if server and args.has("--census-output"):
+		_census.call_deferred()
+
+
+func _census() -> void:
+	var frames := str(args["--census-frames"]).to_int()
+	for frame in frames:
+		await get_tree().physics_frame
+	await get_tree().process_frame
+	var report := Census.report(_room.active_level(), frames, _room)
+	var error := Census.write(report, args["--census-output"])
+	if error == OK:
+		print("NET CENSUS READY")
+	else:
+		push_error("Cannot write dedicated census: %s" % error_string(error))
+		get_tree().quit(2)
 
 
 func _impair(peer: MultiplayerPeer, source: int) -> void:

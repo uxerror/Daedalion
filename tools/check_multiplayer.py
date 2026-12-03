@@ -43,6 +43,14 @@ RELEASE_ROUTES = ("carry", "flick_release", "throw_barrel", "throw_battery")
 FLICK_MAX_STEP_CM = 25.0  # Solo peaks at 24.63 cm per 60 Hz frame.
 NS0_ROUTES = ("carry", "shield", "sofa")
 
+SCENARIOS = (
+    "dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
+    "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
+    "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries",
+    "measure", FLICK, "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8",
+)
+TARGETED_SCENARIOS = (GUI_FLICK, "pickup", "heavy_pickup")
+
 
 class CheckFailed(Exception):
     pass
@@ -3017,10 +3025,7 @@ def run_parallel(names, args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    scenarios = ("dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
-                 "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
-                 "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries", "measure", FLICK, "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8")
-    parser.add_argument("--scenario", choices=(*scenarios, GUI_FLICK, "pickup", "heavy_pickup"))
+    parser.add_argument("--scenario", choices=(*SCENARIOS, *TARGETED_SCENARIOS))
     parser.add_argument("--barrel", choices=("barrel2", "barrel3", "barrel4", "barrel5"),
                         help="measure the selected Laboratory barrel at its authored position")
     parser.add_argument("--file-transport", action="store_true", help="use a socket-free packet bus")
@@ -3057,7 +3062,7 @@ def main():
     if args.topology != "dedicated" and args.measure_route not in PROP_ROUTES and not (
             args.measure_route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES) and args.topology == "listen-client"):
         parser.error("--topology applies to targeted prop routes")
-    names = [args.scenario] if args.scenario else scenarios[:3] if args.survival_only else scenarios
+    names = [args.scenario] if args.scenario else SCENARIOS[:3] if args.survival_only else SCENARIOS
     if args.jobs > 1 and len(names) > 1:
         return run_parallel(names, args)
     for name in names:

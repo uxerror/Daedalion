@@ -13,6 +13,7 @@ from gdtoolkit.formatter import format_code
 from gdtoolkit.linter import DEFAULT_CONFIG, lint_code
 
 from project_scripts import ROOT, project_scripts
+from test_map import main as test_map
 
 CONFIG = ROOT / "gdlintrc"
 LINE_LENGTH = 100
@@ -77,7 +78,8 @@ def main() -> int:
             print(f"{path}: not gdformat-formatted (run tools/lint.py --format {path})")
 
     print(f"lint: {len(scripts)} files, {problems} problems, {unformatted} unformatted")
-    return 1 if problems or unformatted else 0
+    map_status = test_map(["--check"])
+    return 1 if problems or unformatted or map_status else 0
 
 
 if __name__ == "__main__":

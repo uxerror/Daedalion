@@ -1,0 +1,7 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://addons/cogito/PackedScenes/cogito_player_advanced.tscn" id="1"]
+
+[node name="EmptyWorld" type="Node3D"]
+
+[node name="Player" parent="." instance=ExtResource("1")]
