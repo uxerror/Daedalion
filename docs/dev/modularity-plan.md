@@ -27,6 +27,11 @@
 | M2: отказ по digest | Только при несовпадении сервер присылает отсортированный список `module@version` с хешем настроек; клиент печатает первые расхождения. Обычное подключение не платит за это ничего. |
 | M2: имена | По naming.md (принят): `SessionContext`, `WorldContext`, `EntityContext`, `SimulationClock`; «WorldHost/EntityHost» в разделах C2 и F читать как эти типы. |
 | M2: батчи | A (ядро session/world/entity/clock + статический fixture) → ревью → B (точка старта solo/listen/dedicated, допуск по профилю, отказ сервера без owner-реализации). |
+| M3: старый игрок (2026-12-03) | `CogitoPlayerAdvanced` в M3 переключается на `ActorCommand`/`ActorCommandSampler`/`CharacterMotor`; старые command/input source/movement state удаляются. Ещё не вынесенные режимы (crouch, slide, stairs, ledge, swim, climb, stamina) временно живут во внутреннем `LegacyLocomotion` за одной точкой вызова из motor и уходят в M4–M5. Goldens должны совпасть побайтно. |
+| M3: checkpoint и протокол | Формат owner checkpoint и команды меняется свободно, протокол 29 → 30; размер на проводе не больше текущего (тест). |
+| M3: ввод | Модули объявляют действия команды игрока, компилятор строит action ID и wire ID; `InputMap` в `project.godot` и remap UI остаются до M14, профиль только проверяет наличие объявленных действий. |
+| M3: chart | Компоновщик chart в M3 применяется к новому минимальному актёру; chart старого игрока переходит на него в M4 вместе с posture-фрагментами. |
+| M3: нагрузка | После M3-B — NS9 на машине maintainer, сравнение с baseline-1.4 (flick owner barrel step 24.63 см при пределе 25). |
 
 ## Основание и способ подсчёта
 
