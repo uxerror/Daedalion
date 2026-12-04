@@ -1,0 +1,10 @@
+[gd_resource type="Resource" script_class="WorldDefinition" format=3]
+[ext_resource type="Script" path="res://addons/daedalion/core/world/world_definition.gd" id="def"]
+[ext_resource type="PackedScene" path="res://tests/world/fixtures/motor_hall.tscn" id="hall"]
+[resource]
+script = ExtResource("def")
+id = "motor_hall"
+profile_id = "minimal_actor"
+content_revision = "motor_hall_1"
+placements = ExtResource("hall")
+entries = {"west": NodePath("West")}

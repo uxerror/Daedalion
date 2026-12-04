@@ -54,15 +54,16 @@ func handle_input(delta):
 	if player_node is CogitoPlayerAdvanced:
 		held = player_node.current_command.held
 	elif player_node.is_local_presentation:
-		held = CogitoLocalInputSource.sample_buttons()
+		var layout := LegacyActorInput.layout()
+		held = ActorCommandSampler.sample_buttons(layout, layout.action_context_masks[&"actor"])
 	var axes := Vector2.ZERO
-	if held & (1 << CogitoPlayerCommand.Action.FORWARD):
+	if held & (1 << LegacyActorInput.wire(&"movement_forward")):
 		axes.y = -1
-	elif held & (1 << CogitoPlayerCommand.Action.BACK):
+	elif held & (1 << LegacyActorInput.wire(&"movement_backward")):
 		axes.y = 1
-	if held & (1 << CogitoPlayerCommand.Action.LEFT):
+	if held & (1 << LegacyActorInput.wire(&"movement_left")):
 		axes.x = -1
-	elif held & (1 << CogitoPlayerCommand.Action.RIGHT):
+	elif held & (1 << LegacyActorInput.wire(&"movement_right")):
 		axes.x = 1
 	var state := drive_state(drive_target())
 	state.steer(axes, move_speed, rotation_speed, delta)
@@ -90,7 +91,7 @@ static func parent_basis(target: Node3D) -> Basis:
 	return parent.global_basis if parent and not target.top_level else Basis.IDENTITY
 
 
-func step_drive(state: Drive, command: CogitoPlayerCommand, delta: float) -> void:
+func step_drive(state: Drive, command: ActorCommand, delta: float) -> void:
 	var axes := command.move if command.has_control else Vector2.ZERO
 	state.steer(axes, move_speed, rotation_speed, delta)
 	state.damp(momentum_damping)

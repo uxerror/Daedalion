@@ -41,34 +41,34 @@ class HeldFeedback:
 
 
 class VolumeDriver:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var phase: String
 	var lift_jump_ticks := 0
 
-	func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
-		var cmd := super.sample(actor, seq)
+	func sample(node: Node, seq: int) -> ActorCommand:
+		var cmd := super.sample(node, seq)
 		cmd.yaw = PI / 2
 		cmd.pitch = 0
 		cmd.neck_yaw = 0
 		cmd.toggle_crouch = phase == "drop"
 		if phase == "lift_jump":
 			lift_jump_ticks += 1
-			cmd.held = 1 << CogitoPlayerCommand.Action.JUMP
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 			if lift_jump_ticks == 1:
-				cmd.add_edge(CogitoPlayerCommand.Action.JUMP)
+				cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 			if lift_jump_ticks >= 6:
 				phase = "lift_exit"
 		elif phase == "soak_carry":
 			cmd.yaw += sin(seq * 0.035) * 0.2
 		elif phase == "soak_fire":
 			cmd.held = (
-				(1 << CogitoPlayerCommand.Action.PRIMARY)
-				| (1 << CogitoPlayerCommand.Action.SECONDARY)
+				(1 << LegacyActorInput.wire(&"input_primary"))
+				| (1 << LegacyActorInput.wire(&"input_secondary"))
 			)
 		elif phase == "bank":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
-			cmd.held = 1 << CogitoPlayerCommand.Action.JUMP
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		elif phase == "walk_panel":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
@@ -76,19 +76,19 @@ class VolumeDriver:
 			cmd.move = Vector2.UP
 		elif phase == "ledge":
 			cmd.move = Vector2.UP
-			cmd.held = 1 << CogitoPlayerCommand.Action.JUMP
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		elif phase == "climb":
 			cmd.move = Vector2.UP
 		elif phase == "dive":
-			cmd.held = 1 << CogitoPlayerCommand.Action.CROUCH
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 		elif phase == "rise":
-			cmd.held = 1 << CogitoPlayerCommand.Action.JUMP
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		return cmd
 
 
 class PredictionRoute:
-	extends CogitoPlayerInputSource
-	const ACTION := CogitoPlayerCommand.Action
+	extends ActorCommandSource
+
 	const MODE := CogitoPlayerAdvanced.MovingState
 	var ticks := 0
 	var start_y: float
@@ -98,7 +98,8 @@ class PredictionRoute:
 	var slide_jump := false
 	var requested_slide := false
 
-	func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+	func sample(node: Node, seq: int) -> ActorCommand:
+		var actor := node as CogitoPlayer
 		var cmd := super.sample(actor, seq)
 		var player := actor as CogitoPlayerAdvanced
 		var mode := player.current_moving_state
@@ -112,15 +113,15 @@ class PredictionRoute:
 			returned = actor.position.z > 0 and absf(actor.position.y - start_y) < 0.03
 		elif not slide_jump:
 			cmd.move = Vector2.DOWN
-			cmd.held = 1 << ACTION.SPRINT
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 			requested_slide = requested_slide or mode == MODE.SPRINTING
 			if requested_slide:
-				cmd.held |= 1 << ACTION.CROUCH
+				cmd.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 			if mode == MODE.SLIDING and not sliding:
 				sliding = true
-				cmd.add_edge(ACTION.JUMP)
+				cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 			if sliding:
-				cmd.held |= 1 << ACTION.JUMP
+				cmd.held |= 1 << LegacyActorInput.wire(&"movement_jump")
 				slide_jump = mode == MODE.JUMPING
 		cmd.toggle_crouch = false
 		cmd.yaw = 0
@@ -388,7 +389,7 @@ func _sample(travel: Node) -> void:
 		if _soak and _soak.inject_desync and record.display_name == "Ben":
 			avatar.position.x += 1.0
 		var p := avatar.position
-		modes[record.display_name] = CogitoMovementState.Mode.keys()[avatar.current_moving_state]
+		modes[record.display_name] = MotorState.Mode.keys()[avatar.current_moving_state]
 		actors[record.display_name] = [endpoint.world.entities.level_key, p.x, p.y, p.z]
 		if CogitoNet.is_server():
 			# Floor contact can precede clearing the airborne flag checked by seats.

@@ -52,11 +52,16 @@ func start(request: BootRequest, open_server: Callable) -> Error:
 					% [request.entry, request.definition.id]
 				)
 			)
+		elif request.profile.world_defaults.has("actor_archetype"):
+			if request.role in ["offline_authority", "listen"]:
+				world.spawn_player(true, request.diagnostics)
 		elif request.role != "server" and world.get_camera_3d() == null:
 			var camera := Camera3D.new()
 			world.entry_point.add_child(camera)
 			camera.make_current()
 	var err := OK if request.exit_code == 0 else ERR_INVALID_DATA
+	if err == OK:
+		session.world_entered.emit(world)
 	if err == OK and request.role in ["server", "listen"]:
 		err = open_server.call(session, request) if open_server.is_valid() else ERR_UNCONFIGURED
 		if err != OK:

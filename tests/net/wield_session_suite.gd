@@ -1,7 +1,7 @@
 extends "memory_session_suite.gd"
 
 const GRID := preload("res://addons/cogito/Networking/net_grid.gd")
-const ACTION := CogitoPlayerCommand.Action
+
 const Phase := preload("res://addons/cogito/Networking/net_wield_phase.gd")
 const LaserRay := preload("res://addons/cogito/PackedScenes/laser_ray.gd")
 
@@ -65,12 +65,15 @@ func _equip(slot: InventorySlotPD, wrong := false) -> void:
 
 func _tick(edge: int, delta := 1.0 / 60, held := 0, stale := false) -> void:
 	var wield := _server.player_world.avatar_for(_owner.local_player_id()).wield
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	_sequence += 1
 	command.sequence = _sequence
 	command.wield_generation = wield.generation - int(stale)
 	command.held = held
-	command.fire_intent = edge == ACTION.PRIMARY or command.is_held(ACTION.PRIMARY)
+	command.fire_intent = (
+		edge == LegacyActorInput.wire(&"input_primary")
+		or command.is_held(LegacyActorInput.wire(&"input_primary"))
+	)
 	if edge >= 0:
 		command.add_edge(edge)
 	_actor.current_command = command

@@ -36,7 +36,7 @@ func test_original_carry_seat_vehicle_snap_and_buoyancy() -> void:
 	vehicle.interact(pic)
 	assert_object(actor.current_seat).is_same(vehicle)
 	assert_bool(vehicle.save().is_occupied).is_true()
-	actor.current_command.held = 1 << CogitoPlayerCommand.Action.FORWARD
+	actor.current_command.held = 1 << LegacyActorInput.wire(&"movement_forward")
 	var start := vehicle.position
 	vehicle._physics_process(0.1)
 	assert_bool(vehicle.position.is_equal_approx(start)).is_false()

@@ -66,13 +66,68 @@ func _matches(label: String, reference: String, actual: String) -> bool:
 		return true
 	var expected := reference.split("\n")
 	var rows := actual.split("\n")
-	for index in mini(rows.size(), expected.size()):
-		if rows[index] != expected[index]:
+	var lane := label.get_file().get_basename()
+	var precision := lane == "precision"
+	var header_row := 0 if precision else 1
+	for index in maxi(rows.size(), expected.size()):
+		var want := expected[index] if index < expected.size() else "<end>"
+		var got := rows[index] if index < rows.size() else "<end>"
+		if want == got:
+			continue
+		if index <= header_row or want in ["", "<end>"] or got in ["", "<end>"]:
 			printerr(
-				label, " line ", index + 1, " expected ", expected[index], " got ", rows[index]
+				"GOLDEN MISMATCH route=",
+				lane,
+				" line=",
+				index + 1,
+				" expected=",
+				want,
+				" actual=",
+				got
 			)
-			break
-	printerr("GOLDEN MISMATCH ", label, " lengths ", expected.size(), "/", rows.size())
+			return false
+		var columns := rows[header_row].split(",")
+		var before := want.split(",")
+		var after := got.split(",")
+		for col in maxi(before.size(), after.size()):
+			var left := before[col] if col < before.size() else "<missing>"
+			var right := after[col] if col < after.size() else "<missing>"
+			if left == right:
+				continue
+			var field := columns[col] if col < columns.size() else "<extra>"
+			if precision:
+				printerr(
+					"GOLDEN MISMATCH route=",
+					after[0],
+					" fingerprint=",
+					field,
+					" expected=",
+					left,
+					" actual=",
+					right
+				)
+			else:
+				var delta := "n/a"
+				if left.is_valid_int() and right.is_valid_int():
+					var difference := right.to_int() - left.to_int()
+					delta = str(difference)
+					if col >= 1 and col <= 16:
+						delta += " (%.5f in source units)" % (difference / 100000.0)
+				printerr(
+					"GOLDEN MISMATCH route=",
+					lane,
+					" tick=",
+					after[0],
+					" column=",
+					field,
+					" expected=",
+					left,
+					" actual=",
+					right,
+					" delta=",
+					delta
+				)
+			return false
 	return false
 
 

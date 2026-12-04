@@ -4,7 +4,6 @@ extends RefCounted
 const ContactSet := preload("net_contact_set.gd")
 const Config := preload("net_config.gd")
 const Registry := preload("net_sim_registry.gd")
-const Prediction := preload("net_prediction.gd")
 const MovementAudio := preload("net_movement_audio.gd")
 const WIELD := preload("net_wield.gd")
 const INPUT := preload("net_input_source.gd")
@@ -34,11 +33,11 @@ var revision := 0
 var timeline: SNAPSHOT
 ## Receive buffer on a server simulating a remote owner.
 var source: INPUT
-var prediction: Prediction
+var prediction: MotorPredictionController
 var movement_audio: MovementAudio
 var mode_generation := 0
 var checkpoint_eligible := false
-var _baseline: NetOwnerState
+var _baseline: OwnerCheckpointSnapshot
 var _pose_clip := &""
 
 
@@ -58,7 +57,7 @@ class HeadLook:
 			skeleton.set_bone_global_pose(bone, pose)
 
 
-func capture_members(block: NetOwnerState, tick: int) -> void:
+func capture_members(block: OwnerCheckpointSnapshot, tick: int) -> void:
 	block.records.clear()
 	for key in checkpoint_members:
 		var member := checkpoint_members[key]
@@ -173,7 +172,9 @@ func spawn(
 	if local and server_kernel and Config.owner_prediction:
 		var profile := actor.authority_movement_profile()
 		if profile:
-			prediction = Prediction.new(actor, profile, authored_mask, movement_audio)
+			prediction = MotorPredictionController.new(
+				actor, profile, authored_mask, movement_audio
+			)
 			actor.owner_prediction = prediction
 	if server and Config.movement_enabled("COGITO_AUTHORITY_MOVEMENT"):
 		var profile := actor.authority_movement_profile()
@@ -199,7 +200,7 @@ func spawn(
 
 
 ## Received on the authority-only spawn or pose endpoint.
-func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
+func receive(frame: Dictionary, checkpoint: OwnerCheckpointSnapshot = null) -> bool:
 	var last := timeline.latest()
 	if frame.revision < revision or (prediction and frame.revision < prediction.minimum_revision):
 		return false
@@ -250,7 +251,7 @@ func receive(frame: Dictionary, checkpoint: NetOwnerState = null) -> bool:
 
 
 ## Latest validated private post-state, owned by this replica. Treat as read-only.
-func latest_owner_baseline() -> NetOwnerState:
+func latest_owner_baseline() -> OwnerCheckpointSnapshot:
 	return _baseline
 
 

@@ -3,6 +3,7 @@ extends SubViewport
 
 var session: SessionContext
 var entry_point: Node3D
+var local_actor: EntityContext
 var clock: SimulationClock
 var high_water_mark: int:
 	get:
@@ -58,9 +59,15 @@ func _build_placements(parent: Node, diagnostics: Array[ProfileDiagnostic]) -> b
 
 
 func spawn(
-	archetype: String, client_role := "observer", diagnostics: Array[ProfileDiagnostic] = []
+	archetype: String,
+	client_role := "observer",
+	diagnostics: Array[ProfileDiagnostic] = [],
+	local_view := true,
+	pose := Transform3D.IDENTITY
 ) -> EntityContext:
 	var member := EntityContext.new()
+	member.local_view = local_view
+	member.transform = pose
 	member.archetype_id = archetype
 	member.client_role = client_role
 	if not member._build(self, allocate_id(), diagnostics):
@@ -68,6 +75,16 @@ func spawn(
 		return null
 	add_child(member)
 	return member
+
+
+func spawn_player(local: bool, diagnostics: Array[ProfileDiagnostic] = []) -> EntityContext:
+	var archetype: String = session._profile.world_defaults.get("actor_archetype", "")
+	var actor := spawn(
+		archetype, "predicting_owner", diagnostics, local, entry_point.global_transform
+	)
+	if local:
+		local_actor = actor
+	return actor
 
 
 func service(capability: String, execution_role: String) -> Node:

@@ -8,7 +8,7 @@ const ROOT_SETTING := "framework/module_roots"
 
 ## Visit metadata only; factories remain references throughout compilation.
 static func discover(
-	extra: PackedStringArray, result: ResolvedProfile
+	extra: PackedStringArray, result: ResolvedProfile, standalone := false
 ) -> Dictionary[String, ModuleManifest]:
 	var manifests: Dictionary[String, ModuleManifest]
 	var roots := PackedStringArray([DEFAULT_ROOT])
@@ -22,6 +22,8 @@ static func discover(
 			ROOT_SETTING,
 			"Set module roots to a PackedStringArray of res:// directories."
 		)
+	if standalone:
+		roots.clear()
 	roots.append_array(extra)
 	roots.sort()
 	var visited := {}

@@ -1,0 +1,11 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+
+[resource]
+script = ExtResource("main")
+id = "view.first_person"
+depends = {"movement.motor": "^1.0.0"}
+roles = PackedStringArray("local_presentation")
+presentation = PackedStringArray("res://addons/daedalion/modules/view/first_person/first_person_motor_view.gd")
+factory_scopes = {"res://addons/daedalion/modules/view/first_person/first_person_motor_view.gd": "local_view"}

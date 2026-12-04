@@ -308,7 +308,7 @@ func test_vehicle_release_and_command_rejection_once() -> void:
 	var avatar := players.avatar_for(_id)
 	var attack := _victim.neutral_command(_victim.last_consumed_sequence + 1)
 	attack.move = Vector2.UP
-	attack.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+	attack.add_edge(LegacyActorInput.wire(&"input_primary"))
 	var movement_rejections: Array[String] = []
 	_owner.player_world.death.gameplay_rejected.connect(
 		func(why: String): movement_rejections.append(why)

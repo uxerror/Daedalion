@@ -69,7 +69,7 @@ func test_owner_and_authority_keep_rider_on_moving_contact_stack(
 
 
 ## Compare independently decoded historical poses at the acknowledged command.
-func _rider_error(block: NetOwnerState, record: Vector2i) -> float:
+func _rider_error(block: OwnerCheckpointSnapshot, record: Vector2i) -> float:
 	var post := _owner.prediction.post_at(block.ack)
 	if not post or not block.state or block.state.support_key != record.x:
 		return -1
@@ -138,7 +138,7 @@ func test_overflow_is_read_only_and_set_expires_after_six_clear_ticks() -> void:
 	assert_int(selected.members.size()).is_equal(4)
 	assert_bool(selected.members.has(key)).is_true()
 	assert_int(selected.overflow).is_equal(3)
-	var checkpoint := NetOwnerState.new()
+	var checkpoint := OwnerCheckpointSnapshot.new()
 	checkpoint.records.merge(selected.records(tick))
 	assert_int(checkpoint.records.size()).is_equal(4)
 	for clear_tick in range(1, 7):
@@ -172,9 +172,11 @@ func test_forced_push_correction_replays_private_body_and_actor_once() -> void:
 			continue
 		if prediction.newest - block.ack < 2 or server_world.pushes.applications == 0:
 			continue
-		var bad := NetOwnerState.decode(NetOwnerState.encode(block))
+		var bad := LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(block)
+		)
 		bad.state.transform.origin.x += 0.30
-		var solver := prediction.Solver.new(
+		var solver := MotorReplayStep.new(
 			_owner.actor, prediction.solver.profile, prediction.solver.room._mask
 		)
 		solver.room.use_query_space(prediction.solver.room.query)
@@ -215,18 +217,20 @@ func test_contact_set_cost_for_two_hundred_twelve_command_corrections(_timeout :
 	_server.player_world.mark_teleport(_client.local_player_id())
 	await _ticks(35)
 	var p := _owner.prediction
-	var checkpoint := NetOwnerState.decode(NetOwnerState.encode(p.baseline))
+	var checkpoint := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(p.baseline)
+	)
 	assert_int(checkpoint.records.size()).is_equal(4)
 	checkpoint.ack = p.newest
 	checkpoint.state = p.state.duplicate()
-	var bytes := NetOwnerState.encode(checkpoint)
+	var bytes := LegacyCheckpointRecords.codec().encode(checkpoint)
 	for i in 12:
 		p.live(_owner.actor.neutral_command(p.newest + 1))
 	p.measure_replay = true
 	var elapsed := PackedInt64Array()
 	for i in 204:
 		var started := Time.get_ticks_usec()
-		p.queued = NetOwnerState.decode(bytes)
+		p.queued = LegacyCheckpointRecords.codec().decode(bytes)
 		p.support_changed = true
 		p.begin_tick()
 		if i >= 4:

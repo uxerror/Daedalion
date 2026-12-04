@@ -78,15 +78,16 @@ var _nonempty_cpu := PackedInt64Array()
 
 
 class Route:
-	extends CogitoPlayerInputSource
-	const ACTION := CogitoPlayerCommand.Action
+	extends ActorCommandSource
+
 	var ticks := 0
 	var wait_ticks := 0
 	var anchor := Vector3.ZERO
 	var bounded := true
 	var firing := false
 
-	func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+	func sample(node: Node, seq: int) -> ActorCommand:
+		var actor := node as CogitoPlayer
 		var cmd := super.sample(actor, seq)
 		var t := ticks - wait_ticks
 		ticks += 1
@@ -109,19 +110,19 @@ class Route:
 				cmd.move = Vector2.ZERO
 		cmd.toggle_crouch = false
 		if phase < 40:
-			cmd.held = 1 << ACTION.SPRINT
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		elif phase >= 80:
-			cmd.held = 1 << ACTION.CROUCH
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 		if firing:
 			cmd.move = Vector2.ZERO
-			cmd.held = 1 << ACTION.SECONDARY
+			cmd.held = 1 << LegacyActorInput.wire(&"input_secondary")
 			if phase in [10, 28, 46]:
-				cmd.add_edge(ACTION.PRIMARY)
+				cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 			if phase == 70:
-				cmd.add_edge(ACTION.RELOAD)
+				cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 		if phase == 40:
-			cmd.held |= 1 << ACTION.JUMP
-			cmd.add_edge(ACTION.JUMP)
+			cmd.held |= 1 << LegacyActorInput.wire(&"movement_jump")
+			cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 		return cmd
 
 
@@ -451,7 +452,7 @@ func _begin() -> void:
 
 
 ## Read the uncorrected contact history before the predictor retires or rewrites it.
-func _sample_pickup_post(block: NetOwnerState) -> bool:
+func _sample_pickup_post(block: OwnerCheckpointSnapshot) -> bool:
 	var contacts := _actor.owner_prediction.solver.room.contact_set
 	var posts: Dictionary = contacts._posts.get(block.ack, {})
 	for key: Vector2i in block.records:
@@ -471,7 +472,7 @@ func _sample_pickup_post(block: NetOwnerState) -> bool:
 	return false
 
 
-func _replay_flick(block: NetOwnerState) -> bool:
+func _replay_flick(block: OwnerCheckpointSnapshot) -> bool:
 	var tick := block.ack - _grip_driver.first_sequence
 	if tick < 60 or tick >= 396 or tick % 5 != 0:
 		return false
@@ -481,7 +482,7 @@ func _replay_flick(block: NetOwnerState) -> bool:
 	return false
 
 
-func _force_sample(block: NetOwnerState) -> bool:
+func _force_sample(block: OwnerCheckpointSnapshot) -> bool:
 	if _ticks.size() < 60 or _forced_us.size() >= 200:
 		return false
 	return _load.representative(_actor, block)
@@ -669,7 +670,7 @@ func _tick() -> void:
 			_steps.append_array(prediction.replay_step_times)
 			_depths.append(prediction.replay_steps)
 			_errors.append(prediction.last_position_error * 100)
-		var block: NetOwnerState = (
+		var block: OwnerCheckpointSnapshot = (
 			_room.avatar_for(CogitoNet.local_player_id()).latest_owner_baseline()
 		)
 		if block and prediction and _load.representative(_actor, block):
@@ -766,7 +767,7 @@ func _record_grip_outcome() -> void:
 
 
 func _shot_result(row: Dictionary) -> void:
-	var prefix := "wield/%d/" % CogitoPlayerCommand.Action.PRIMARY
+	var prefix := "wield/%d/" % LegacyActorInput.wire(&"input_primary")
 	if row.status == "accepted" and row.id.begins_with(prefix):
 		_shots.append({"tick": row.tick, "sequence": row.sequence, "hit": _hit})
 		_hit = "miss"

@@ -19,6 +19,12 @@ func _init(base: StringName) -> void:
 		_matches[entry.path] = name == base
 
 
+func contains_script(path: String) -> bool:
+	if path.begins_with("uid://"):
+		path = ResourceUID.get_id_path(ResourceUID.text_to_id(path))
+	return _matches.get(path, false)
+
+
 ## Read dependencies of text or binary metadata. Named scripts need no load.
 func is_candidate(path: String, inspect_anonymous := false) -> bool:
 	for dependency in ResourceLoader.get_dependencies(path):

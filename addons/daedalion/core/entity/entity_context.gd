@@ -13,6 +13,8 @@ extends Node3D
 @export var membership: Array[StringName]
 @export_enum("observer", "predicting_owner") var client_role := "observer"
 
+var chart: StateChart
+var local_view := true
 var world: WorldContext
 var session: SessionContext
 var entity_id: String:
@@ -64,6 +66,11 @@ func _build(context: WorldContext, id: String, diagnostics: Array[ProfileDiagnos
 	var roles := session.execution_roles()
 	if session.role == "client":
 		roles = PackedStringArray([client_role, "local_presentation"])
+	if not local_view and "local_presentation" in roles:
+		roles.remove_at(roles.find("local_presentation"))
+	if not plan.chart.is_empty():
+		chart = ChartComposer.build(plan.chart)
+		add_child(chart)
 	if not _assembly.build(
 		self, profile, "entity", roles, plan.fragments, diagnostics, world.clock
 	):

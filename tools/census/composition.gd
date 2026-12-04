@@ -285,7 +285,10 @@ static func _network(endpoint: Node, level: Node, nodes: Array[Node]) -> Diction
 	for flight: Array in simulation.flights.values():
 		for profile: SimProfile in flight:
 			_increment(declarations, profile.class_label())
-	var wire_ids := SimProfile.WIRE_IDS.slice(1)
+	var resolved: ResolvedProfile = endpoint.get_parent().game_profile
+	var wire_ids := PackedStringArray()
+	for wire: int in ProfileFormat.sorted_keys(resolved.checkpoint_schema):
+		wire_ids.append(resolved.checkpoint_schema[wire].id)
 	return {
 		"role": "dedicated",
 		"rpc_endpoints_by_script":

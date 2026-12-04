@@ -71,7 +71,7 @@ func test_server_lock_rejects_predicted_jump() -> void:
 	await _ticks(1)
 	var pending := _owner.actor.last_consumed_sequence
 	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
-		CogitoPlayerCommand.Action.PRIMARY, pending
+		LegacyActorInput.wire(&"input_primary"), pending
 	)
 	assert_bool(_owner.feedback.pending.has(key)).is_true()
 	assert_float(_owner.actor.position.y).is_greater(start)
@@ -81,10 +81,12 @@ func test_server_lock_rejects_predicted_jump() -> void:
 		if block and block.input_blocked:
 			var was_pending := _owner.feedback.pending.has(key)
 			var stale := _owner.timeline.latest().duplicate()
-			var stale_block := NetOwnerState.decode(NetOwnerState.encode(block))
+			var stale_block := LegacyCheckpointRecords.codec().decode(
+				LegacyCheckpointRecords.codec().encode(block)
+			)
 			stale_block.ack = pending
 			stale.ack = pending
-			stale.owner_state = NetOwnerState.encode(stale_block)
+			stale.owner_state = LegacyCheckpointRecords.codec().encode(stale_block)
 			_client.player_world._receive_pose(_client.local_player_id(), block.life, stale)
 			assert_bool(_owner.feedback.pending.has(key)).is_equal(was_pending)
 			_verify_replay(block)
@@ -186,23 +188,23 @@ func test_held_ack_expiry_budget_and_resume() -> void:
 	_driver.walking = true
 	await _ticks(12)
 	_channel.mute = 42
-	var held: NetOwnerState = null
+	var held: OwnerCheckpointSnapshot = null
 	var moving_hold := false
 	var neutral := false
 	var expiry := -1
 	for i in 40:
 		await _ticks(1)
 		var source := _authority.source
-		if source.disposition == NetOwnerState.Disposition.NEUTRAL and expiry < 0:
+		if source.disposition == OwnerCheckpointSnapshot.Disposition.NEUTRAL and expiry < 0:
 			expiry = source._tick - source._last_arrival
 		var block := _owner.prediction.baseline
-		if block.disposition == NetOwnerState.Disposition.HELD:
+		if block.disposition == OwnerCheckpointSnapshot.Disposition.HELD:
 			if held and held.tick != block.tick:
 				assert_int(block.ack).is_equal(held.ack)
 				moving_hold = held.state.transform.origin != block.state.transform.origin
 				assert_int(_owner.prediction.last_restore_tick).is_equal(block.tick)
 			held = block
-		elif block.disposition == NetOwnerState.Disposition.NEUTRAL and held:
+		elif block.disposition == OwnerCheckpointSnapshot.Disposition.NEUTRAL and held:
 			neutral = true
 			assert_int(block.ack).is_equal(held.ack)
 	assert_bool(moving_hold).is_true()
@@ -223,10 +225,12 @@ func test_scope_ack_checks_and_coalescing_across_wire_wrap() -> void:
 	var base := 0xfffffffc
 	_owner.actor.last_consumed_sequence = base
 	prediction.reset()
-	var block := NetOwnerState.decode(NetOwnerState.encode(_owner.latest_owner_baseline()))
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(_owner.latest_owner_baseline())
+	)
 	block.tick += 1
 	block.last_fresh_tick = block.tick
-	block.disposition = NetOwnerState.Disposition.FRESH
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	block.ack = base
 	_deliver(block)
 	prediction.begin_tick()
@@ -240,7 +244,7 @@ func test_scope_ack_checks_and_coalescing_across_wire_wrap() -> void:
 	block.last_fresh_tick = block.tick
 	_deliver(block)
 	block.tick += 1
-	block.disposition = NetOwnerState.Disposition.HELD
+	block.disposition = OwnerCheckpointSnapshot.Disposition.HELD
 	block.discontinuities += 1
 	_deliver(block)
 	prediction.begin_tick()
@@ -345,9 +349,11 @@ func test_unmarked_push_at_rest_converges_by_second_pose() -> void:
 func test_matched_ack_thresholds_and_discrete_state() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	var post := block.state.duplicate() as CogitoMovementState
-	block.disposition = NetOwnerState.Disposition.FRESH
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
+	var post := block.state.duplicate() as MotorState
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	post.transform.origin.x += 0.019
 	post.velocity.x += 0.099
 	post.head_position.y += 0.009
@@ -362,11 +368,11 @@ func test_matched_ack_thresholds_and_discrete_state() -> void:
 	prediction.last_position_error = 0.021
 	assert_bool(prediction._matches(block, block, post)).is_false()
 	prediction.last_position_error = 0.0
-	for key: String in NetOwnerState.FLAGS:
+	for key: String in MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS:
 		post.set(key, not block.state.get(key))
 		assert_bool(prediction._matches(block, block, post)).is_false()
 		post.set(key, block.state.get(key))
-	for key: String in NetOwnerState.TIMERS:
+	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
 		post.set(key, block.state.get(key) + 0.5 / block.rate)
 		assert_bool(prediction._matches(block, block, post)).is_true()
 		post.set(key, block.state.get(key) + 1.1 / block.rate)
@@ -377,8 +383,10 @@ func test_matched_ack_thresholds_and_discrete_state() -> void:
 func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var reference := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	reference.disposition = NetOwnerState.Disposition.FRESH
+	var reference := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
+	reference.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	var anchor := prediction.state.transform.origin.x
 	var prior := prediction.last_restore_tick
 	for i in 4:
@@ -392,7 +400,9 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 		reference.last_fresh_tick = reference.tick
 		reference.state.copy_from(prediction.post_at(seq))
 		reference.state.transform.origin.x = anchor
-		prediction.queued = NetOwnerState.decode(NetOwnerState.encode(reference))
+		prediction.queued = LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(reference)
+		)
 		prediction.begin_tick()
 		assert_int(prediction.last_restore_tick).is_equal(prior if i < 3 else reference.tick)
 	assert_float(prediction.state.transform.origin.x).is_equal_approx(anchor, 0.00001)
@@ -403,7 +413,9 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 	reference.ack = permission_sequence
 	reference.tick += 1
 	reference.last_fresh_tick = reference.tick
-	prediction.queued = NetOwnerState.decode(NetOwnerState.encode(reference))
+	prediction.queued = LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(reference)
+	)
 	prediction.begin_tick()
 	assert_int(prediction.last_restore_tick).is_equal(reference.tick)
 	assert_bool(prediction.state.jump_allowed).is_equal(reference.state.jump_allowed)
@@ -412,18 +424,20 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 func test_cosmetic_bob_wrapped_look_and_stamina_gate() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	block.disposition = NetOwnerState.Disposition.FRESH
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	block.state.body_yaw = PI - 0.0001
 	block.state.stamina = 5.0000002
-	var post := block.state.duplicate() as CogitoMovementState
+	var post := block.state.duplicate() as MotorState
 	post.eye_position += Vector3(0.03, 0.03, 0)
 	post.body_yaw = -PI + 0.0001
 	assert_bool(prediction._matches(block, block, post)).is_true()
 	post.stamina -= 0.0000004
 	assert_bool(prediction._matches(block, block, post)).is_false()
 	post.stamina = block.state.stamina
-	block.state.mode = CogitoMovementState.Mode.SWIMMING
+	block.state.mode = MotorState.Mode.SWIMMING
 	post.mode = block.state.mode
 	assert_bool(prediction._matches(block, block, post)).is_false()
 
@@ -496,9 +510,7 @@ func _counter_at(tick: int) -> PackedByteArray:
 	return bytes
 
 
-func _counter_step(
-	payload: PackedByteArray, cmd: CogitoPlayerCommand, tick: int
-) -> PackedByteArray:
+func _counter_step(payload: PackedByteArray, cmd: ActorCommand, tick: int) -> PackedByteArray:
 	var result := payload.duplicate()
 	result.encode_s64(0, payload.decode_s64(0) + tick + cmd.sequence)
 	return result

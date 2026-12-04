@@ -22,8 +22,14 @@ func _exit_tree() -> void:
     InputRouter.remove(on_panel_input)
 ```
 
-Advanced queues gameplay edges from its routed events for the next physics tick. A change of
-router owner immediately clears queued events, latched stick motion and held wieldable actions.
+The `input.actor` manifest associates each stable action ID with an InputMap name, a
+command slot and a context. `ActorCommandSampler.collect()` preserves event order, including
+a press and release between two samples. Mouse motion reaches the look rig in the event
+callback. `sample()` drains the queue into one numbered `ActorCommand`.
+
+`InputRouter.active_changed` supplies the new owner. Advanced updates its sampler immediately.
+A transfer clears queued events, latched stick motion and held wieldable actions. On return
+the sampler emits one neutral command and waits for previously held controls to be released.
 While another callback owns input, the actor receives neutral movement and buttons. New events
 go to the top callback, including releases that close a wheel. Raw quickslot bindings remain
 available to custom local views. The standalone pause menu still pauses an offline game and the

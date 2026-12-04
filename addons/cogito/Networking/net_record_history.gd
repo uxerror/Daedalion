@@ -11,15 +11,15 @@ var current: Dictionary[Vector2i, Dictionary] = {}
 var _posts: Dictionary[Vector2i, Dictionary] = {}
 
 
-func supports(block: NetOwnerState) -> bool:
+func supports(block: OwnerCheckpointSnapshot) -> bool:
 	for key in block.records:
 		if (
 			key.y
 			in [
 				ContactSet.WIRE,
 				ContactSet.Grip.WIRE,
-				NetOwnerState.Profile.IMPULSE,
-				NetOwnerState.Profile.DISPLACEMENT.y
+				SimulationCapability.IMPULSE,
+				SimulationCapability.DISPLACEMENT.y
 			]
 		):
 			continue
@@ -28,7 +28,7 @@ func supports(block: NetOwnerState) -> bool:
 	return true
 
 
-func restore(block: NetOwnerState) -> void:
+func restore(block: OwnerCheckpointSnapshot) -> void:
 	_posts.clear()
 	current = block.records.duplicate_deep(Resource.DEEP_DUPLICATE_NONE)
 	for key: Vector2i in current.keys():
@@ -42,7 +42,7 @@ func post_at(key: Vector2i, sequence: int) -> PackedByteArray:
 	return _posts.get(key, {}).get(sequence, PackedByteArray())
 
 
-func matches(block: NetOwnerState) -> bool:
+func matches(block: OwnerCheckpointSnapshot) -> bool:
 	var count := 0
 	for key in block.records:
 		if key.y in [ContactSet.WIRE, ContactSet.Grip.WIRE]:
@@ -61,11 +61,11 @@ func matches(block: NetOwnerState) -> bool:
 	return count == current.size()
 
 
-func advance(command: CogitoPlayerCommand, tick: int) -> void:
+func advance(command: ActorCommand, tick: int) -> void:
 	for key in current:
 		var payload: PackedByteArray = current[key].payload.duplicate()
 		var post := payload
-		if key.y not in [NetOwnerState.Profile.IMPULSE, NetOwnerState.Profile.DISPLACEMENT.y]:
+		if key.y not in [SimulationCapability.IMPULSE, SimulationCapability.DISPLACEMENT.y]:
 			post = steps[key.y].call(payload, command, tick)
 		current[key].payload = post
 		var history := _posts[key]

@@ -86,6 +86,8 @@ func collect(manifest: ModuleManifest) -> void:
 			)
 		_action_origins[action.id] = manifest.id
 		_result.action_schema[action.id] = {
+			"wire_id": action.wire_id,
+			"input_map": StringName(action.id) if action.input_map.is_empty() else action.input_map,
 			"kind": action.kind,
 			"context": action.context,
 			"default_bindings": Array(action.default_bindings)
@@ -112,6 +114,45 @@ func collect(manifest: ModuleManifest) -> void:
 			)
 		_result.wire_schemas[id] = manifest.wire_schemas[id]
 		_wire_origins[id] = manifest.id
+
+	for id in manifest.checkpoint_wires:
+		var wire := manifest.checkpoint_wires[id]
+		var version := manifest.wire_schemas.get(id, 0) as int
+		if (
+			wire < 1
+			or wire > 255
+			or version < 1
+			or version > 255
+			or _result.checkpoint_schema.has(wire)
+		):
+			_result.reject(
+				"checkpoint_wire",
+				manifest.id,
+				"checkpoint_wires",
+				"Assign a distinct u8 wire and a version to " + id
+			)
+			continue
+		_result.checkpoint_schema[wire] = {
+			"id": id,
+			"module": manifest.id,
+			"version": version,
+			"codec": manifest.checkpoint_codec if id == manifest.checkpoint_record else ""
+		}
+	if (
+		not manifest.checkpoint_record.is_empty()
+		and (
+			not manifest.checkpoint_wires.has(manifest.checkpoint_record)
+			or not ResourceScriptIndex.new(&"CheckpointRecordCodec").contains_script(
+				manifest.checkpoint_codec
+			)
+		)
+	):
+		_result.reject(
+			"checkpoint_owner",
+			manifest.id,
+			"checkpoint_record",
+			"Declare a wire and a record codec for " + manifest.checkpoint_record
+		)
 
 
 func _collect_factories(manifest: ModuleManifest, role: String, paths: PackedStringArray) -> void:
@@ -221,6 +262,45 @@ func bind(
 			_result.action_schema[id].default_bindings = Array(action.default_bindings)
 
 
+## Reserve published slots first. Sort unpinned action IDs independently of module order.
+func compile_actions() -> void:
+	var ids := ProfileFormat.sorted_keys(_result.action_schema)
+	var occupied := {}
+	for id: String in ids:
+		var action := _result.action_schema[id]
+		var wire: int = action.wire_id
+		if wire == -1:
+			continue
+		if wire < 0 or wire >= 30 or occupied.has(wire):
+			_result.reject("invalid_action_wire", _action_origins[id], "actions", id)
+			return
+		occupied[wire] = id
+	var free := 0
+	for id: String in ids:
+		var action := _result.action_schema[id]
+		if not InputMap.has_action(action.input_map):
+			_result.reject(
+				"missing_input_action", _action_origins[id], "actions", str(action.input_map)
+			)
+		var wire: int = action.wire_id
+		if wire == -1:
+			while occupied.has(free):
+				free += 1
+			if free >= 30:
+				_result.reject("invalid_action_wire", _action_origins[id], "actions", id)
+				return
+			wire = free
+			action.wire_id = wire
+			free += 1
+		var context := StringName(action.context)
+		var mask: int = _result.action_context_masks.get(context, 0)
+		_result.action_context_masks[context] = mask | (1 << wire)
+		_result.action_mask |= 1 << wire
+		_result.action_wires[StringName(id)] = wire
+		_result.input_by_wire[wire] = action.input_map
+	_result.input_by_wire.sort()
+
+
 func _require(id: String, cap: ModuleCapability) -> void:
 	var key := cap.scope + "/" + cap.id
 	for role in cap.roles:
@@ -254,7 +334,8 @@ func digest(settings: Dictionary) -> String:
 			actions[id] = [
 				_action_origins[id],
 				_result.action_schema[id].kind,
-				_result.action_schema[id].context
+				_result.action_schema[id].context,
+				_result.action_schema[id].wire_id
 			]
 	var wire := {}
 	for id in _result.wire_schemas:
@@ -284,6 +365,13 @@ func digest(settings: Dictionary) -> String:
 		"world_defaults": _result.world_defaults,
 		"collision_rules": _result.collision_rules,
 	}
+	var charts := {}
+	for id in _result.archetype_plans:
+		var chart: Dictionary = _result.archetype_plans[id].chart
+		if not chart.is_empty():
+			charts[id] = chart
+	if not charts.is_empty():
+		handshake["charts"] = charts
 	if _result.ticks_per_second != ResolvedProfile.DEFAULT_TICKS_PER_SECOND:
 		handshake["ticks_per_second"] = _result.ticks_per_second
 	return JSON.stringify(handshake, "", true, true).sha256_text()

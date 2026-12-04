@@ -1,7 +1,6 @@
-extends CogitoPlayerInputSource
+extends ActorCommandSource
 ## Straight approaches from the clear floor on the north side of the Laboratory props.
 
-const ACTION := CogitoPlayerCommand.Action
 const ROUTES := ["plate_walk", "plate_jump", "barrel_push", "barrel_graze", "barrel_sprint", "sofa"]
 var route: String
 var ticks := 0
@@ -36,7 +35,8 @@ func action_at(tick: int) -> String:
 	return "sprint" if route == "barrel_sprint" else "walk"
 
 
-func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+func sample(node: Node, seq: int) -> ActorCommand:
+	var actor := node as CogitoPlayer
 	var cmd := super.sample(actor, seq)
 	cmd.yaw = PI - actor.global_basis.get_euler().y
 	cmd.pitch = 0
@@ -45,9 +45,9 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 	if action != "idle":
 		cmd.move = Vector2.UP
 		if action == "sprint":
-			cmd.held = 1 << ACTION.SPRINT
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		if action == "jump":
-			cmd.held = 1 << ACTION.JUMP
-			cmd.add_edge(ACTION.JUMP)
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
+			cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 	ticks += 1
 	return cmd

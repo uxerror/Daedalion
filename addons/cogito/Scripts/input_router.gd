@@ -5,7 +5,7 @@
 ## built-in _input(event: InputEvent) method!
 extends Node
 ## Emitted after the active callback changes, including while the tree is paused.
-signal active_changed
+signal active_changed(owner: Object)
 signal on_input(event: InputEvent)
 
 ## Holds all subscribed input methods. The last method in this list
@@ -56,7 +56,7 @@ func push(method: Callable) -> void:
 	Input.flush_buffered_events()
 	input_stack.push_back(method)
 	on_input.connect(method)
-	active_changed.emit()
+	active_changed.emit(null if input_stack.is_empty() else input_stack.back().get_object())
 
 
 ## Remove the method at the top of the stack and return it. The next top
@@ -76,7 +76,7 @@ func pop() -> Callable:
 		CogitoGlobals.debug_log(true, "InputRouter", "  - Connecting to previous object on stack")
 		on_input.connect(input_stack.back())
 
-	active_changed.emit()
+	active_changed.emit(null if input_stack.is_empty() else input_stack.back().get_object())
 	return callable
 
 
@@ -98,7 +98,7 @@ func remove(method: Callable) -> void:
 			Input.flush_buffered_events()
 			on_input.connect(input_stack.back())
 		if was_top:
-			active_changed.emit()
+			active_changed.emit(null if input_stack.is_empty() else input_stack.back().get_object())
 
 
 ## Get whether the given node owns the input method that's currently

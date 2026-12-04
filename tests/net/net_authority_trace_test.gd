@@ -168,7 +168,7 @@ func test_approved_online_routes_and_one_solve_per_tick(_timeout := 90000) -> vo
 	assert_bool(kernel.crouch[80][8]).is_true()
 	assert_bool(kernel.toggle_roof[70][8]).is_true()
 	assert_bool(kernel.slide[75][10]).is_true()
-	assert_int(int(kernel.tired[132][6])).is_equal(CogitoMovementState.Mode.WALKING)
+	assert_int(int(kernel.tired[132][6])).is_equal(MotorState.Mode.WALKING)
 	assert_float(kernel.tired.back()[9]).is_greater(kernel.tired[156][9])
 
 

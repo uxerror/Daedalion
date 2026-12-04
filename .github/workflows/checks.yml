@@ -18,6 +18,8 @@ jobs:
           python-version: "3.12"
       - run: pip install gdtoolkit==4.5.0
       - run: python tools/lint.py
+      - name: Python verification harness
+        run: python -m unittest tests.net.test_release_gate tests.net.test_verification tests.net.test_carry_relay tests.net.test_multiplayer_ports tests.net.test_prediction_boundaries
 
   godot:
     runs-on: ubuntu-latest
@@ -41,7 +43,8 @@ jobs:
         run: |
           # The first import prints font/theme errors; a second pass settles the cache.
           ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
-          ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
+          ~/godot/godot --headless --path . --import > import.log 2>&1 || { cat import.log; exit 1; }
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load' import.log; then exit 1; fi
       - name: Godot warnings
         run: python3 tools/gd_warnings.py
         env:
@@ -53,6 +56,7 @@ jobs:
           NICE: ""
           JOBS: "3"
           GDUNIT_ARTIFACTS: reports/gdunit
+          GAME_REQUIRE_ENET: "1"
       - name: Upload test report
         if: always()
         uses: actions/upload-artifact@v7
@@ -89,7 +93,8 @@ jobs:
       - name: Import project
         run: |
           ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
-          ~/godot/godot --headless --path . --import > /dev/null 2>&1 || true
+          ~/godot/godot --headless --path . --import > import.log 2>&1 || { cat import.log; exit 1; }
+          if grep -E 'SCRIPT ERROR|Parse Error|Failed to load' import.log; then exit 1; fi
       - name: Multiplayer
         run: python3 tools/check_multiplayer.py --shard ${{ matrix.shard }}/3 --jobs 2
       - name: File-transport gates

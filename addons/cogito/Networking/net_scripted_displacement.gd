@@ -1,3 +1,4 @@
+class_name ScriptedDisplacementState
 extends RefCounted
 ## A command-independent ride on a declared NS3 provider, including while airborne.
 

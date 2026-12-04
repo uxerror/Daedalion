@@ -1,3 +1,4 @@
+class_name SeatMotionState
 extends RefCounted
 ## The avatar seat record is private and scoped by room, actor life and seat grant.
 

@@ -5,17 +5,33 @@ extends GdUnitTestSuite
 const TRANSPORT := preload("res://addons/cogito/Networking/enet_transport.gd")
 
 
-func test_throttle_stays_full_under_steady_unreliable_load(_timeout := 6000) -> void:
+static func _loopback_unavailable() -> bool:
+	if OS.get_environment("GAME_REQUIRE_ENET") == "1":
+		return false
+	var probe := PacketPeerUDP.new()
+	var unavailable := probe.bind(0, "127.0.0.1") != OK
+	probe.close()
+	return unavailable
+
+
+func test_throttle_stays_full_under_steady_unreliable_load(
+	_timeout := 6000,
+	_do_skip := _loopback_unavailable(),
+	_skip_reason := "ENet unmeasured: loopback UDP unavailable"
+) -> void:
 	var server := TRANSPORT.new()
 	var client := TRANSPORT.new()
 	var port := 20000 + randi() % 20000
 	if server.open_server({"bind": "127.0.0.1", "port": port, "max_players": 4}, false) != OK:
-		return  # Sockets unavailable (sandbox): nothing to measure.
+		fail("ENet unmeasured: server socket could not open")
+		return
 	if client.open_client("127.0.0.1", port) != OK:
 		server.peer.close()
+		fail("ENet unmeasured: client socket could not open")
 		return
 	var host := server.peer as ENetMultiplayerPeer
 	var enet := client.peer as ENetMultiplayerPeer
+	var samples := 0
 	var lowest := ENetPacketPeer.PACKET_THROTTLE_SCALE
 	var payload := PackedByteArray()
 	payload.resize(120)
@@ -39,8 +55,14 @@ func test_throttle_stays_full_under_steady_unreliable_load(_timeout := 6000) -> 
 			host.transfer_mode = MultiplayerPeer.TRANSFER_MODE_RELIABLE
 			host.set_target_peer(0)
 			host.put_packet(snapshot)
+			samples += 1
 			lowest = mini(lowest, int(link.get_statistic(ENetPacketPeer.PEER_PACKET_THROTTLE)))
 		await get_tree().physics_frame
 	enet.close()
 	host.close()
+	(
+		assert_int(samples)
+		. override_failure_message("ENet unmeasured: no connected samples")
+		. is_greater(0)
+	)
 	assert_int(lowest).is_equal(ENetPacketPeer.PACKET_THROTTLE_SCALE)

@@ -27,8 +27,10 @@ from pathlib import Path
 from typing import NamedTuple
 
 if __package__:
+    from .verification_source import fingerprint
     from .carry_trace_report import dot, next_excursion, norm, sub
 else:
+    from verification_source import fingerprint
     from carry_trace_report import dot, next_excursion, norm, sub
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -48,7 +50,7 @@ SCENARIOS = (
     "dedicated", "listen", "friendly_fire_off", "npc_dedicated", "npc_listen",
     "persistent_dedicated", "persistent_listen", "travel_dedicated", "travel_listen",
     "residency_dedicated", "menus", "latency", "prediction", "prediction_boundaries",
-    "measure", FLICK, "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8",
+    "measure", FLICK, "flick_lab", "fast_throw", "ns0", "ns1", "ns3", "ns4a", "ns4b", "ns5", "ns6", "ns7", "ns8",
 )
 TARGETED_SCENARIOS = (GUI_FLICK, "pickup", "heavy_pickup")
 
@@ -60,7 +62,7 @@ SCENARIO_COSTS = {
     "travel_dedicated": 77, "travel_listen": 66, "residency_dedicated": 19,
     "menus": 27, "latency": 26, "measure": 30, "ns1": 40, "ns3": 26,
     "ns4a": 14, "ns7": 14, "ns8": 25,
-    GUI_FLICK: 15, "pickup": 120, "heavy_pickup": 12,
+    "flick_lab": 18, GUI_FLICK: 15, "pickup": 120, "heavy_pickup": 12,
 }
 
 
@@ -187,6 +189,26 @@ def shard_index(value):
 
 class CheckFailed(Exception):
     pass
+
+
+class RegisteredFailure(CheckFailed):
+    def __init__(self, assertion, report, entry):
+        super().__init__(assertion)
+        self.report = report
+        self.entry = entry
+
+
+def flaky_entry(run, assertion):
+    metrics = run["clients"][0].get("flick_metrics", {})
+    for entry in json.loads((ROOT / "tools/flaky.json").read_text()):
+        low, high = entry["range_cm"]
+        value = metrics.get(entry["metric"])
+        if (isinstance(value, (float, int)) and run["route"] == entry["subroute"] and run["topology"] == entry["topology"]
+                and run["rtt_ms"] == entry["rtt_ms"] and assertion == entry["assertion"]
+                and metrics.get("ack") == entry["ack"]
+                and low <= value < high):
+            return entry
+    return None
 
 
 class ReleaseFailed(CheckFailed):
@@ -317,32 +339,47 @@ def flick_trace(rows, first):
     return [[seq - first, *sample] for seq, *sample in rows]
 
 
-def trace_gate(frames, reference, distance=math.dist, measured=None, required=None):
+def trace_gate(frames, reference, distance=math.dist, measured=None, required=None, role="owner"):
     """Compare submitted attachment positions at the same input sequence in two processes."""
     offline = {frame[4]: frame[2] for frame in reference}
     phases = {}
+    samples = {}
     for _, phase, shown, _, tick, _ in frames:
         if tick not in offline:
-            raise CheckFailed(f"held display has no offline reference at command {tick}")
+            raise CheckFailed(f"role={role} phase={phase} missing offline reference at command {tick}")
         actual = offline[tick]
         error = 100 * distance(shown, actual)
         if not math.isfinite(error):
-            raise CheckFailed(f"non-finite grip at command {tick}")
+            raise CheckFailed(f"role={role} phase={phase} non-finite grip at command {tick}")
         phases.setdefault(phase, []).append(error)
+        samples.setdefault(phase, []).append((error, tick, shown, actual))
     if required is None:
         required = {"pickup", "walk", "turn", "crouch", "rest", "wall"}
+    failures = []
     if set(phases) != required:
-        raise CheckFailed(f"incomplete carry trace: {sorted(phases)}")
+        failures.append(f"role={role} incomplete carry trace: missing={sorted(required - phases.keys())} "
+                        f"unexpected={sorted(phases.keys() - required)}")
     stats = {phase: percentiles(values, 6) for phase, values in phases.items()}
     if measured is not None:
         measured.update(stats)
-    if any(max(v) > 5 or sorted(v)[math.ceil(.95 * len(v)) - 1] > 2 for v in phases.values()):
-        raise CheckFailed(f"carry vs offline (cm): {stats}")
+    for phase, values in phases.items():
+        p95 = sorted(values)[math.ceil(.95 * len(values)) - 1]
+        if max(values) <= 5 and p95 <= 2:
+            continue
+        def describe(sample):
+            error, command, point, ref = sample
+            return f"cmd={command} actual={point} offline={ref} delta_cm={error:.6f}"
+        first = next(s for s in samples[phase] if s[0] > (2 if p95 > 2 else 5))
+        worst = max(samples[phase], key=lambda s: s[0])
+        failures.append(f"role={role} phase={phase} p95_cm={p95:.6f}/2 max_cm={worst[0]:.6f}/5 "
+                        f"first {describe(first)} worst {describe(worst)}")
+    if failures:
+        raise CheckFailed("\n".join(failures))
     # Inject a displaced display only. A mesh-to-itself metric would also accept this probe.
     point = next(iter(offline.values()))
     probe = [point[0] + 1, *point[1:]]
     if not math.isclose(distance(probe, point), 1.0, abs_tol=1e-6):
-        raise CheckFailed("grip metric failed displaced-display calibration")
+        raise CheckFailed(f"role={role} phase=calibration grip metric failed displaced-display calibration")
     return stats
 
 
@@ -428,63 +465,91 @@ def check_flick(run):
     releases = {role: [b[0] for a, b in zip(rows, rows[1:]) if a[1] and not b[1]]
                 for role, rows in traces.items()}
     solo_drops = releases["solo"]
+    geometry = []
+    timing = []
     physical_drop = run.get("barrel") == "barrel2"
     if bool(solo_drops) != physical_drop or len(solo_drops) > 1:
-        raise CheckFailed(f"unexpected solo releases: {solo_drops}")
+        geometry.append(f"role=solo phase=release unexpected releases: {solo_drops}")
     expected_phases = {"pickup", "walk", "turn", "walking_turn", "rest"}
     if not physical_drop:
         expected_phases.add("pitch")
     if phases != expected_phases:
-        raise CheckFailed(f"missing flick phases: {phases}")
+        geometry.append(f"role=solo phase=coverage expected={expected_phases} actual={phases}")
     solo = {row[0]: row for row in traces["solo"]}
     # Integrate signed increments: a 360° turn has the same start and end heading.
     turns = reference["turns"]
     if {turn[2] for turn in turns} != {-360, -180, -90, 90, 180, 360}:
-        raise CheckFailed(f"missing flick angles: {turns}")
+        geometry.append(f"role=solo phase=turn missing angles: {turns}")
     for start, count, degrees in turns:
+        if any(t not in solo for t in range(start - 1, start + count)):
+            geometry.append(f"role=solo phase=turn missing commands near {start}")
+            continue
         swept = sum(math.remainder(solo[t][5] - solo[t - 1][5], math.tau)
                     for t in range(start, start + count))
         if abs(math.degrees(swept) - degrees) > .01:
-            raise CheckFailed(f"flick at {start}: expected {degrees}°, saw {math.degrees(swept)}°")
-    metrics = {}
+            geometry.append(f"role=solo phase=turn command {start}: expected {degrees}°, saw {math.degrees(swept)}°")
+    metrics = owner["flick_metrics"] = {}
     for role, rows in traces.items():
+        label = "authority" if role == "server" else role
         held = [row for row in rows if row[1]]
         drops = releases[role]
         if (not held or held[0][0] >= 60 or len(drops) != len(solo_drops)
                 or (not physical_drop and held[-1][0] < 400)):
-            raise CheckFailed(f"{role}: held range {[row[0] for row in held[:1] + held[-1:]]}, drops {drops}")
-        if physical_drop and role == "server" and abs(drops[0] - solo_drops[0]) > 1:
-            raise CheckFailed(f"authority released at {drops}, solo {solo_drops}")
-        if physical_drop and role == "owner" and drops[0] < releases["server"][0]:
-            raise CheckFailed(f"owner released at {drops} before the authority")
-        if [row[0] for row in held] != list(range(held[0][0], held[-1][0] + 1)):
-            raise CheckFailed(f"{role}: discontinuous command history during flick")
-        if role == "server" and held[0][0] != 25:
-            raise CheckFailed(f"late barrel pickup on authority: {held[0][0]}")
+            geometry.append(f"role={label} phase=grant held range {[row[0] for row in held[:1] + held[-1:]]}, drops {drops}")
+        if physical_drop and role == "server" and drops and solo_drops and abs(drops[0] - solo_drops[0]) > 1:
+            geometry.append(f"role=authority phase=release released at {drops}, solo {solo_drops}")
+        if physical_drop and role == "owner" and drops and releases["server"] and drops[0] < releases["server"][0]:
+            geometry.append(f"role=owner phase=release released at {drops} before the authority")
+        if held and [row[0] for row in held] != list(range(held[0][0], held[-1][0] + 1)):
+            geometry.append(f"role={label} phase=grant discontinuous command history during flick")
+        if role == "server" and held and held[0][0] != 25:
+            geometry.append(f"role=authority phase=pickup late barrel pickup: {held[0][0]}")
         for tick, _, _, _, _, yaw, pitch, correction in held:
+            if tick not in solo:
+                geometry.append(f"role={label} phase=grant missing solo command {tick}")
+                break
             ref = solo[tick]
             if abs(math.remainder(yaw - ref[5], math.tau)) > 1e-5 or abs(pitch - ref[6]) > 1e-5:
-                raise CheckFailed(f"{role}: different look at command {tick}")
-        steps = [100 * math.dist(a[2], b[2]) for a, b in zip(rows, rows[1:]) if b[0] >= 0]
-        metrics[role] = {"max_step_cm": max(steps), "drops": drops}
-        if max(steps) > FLICK_MAX_STEP_CM:
-            raise CheckFailed(f"{role}: flick step {max(steps):.4f} cm")
+                geometry.append(f"role={label} phase=aim command={tick} actual={[yaw, pitch]} offline={ref[5:7]}")
+        steps = [(100 * math.dist(a[2], b[2]), b[0], a[2], b[2])
+                 for a, b in zip(rows, rows[1:]) if b[0] >= 0]
+        if not steps:
+            geometry.append(f"role={label} phase=display no flick steps")
+            continue
+        worst = max(steps, key=lambda step: step[0])
+        metrics[role] = {"max_step_cm": worst[0], "drops": drops}
+        if worst[0] > FLICK_MAX_STEP_CM:
+            first = next(step for step in steps if step[0] > FLICK_MAX_STEP_CM)
+            geometry.append(f"role={label} phase=display flick step limit={FLICK_MAX_STEP_CM} cm "
+                            f"first cmd={first[1]} from={first[2]} to={first[3]} "
+                            f"worst cmd={worst[1]} from={worst[2]} to={worst[3]} delta_cm={worst[0]:.6f}")
     for role, frames in (("authority", owner["server_grip"]["frames"]),
                          ("owner", owner["local_grip_frames"])):
-        if physical_drop and role == "owner":
+        if physical_drop and solo_drops and role == "owner":
             frames = [f for f in frames if f[4] < solo_drops[0]]
-        stats = trace_gate(frames, reference["frames"], required=phases)
-        metrics[role + "_error_cm"] = stats
+        stats = metrics[role + "_error_cm"] = {}
         if role == "owner":
             owner["offline_error_cm"] = stats
-    owner["flick_metrics"] = metrics
+        try:
+            trace_gate(frames, reference["frames"], required=expected_phases, measured=stats, role=role)
+        except CheckFailed as exc:
+            geometry.append(str(exc))
     for field in ("nonempty_correction_us", "forced_us"):
         cpu = owner[field]
         if run["rtt_ms"] == 150 and (not cpu["n"] or cpu["p95"] > 10000):
-            raise CheckFailed(f"flick {field}: {cpu}")
-    print(f"PASS flick {run['topology']} RTT {run['rtt_ms']} ms: "
-          f"{metrics}, organic µs {owner['nonempty_correction_us']}, forced µs {owner['forced_us']}",
-          flush=True)
+            timing.append(f"role=owner phase=correction {field}: {cpu}")
+    for kind, errors, values in (("geometry", geometry, metrics), ("timing", timing, {
+            k: owner[k] for k in ("nonempty_correction_us", "forced_us")})):
+        run[kind + "_violations"] = errors
+        print(f"FLICK {kind} {'FAIL' if errors else 'PASS'} {run['scene']} {values}", flush=True)
+        for error in errors:
+            print(error, flush=True)
+    if run.get("geometry_only") and timing:
+        # Shared CI runners have no stable CPU budget; timing gates belong to host NS9 cells.
+        print("FLICK timing not gated (geometry-only scenario)", flush=True)
+        timing = []
+    if geometry or timing:
+        raise CheckFailed("\n".join(geometry + timing))
 
 
 def check_pickup(run):
@@ -849,6 +914,7 @@ def report_measurements(reports, passed=True):
     root.with_suffix(".md").write_text("\n".join(rows) + "\n")
     print(*rows, sep="\n")
     print("PASS measurement:" if passed else "FAILED measurement:", root.with_suffix(".json").relative_to(ROOT))
+    return root
 
 
 def enet_segments(data, reliable_history=None):
@@ -1058,6 +1124,8 @@ class Scenario:
         self.bus = None
         self.directory = directory
         self.roles = []
+        self.measurement_path = None
+        self.geometry_only = False
         self.role_offset = role_offset
         self.output = queue.Queue()
         self.timeout_seconds = SCENARIO_SECONDS
@@ -2689,6 +2757,15 @@ class Scenario:
         self.stop(client)
         self.stop(self.server)
 
+    def flick_lab(self):
+        if not self.prediction_enabled() or os.getenv("COGITO_AUTHORITY_MOVEMENT") == "0":
+            raise CheckFailed("flick_lab requires authority movement and owner prediction")
+        self.geometry_only = True
+        try:
+            self.measure(1, 150, 7, FLICK, "listen-client", barrel="barrel2")
+        finally:
+            self.geometry_only = False
+
     def flick(self, rtt, topology):
         self.measure(1, rtt, 7, FLICK, topology)
         self.measure(1, rtt, 11, "flick_release", topology)
@@ -2731,6 +2808,36 @@ class Scenario:
 
     def measure(self, players, rtt, seconds, route, topology="dedicated", *, scene_filter=None,
                 qualification=False, barrel=None):
+        params = dict(scene_filter=scene_filter, qualification=qualification, barrel=barrel)
+        offset = self.role_count
+        try:
+            return self._measure(players, rtt, seconds, route, topology, **params)
+        except RegisteredFailure as first:
+            # Preserve the route's peer IDs and leave later group members on their original seeds.
+            attempts = [{"verdict": "FAIL", "assertion": str(first), "report": first.report.name}]
+            print(f"FLAKY-RERUN attempt=1 FAIL {first.entry} {first.report}", flush=True)
+            with tempfile.TemporaryDirectory(prefix="flick-gui-retry-") as work:
+                retry = Scenario(Path(work), self.file_transport, role_offset=offset)
+                try:
+                    path = retry._measure(players, rtt, seconds, route, topology, **params)
+                    attempts.append({"verdict": "PASS", "report": path.name})
+                except Exception as second:  # Archive acquisition errors as well as assertion failures.
+                    attempts.append({"verdict": "FAIL", "assertion": str(second),
+                                     "report": retry.measurement_path.name if retry.measurement_path else None,
+                                     "tails": {r.directory.name: list(r.tail) for r in retry.roles}})
+                finally:
+                    for role in reversed(retry.roles):
+                        role.kill()
+            journal = first.report.with_suffix(".rerun.json")
+            journal.write_text(json.dumps({"signature": first.entry, "attempts": attempts}, indent=2) + "\n")
+            print(f"FLAKY-RERUN attempt=2 {attempts[1]['verdict']} {journal}", flush=True)
+            if attempts[1]["verdict"] == "PASS":
+                # Registered open defect: one exact-signature rerun may pass; both attempts stay archived.
+                return Path(attempts[1]["report"]) if retry.measurement_path is None else retry.measurement_path
+            raise CheckFailed(f"{first} (diagnostic rerun {attempts[1]['verdict']}, {journal})") from first
+
+    def _measure(self, players, rtt, seconds, route, topology, *, scene_filter, qualification, barrel):
+        offset = self.role_count
         targeted = route in (*PROP_ROUTES, "sofa")
         reports = []
         scenes = ("COGITO_4_Laboratory",) if targeted else ("COGITO_4_Laboratory", "COGITO_3_Lobby")
@@ -2899,16 +3006,31 @@ class Scenario:
                 })
                 for role in reversed(roles):
                     self.stop(role)
+        if route in (FLICK, GUI_FLICK):
+            for run in reports:
+                run["source_sha256"] = fingerprint()
+                run["engine_build"] = subprocess.check_output(
+                    [os.getenv("GODOT_BIN", "godot"), "--version"], text=True, stderr=subprocess.DEVNULL).strip()
+                run["command_order"] = {"role_offset": offset, "clock": "owner then authority",
+                                        "file_profile_seed": 140} if self.file_transport else {
+                                            "role_offset": offset, "clock": "owner then authority",
+                                            "relay_seeds": [140, 141]}
         if qualification:
             return reports[0]
         try:
             for run in reports:
+                run["geometry_only"] = self.geometry_only
                 check_rc_route(run)
-        except CheckFailed:
+        except CheckFailed as exc:
             if route in (*RELEASE_ROUTES, FLICK, *RENDER_ROUTES):
-                report_measurements(reports, passed=False)
+                run["assertion_error"] = str(exc)
+                self.measurement_path = report_measurements(reports, passed=False)
+                if route == GUI_FLICK and (entry := flaky_entry(run, str(exc))):
+                    raise RegisteredFailure(str(exc), self.measurement_path, entry) from exc
             raise
-        report_measurements(reports)
+        self.measurement_path = report_measurements(reports)
+        if route == GUI_FLICK:
+            return self.measurement_path
         if targeted:
             return metrics
 

@@ -1,0 +1,13 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+
+[resource]
+script = ExtResource("main")
+id = "movement.legacy_locomotion"
+depends = {"movement.motor": "^1.0.0"}
+roles = PackedStringArray("offline_authority", "predicting_owner", "server")
+checkpoint_record = "movement.legacy_locomotion.state"
+checkpoint_codec = "res://addons/daedalion/demo/modules/movement/legacy_locomotion/legacy_locomotion_record.gd"
+checkpoint_wires = {"physics.carry.grip": 2, "combat.equipment.phase": 3, "transport.seat.occupancy": 4, "physics.contact.motion": 5, "physics.contact.impulse": 6, "physics.scripted_motion.displacement": 7, "physics.carry.spring": 8, "movement.legacy_locomotion.state": 9}
+wire_schemas = {"physics.carry.grip": 1, "combat.equipment.phase": 1, "transport.seat.occupancy": 1, "physics.contact.motion": 1, "physics.contact.impulse": 1, "physics.scripted_motion.displacement": 1, "physics.carry.spring": 1, "movement.legacy_locomotion.state": 1}

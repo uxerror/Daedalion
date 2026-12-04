@@ -3,7 +3,6 @@
 import argparse
 from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 from dataclasses import asdict, dataclass
-import hashlib
 import json
 import math
 import os
@@ -16,8 +15,10 @@ import tempfile
 import time
 
 if __package__:
+    from .verification_source import fingerprint
     from . import check_multiplayer as mp, release_soak, verify_gdunit
 else:
+    from verification_source import fingerprint
     import check_multiplayer as mp
     import release_soak
     import verify_gdunit
@@ -82,7 +83,14 @@ def plan(config):
     for name in ("dedicated", "ns1", "ns3", "ns4a", "ns5", "ns7", "ns8", "menus", "room_fire"):
         cells.append(Cell("behavior", name))
     cells.extend([Cell("unit", "gdUnit"), Cell("offline", "goldens"), Cell("soak", "churn")])
-    return [c for c in cells if c.part in config["parts"]]
+    available = [c for c in cells if c.part in config["parts"]]
+    keys = config.get("selection")
+    if keys is None:
+        return available
+    missing = set(keys) - {c.key for c in available}
+    if not keys or missing:
+        raise ValueError(f"empty or unknown NS9 cell selection: {sorted(missing)}")
+    return [c for c in available if c.key in keys]
 
 
 def duration(cell, config):
@@ -165,10 +173,10 @@ def unit_metrics(logs):
             "historical_shots": shots}
 
 
-def limit(name, value, threshold, unit="", *, minimum=False):
+def limit(name, value, threshold, unit="", *, minimum=False, role=None, phase=None):
     valid = type(value) in (float, int) and math.isfinite(value) and value >= 0
     margin = (value - threshold if minimum else threshold - value) if valid else None
-    return {"gate": name, "value": value, "limit": threshold, "unit": unit,
+    return {"gate": name, "role": role, "phase": phase, "value": value, "limit": threshold, "unit": unit,
             "op": ">=" if minimum else "<=", "margin": margin, "pass": valid and margin >= 0}
 
 
@@ -182,7 +190,7 @@ def distribution_complete(stats):
 
 def evaluate(cell, row, config):
     if "error" in row:
-        failure = limit("execution: " + row["error"][-500:], 1, 0, "errors")
+        failure = limit("execution: " + row["error"][-500:], 1, 0, "errors", role="harness", phase="execution")
         if cell.part == "soak" and "laps" in row:
             return [failure, *soak_gates(row, config)]
         return [failure]
@@ -235,50 +243,64 @@ def evaluate(cell, row, config):
     expected = (cell.scene, cell.route, cell.rtt, cell.clients, cell.topology, config["transport"])
     actual = tuple(row[k] for k in ("scene", "route", "rtt_ms", "players", "topology", "transport"))
     if expected != actual or {c["client"] for c in clients} != {f"P{i+1}" for i in range(cell.clients)}:
-        return [limit("cell identity or roster mismatch", 1, 0, "errors")]
-    gates = [limit("measured clients", len(clients), cell.clients, "clients", minimum=True),
+        return [limit("cell identity or roster mismatch", 1, 0, "errors", role="session", phase="admission")]
+    gates = [limit("measured clients", len(clients), cell.clients, "clients", minimum=True, role="session", phase="admission"),
              limit("window", row["server_tick_us"]["n"] if cell.route in ("carry", mp.FLICK) else row["seconds"],
                    duration(cell, config) * (60 if cell.route in ("carry", mp.FLICK) else 1),
-                   "ticks" if cell.route in ("carry", mp.FLICK) else "s", minimum=True),
-             limit("server samples", row["server_tick_us"]["n"], 1, "ticks", minimum=True)]
+                   "ticks" if cell.route in ("carry", mp.FLICK) else "s", minimum=True, role="authority"),
+             limit("server samples", row["server_tick_us"]["n"], 1, "ticks", minimum=True, role="authority")]
     if not (row["cpu"] and row["godot"] and row["affinity"] and row["entities"] > 0
             and len(row["memory_bytes"]) == 3 and min(row["memory_bytes"]) > 0
             and row["worst_frame_interval_us"] > 0):
-        gates.append(limit("missing server instrumentation", 1, 0, "errors"))
+        gates.append(limit("missing server instrumentation", 1, 0, "errors", role="authority"))
     if cell.clients == 8:
         for q, maximum in (("p95", 15000), ("p99", 16670)):  # NS9 provisional; NS10 target 12000
             gates.append(limit(f"server tick {q}", row["server_tick_us"][q], maximum, "µs"))
     if cell.part == "behavior":
-        gates.append(limit("route assertions", int("assertion_error" in row), 0, "failures"))
-        for phase, dist in clients[0].get("offline_error_cm", {}).items():
-            for q, maximum in (("p95", 2), ("max", 5)):
-                gates.append(limit(f"carry {phase} {q}", dist[q], maximum, "cm"))
+        geometry = row.get("geometry_violations", [])
+        timing = row.get("timing_violations", [])
+        errors = [*geometry, *timing] or ([row["assertion_error"]] if "assertion_error" in row else [])
+        if errors:
+            for error in errors:
+                for detail in error.splitlines():
+                    role = re.search(r"role=([\w-]+)", detail)
+                    phase = re.search(r"phase=([\w-]+)", detail)
+                    gates.append(limit("route assertions: " + detail, 1, 0, "failures",
+                                       role=role[1] if role else "route",
+                                       phase=phase[1] if phase else cell.route))
+        else:
+            gates.append(limit("route assertions", 0, 0, "failures"))
+        metrics = clients[0].get("flick_metrics", {})
+        for role, phases in (("authority", metrics.get("authority_error_cm", {})),
+                             ("owner", clients[0].get("offline_error_cm", {}))):
+            for phase, dist in phases.items():
+                for q, maximum in (("p95", 2), ("max", 5)):
+                    gates.append(limit(f"carry {phase} {q}", dist[q], maximum, "cm", role=role, phase=phase))
         if cell.route in ("barrel_graze", "plate_walk"):
             gates.append(limit("travel", row["driver"]["travel_z"],
-                               2 if cell.route == "barrel_graze" else 1.6, "m", minimum=True))
+                               2 if cell.route == "barrel_graze" else 1.6, "m", minimum=True, role="driver"))
         if cell.route == mp.FLICK:
-            metrics = clients[0].get("flick_metrics", {})
             if cell.scene == ROOMS[0]:
                 gates.append(limit("Laboratory wall placement", int(row.get("barrel") != "barrel2"),
-                                   0, "errors"))
+                                   0, "errors", role="scene", phase="placement"))
             gates.append(limit("owner barrel step", metrics.get("owner", {}).get("max_step_cm"),
-                               mp.FLICK_MAX_STEP_CM, "cm"))
+                               mp.FLICK_MAX_STEP_CM, "cm", role="owner", phase="display"))
         if cell.route == "carry":
-            gates.extend([limit("wall penetration", clients[0].get("penetration_m"), .005, "m"),
+            gates.extend([limit("wall penetration", clients[0].get("penetration_m"), .005, "m", role="owner", phase="wall"),
                           limit("first turn responds by next frame",
                                 int(clients[0].get("turn_responded_next_frame", False)), 1, "frame",
-                                minimum=True)])
+                                minimum=True, role="owner", phase="turn")])
         if cell.route in ("barrel_graze", "barrel_sprint"):
-            gates.extend([limit("unintended rise", max(row["driver"]["prop_rise"], row["driver"]["rise"]), .02, "m"),
-                          limit("brush throw events", row["throws"], 0, "events")])
+            gates.extend([limit("unintended rise", max(row["driver"]["prop_rise"], row["driver"]["rise"]), .02, "m", role="driver"),
+                          limit("brush throw events", row["throws"], 0, "events", role="authority")])
         if cell.route == "barrel_push":
-            gates.append(limit("head-on barrel displacement", row["driver"]["prop_travel"], .001, "m", minimum=True))
+            gates.append(limit("head-on barrel displacement", row["driver"]["prop_travel"], .001, "m", minimum=True, role="driver"))
         if cell.route == "shield":
             gates.append(limit("holder/crate render skew", clients[1]["bracketed_grip_skew_ticks"]["max"],
-                               .001, "ticks"))
+                               .001, "ticks", role="observer", phase="display"))
     if cell.route == "fire":
         gates.append(limit("accepted shots", sum(row["rewind"]["age_ms_upper_bound"].values()),
-                           3, "shots", minimum=True))
+                           3, "shots", minimum=True, role="authority"))
     if cell.route == "corpse":
         gates.append(limit("active 40-bone corpse", row["load_ticks"], row["server_tick_us"]["n"] // 2, "ticks", minimum=True))
     if cell.route == "contested":
@@ -290,8 +312,9 @@ def evaluate(cell, row, config):
     cpu_budget = 10000 if cell.route in CONTACT else 8000  # NS9 provisional; NS10 target 3000
     if cell.forced:
         gates.append(limit("representative population", max(c["forced_us"]["n"] for c in clients),
-                           200, "corrections", minimum=True))
+                           200, "corrections", minimum=True, role="owner", phase="forced"))
     for c in clients:
+        first_gate = len(gates)
         prefix = c["client"] + " "
         gates.extend([limit(prefix + "upstream", c["up_Bps"], 12 * 1024, "B/s"),
                       limit(prefix + "downstream", c["down_Bps"],
@@ -312,7 +335,7 @@ def evaluate(cell, row, config):
             for label, field in (("organic", "nonempty_correction_us"), ("forced", "forced_us")):
                 if c[field]["n"]:
                     gates.append(limit(prefix + label + " correction p95", c[field]["p95"],
-                                       cpu_budget, "µs"))
+                                       cpu_budget, "µs", phase=label))
         traffic = c["traffic_bytes"]
         if len(traffic) != 2 or not all(n > 0 for n in traffic):
             gates.append(limit(prefix + "missing bidirectional traffic", 1, 0, "errors"))
@@ -325,6 +348,9 @@ def evaluate(cell, row, config):
             gates.append(limit(prefix + "missing achieved delays", 1, 0, "errors"))
         for direction, delay in zip(("up", "down"), c["link_ms"]):
             gates.append(limit(prefix + direction + " delay observed", delay, 0, "ms", minimum=True))
+        for g in gates[first_gate:]:
+            g["role"] = "owner/" + c["client"]
+            g["phase"] = g["phase"] or ("forced" if cell.forced else "organic")
     return gates
 
 
@@ -355,9 +381,14 @@ def soak_gates(row, config):
 
 def checked(cell, row, config):
     try:
-        return evaluate(cell, row, config)
+        gates = evaluate(cell, row, config)
     except (ValueError, KeyError, TypeError, IndexError) as error:
-        return [limit(f"incomplete evidence ({error})", 1, 0, "errors")]
+        gates = [limit(f"incomplete evidence ({error})", 1, 0, "errors", role="harness", phase="evidence")]
+    for g in gates:
+        g["role"] = g["role"] or ("authority" if cell.part in ("matrix", "workloads") else
+                                  "solo" if cell.part == "offline" else "session")
+        g["phase"] = g["phase"] or cell.route
+    return gates
 
 
 def audit(report):
@@ -372,16 +403,17 @@ def audit(report):
 
 def line(g):
     status = "PASS" if g["pass"] else "FAIL"
-    return (f"{status} {g['gate']} = {g['value']} {g['unit']} "
+    return (f"{status} role={g['role']} phase={g['phase']} {g['gate']} = {g['value']} {g['unit']} "
             f"({g['op']} {g['limit']}, margin {g['margin']})")
 
 
 def save(report, path):
     gates = audit(report)
-    report["pass"] = all(g["pass"] for g in gates)
+    report["pass"] = bool(gates) and all(g["pass"] for g in gates)
     report["gates"] = gates
     config = report["config"]
     report["full_enet_matrix_passed"] = (report["pass"] and config["transport"] == "enet"
+        and config.get("selection") is None
         and config["seconds"] >= 60 and config["soak_minutes"] >= 20
         and set(config["parts"]) == set(PARTS) and config["players"] == [1, 2, 4, 8]
         and config["rtts"] == [0, 16, 150] and not config["inject_desync"])
@@ -390,11 +422,11 @@ def save(report, path):
     lines = ["# NS9 release qualification", "", label, "",
              f"{sum(g['pass'] for g in gates)} / {len(gates)} gates passed. "
              f"{len(report['cells'])} / {len(plan(report['config']))} cells recorded.", "",
-             "| Cell | Gate | Value | Requirement | Margin | Result |",
-             "|---|---|---:|---:|---:|---|"]
+             "| Cell | Role | Phase | Gate | Value | Requirement | Margin | Result |",
+             "|---|---|---|---|---:|---:|---:|---|"]
     for g in gates:
         name = g["gate"].replace("|", "/").replace("\n", " ")
-        lines.append(f"| {g['cell']} | {name} | {g['value']} {g['unit']} | {g['op']} {g['limit']} "
+        lines.append(f"| {g['cell']} | {g['role']} | {g['phase']} | {name} | {g['value']} {g['unit']} | {g['op']} {g['limit']} "
                      f"| {g['margin']} | {'PASS' if g['pass'] else 'FAIL'} |")
     lines.extend(["", "## MP11 measurements", "",
                   f"Godot {config['godot']}. Host {config['host']}. CPU affinity {config['affinity']}.",
@@ -437,17 +469,6 @@ def schedule(pending, jobs, cap, config, accept):
                 accept(cell, row)
 
 
-def fingerprint():
-    digest = hashlib.sha256()
-    for base in ("tools", "tests", "addons/cogito"):
-        for path in sorted((mp.ROOT / base).rglob("*")):
-            if path.suffix in (".gd", ".tscn", ".py", ".sh", ".tres", ".csv"):
-                digest.update(str(path.relative_to(mp.ROOT)).encode())
-                digest.update(hashlib.sha256(path.read_bytes()).digest())
-    digest.update((mp.ROOT / "project.godot").read_bytes())
-    return digest.hexdigest()
-
-
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--file-transport", action="store_true")
@@ -457,6 +478,8 @@ def main(argv=None):
     parser.add_argument("--soak-minutes", type=float, default=20)
     parser.add_argument("--soak-growth-mib", type=float, default=8, help="post-warmup heap growth tolerance")
     parser.add_argument("--parts", nargs="+", choices=PARTS, default=PARTS)
+    parser.add_argument("--cell", action="append", metavar="KEY", help="exact cell key, repeatable")
+    parser.add_argument("--cells-from", type=Path, help="one exact cell key per line")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--cpu-cap", type=int, help="Godot process slots and maximum inherited CPUs")
     parser.add_argument("--resume", action="store_true")
@@ -464,11 +487,26 @@ def main(argv=None):
     parser.add_argument("--evaluate", type=Path, help="recompute verdict from an existing report only")
     parser.add_argument("--inject-desync", action="store_true", help="negative control: shift observer readback 1 m")
     args = parser.parse_args(argv)
+    selection = args.cell
+    if args.cells_from:
+        try:
+            selection = [*(selection or []), *filter(None, args.cells_from.read_text().splitlines())]
+        except OSError as exc:
+            parser.error(str(exc))
     if args.evaluate:
-        gates = audit(json.loads(args.evaluate.read_text()))
+        try:
+            report = json.loads(args.evaluate.read_text())
+            if selection is not None:
+                available = {c.key for c in plan(report["config"])}
+                if not set(selection) <= available:
+                    parser.error("cell outside original report selection")
+                report["config"]["selection"] = selection
+            gates = audit(report)
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
         for gate in gates:
             print(gate["cell"], line(gate))
-        return int(not all(g["pass"] for g in gates))
+        return int(not gates or not all(g["pass"] for g in gates))
     if args.cpu_cap is not None and args.cpu_cap < 2:
         parser.error("--cpu-cap must be at least 2")
     cpus = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else list(range(os.cpu_count() or 1))
@@ -489,12 +527,17 @@ def main(argv=None):
     path.parent.mkdir(parents=True, exist_ok=True)
     godot = os.environ.get("GODOT_BIN", "godot")
     engine = subprocess.check_output(["nice", "-n", "19", godot, "--version"], text=True).strip()
-    config = {"seconds": args.seconds, "transport": transport, "soak_minutes": args.soak_minutes,
+    source = fingerprint()
+    config = {"selection": sorted(set(selection)) if selection is not None else None,
+              "source_id": os.getenv("GITHUB_SHA") or "sha256:" + source, "seconds": args.seconds, "transport": transport, "soak_minutes": args.soak_minutes,
               "soak_growth_mib": args.soak_growth_mib, "parts": sorted(set(args.parts)),
               "players": sorted(set(args.players)), "rtts": sorted(set(args.rtts)),
               "affinity": cpus[:cap], "jobs": args.jobs, "host": platform.node(), "godot": engine,
-              "source_sha256": fingerprint(), "inject_desync": args.inject_desync}
-    pending = plan(config)
+              "source_sha256": source, "inject_desync": args.inject_desync}
+    try:
+        pending = plan(config)
+    except ValueError as exc:
+        parser.error(str(exc))
     if cap < max(c.cost for c in pending):
         parser.error("CPU cap too small for the largest selected cell")
     # Keep one writer for this run, including simultaneous --resume invocations.

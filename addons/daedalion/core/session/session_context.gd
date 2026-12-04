@@ -1,6 +1,10 @@
 class_name SessionContext
 extends Node
 
+signal world_entered(world: WorldContext)
+signal peer_admitted(peer: int)
+signal peer_left(peer: int)
+
 const EXECUTION_ROLES := {
 	"offline_authority": ["offline_authority", "local_presentation"],
 	"server": ["server"],
@@ -131,7 +135,7 @@ func create_world(
 		return null
 	_worlds.append(world)
 	world.tree_exiting.connect(_worlds.erase.bind(world), CONNECT_ONE_SHOT)
-	if display and _role in ["offline_authority", "listen"]:
+	if display and _role in ["offline_authority", "listen", "client"]:
 		var view := SubViewportContainer.new()
 		view.stretch = true
 		view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

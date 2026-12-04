@@ -2,7 +2,6 @@ extends GdUnitTestSuite
 
 const Chair := preload("res://addons/cogito/DemoScenes/DemoPrefabs/chair_desk.tscn")
 const Player := preload("res://addons/cogito/PackedScenes/cogito_player_advanced.tscn")
-const ACTION := CogitoPlayerCommand.Action
 
 var _previous_scene: Node
 var _level: Node3D
@@ -42,9 +41,23 @@ func test_offline_drive_trace() -> void:
 		var left := 1 if tick < 30 else (-1 if tick < 70 else 0)
 		var held := 0
 		if forward:
-			held |= 1 << (ACTION.FORWARD if forward > 0 else ACTION.BACK)
+			held |= (
+				1
+				<< (
+					LegacyActorInput.wire(&"movement_forward")
+					if forward > 0
+					else LegacyActorInput.wire(&"movement_backward")
+				)
+			)
 		if left:
-			held |= 1 << (ACTION.LEFT if left > 0 else ACTION.RIGHT)
+			held |= (
+				1
+				<< (
+					LegacyActorInput.wire(&"movement_left")
+					if left > 0
+					else LegacyActorInput.wire(&"movement_right")
+				)
+			)
 		_actor.current_command.held = held
 		_chair._physics_process(dt)
 		var force := reference.global_basis * Vector3(0, 0, forward)

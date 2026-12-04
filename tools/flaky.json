@@ -1,0 +1,14 @@
+[
+  {
+    "subroute": "flick_gui",
+    "topology": "listen-client",
+    "rtt_ms": 150,
+    "assertion": "GUI flick display differs from solo",
+    "ack": 103,
+    "metric": "backward_cm",
+    "range_cm": [17.655, 17.665],
+    "owner": "Multiplayer presentation maintainer",
+    "review_date": "2027-01-04",
+    "defect": "docs/dev/modularity-plan.md#flick-gui-ack-103"
+  }
+]

@@ -48,7 +48,9 @@ func test_profile_handshake(
 	client.session_failed.connect(func(reason: String): reasons.append(reason))
 	assert_int(client.join("memory", 1961)).is_equal(OK)
 	var endpoint := client._session
-	var catalog := ModuleCatalog.discover(client_profile.module_roots, ResolvedProfile.new())
+	var catalog := ModuleCatalog.discover(
+		client_profile.module_roots, ResolvedProfile.new(), client_profile.standalone_catalog
+	)
 	if change == "version":
 		var motor := catalog["movement.motor"].duplicate(true) as ModuleManifest
 		motor.version = "1.1.0"
@@ -61,7 +63,7 @@ func test_profile_handshake(
 		client.multiplayer.connected_to_server.connect(
 			func():
 				endpoint._hello.rpc_id(
-					1, 28, endpoint.config.content_version, "", endpoint._schema_digest()
+					1, 29, endpoint.config.content_version, "", endpoint._schema_digest()
 				),
 			CONNECT_ONE_SHOT
 		)

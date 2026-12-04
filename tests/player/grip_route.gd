@@ -1,7 +1,6 @@
-extends CogitoPlayerInputSource
+extends ActorCommandSource
 ## Fixed-command routes for the grip and historical shield fixtures.
 
-const ACTION := CogitoPlayerCommand.Action
 const FLICKS := [
 	[60, 16, 90],
 	[99, 16, -90],
@@ -33,14 +32,15 @@ var body_stamp := -1.0
 var shots := []
 var actions := PackedStringArray()
 var view_blocker := ""
-var _mouse := CogitoLocalInputSource.new()
+var _mouse := LegacyActorControls.new()
 var _previous_yaw := 0.0
 var _gui_frames: Array
 var _gui_tick := -1
 var _gui_frame := 0
 
 
-func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+func sample(node: Node, seq: int) -> ActorCommand:
+	var actor := node as CogitoPlayer
 	if ticks == 0:
 		first_sequence = seq
 	var mouse_look := route.begins_with("flick") or route in PICKUPS
@@ -83,16 +83,16 @@ func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
 		(route.begins_with("throw_") and ticks == 100)
 		or (route == "flick_release" and ticks == 450)
 	):
-		cmd.add_edge(ACTION.PRIMARY)
-		cmd.held = 1 << ACTION.PRIMARY
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
+		cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 	var action := "walk" if cmd.move != Vector2.ZERO else "idle"
 	if ticks == 25 and not shooter:
 		action = "grab"
-	elif cmd.is_held(ACTION.CROUCH):
+	elif cmd.is_held(LegacyActorInput.wire(&"movement_crouch")):
 		action = "crouch"
-	elif ACTION.PRIMARY in cmd.edges:
+	elif LegacyActorInput.wire(&"input_primary") in cmd.edges:
 		action = "fire" if shooter else "throw"
-	elif ACTION.RELOAD in cmd.edges:
+	elif LegacyActorInput.wire(&"equipment_reload") in cmd.edges:
 		action = "reload"
 	phases.append(_phase(cmd))
 	_previous_yaw = cmd.yaw
@@ -172,7 +172,7 @@ func replay_gui_frame(actor: CogitoPlayerAdvanced) -> void:
 		_mouse.on_input(actor, event)
 
 
-func _phase(cmd: CogitoPlayerCommand) -> String:
+func _phase(cmd: ActorCommand) -> String:
 	var phase := "rest"
 	if route == "carry" and ticks >= 300:
 		phase = "release"
@@ -180,7 +180,7 @@ func _phase(cmd: CogitoPlayerCommand) -> String:
 		phase = "wall"
 	elif ticks < 48:
 		phase = "pickup"
-	elif cmd.is_held(ACTION.CROUCH):
+	elif cmd.is_held(LegacyActorInput.wire(&"movement_crouch")):
 		phase = "crouch"
 	elif route.begins_with("flick") and ticks >= 216 and ticks < 236:
 		phase = "pitch"
@@ -197,7 +197,7 @@ func _phase(cmd: CogitoPlayerCommand) -> String:
 	return phase
 
 
-func _carry(cmd: CogitoPlayerCommand) -> void:
+func _carry(cmd: ActorCommand) -> void:
 	# Walk, turn left 90 degrees, crouch, turn back and stop. Then approach the wall.
 	var first := clampf((ticks - 72) / 24.0, 0, 1)
 	var second := clampf((ticks - 112) / 24.0, 0, 1)
@@ -206,13 +206,13 @@ func _carry(cmd: CogitoPlayerCommand) -> void:
 	if (ticks >= 48 and ticks < 137) or (ticks >= 180 and ticks < 213):
 		cmd.move = Vector2.UP
 	if ticks >= 94 and ticks < 128:
-		cmd.held = 1 << ACTION.CROUCH
+		cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 	if ticks == 300:
-		cmd.add_edge(ACTION.PRIMARY)
-		cmd.held = 1 << ACTION.PRIMARY
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
+		cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 
 
-func _shield(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
+func _shield(actor: CogitoPlayer, cmd: ActorCommand) -> void:
 	if ticks >= 75 and ticks < 129:
 		cmd.move = Vector2.UP
 	elif ticks >= 135 and ticks < 189:
@@ -225,7 +225,7 @@ func _shield(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
 	cmd.yaw = lerp_angle(-PI / 2, facing, raise_fraction - lower_fraction)
 
 
-func _shoot(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
+func _shoot(actor: CogitoPlayer, cmd: ActorCommand) -> void:
 	var eye := actor.get_aim_transform().origin
 	var crate: RigidBody3D = room.active_level().get_node("Crate")
 	var id: String = room.world.entities.id_for(crate)
@@ -265,6 +265,6 @@ func _shoot(actor: CogitoPlayer, cmd: CogitoPlayerCommand) -> void:
 				"aim_point": [viewed_point.x, viewed_point.y, viewed_point.z]
 			}
 		)
-		cmd.add_edge(ACTION.PRIMARY)
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	if ticks in [355, 366]:
-		cmd.add_edge(ACTION.RELOAD)
+		cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))

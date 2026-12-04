@@ -23,7 +23,13 @@ var presentation_modules_by_role: Dictionary[String, PackedStringArray]
 var providers_by_role: Dictionary[String, Dictionary]
 var capability_schemas: Dictionary[String, Dictionary]
 var wire_schemas: Dictionary[String, int]
+## Numeric wire ID -> semantic ID, owner, version and optional value codec path.
+var checkpoint_schema: Dictionary[int, Dictionary]
 var action_schema: Dictionary[String, Dictionary]
+var action_wires: Dictionary[StringName, int]
+var input_by_wire: Dictionary[int, StringName]
+var action_mask := 0
+var action_context_masks: Dictionary[StringName, int]
 var save_schemas: Dictionary[String, Dictionary]
 var phase_order: Dictionary[String, PackedStringArray]
 var archetype_plans: Dictionary[String, Dictionary]
@@ -33,6 +39,14 @@ var collision_rules: Dictionary[String, String]
 var content_revision: String
 var simulation_digest: String
 var diagnostics: Array[ProfileDiagnostic]
+
+
+func admission_digest() -> String:
+	var schema := {}
+	for wire in checkpoint_schema:
+		var row := checkpoint_schema[wire]
+		schema[str(wire)] = [row.id, row.module, row.version, not String(row.codec).is_empty()]
+	return JSON.stringify([simulation_digest, schema], "", true).sha256_text()
 
 
 ## Session-owned copy. Compiler output contains value containers and diagnostics only.

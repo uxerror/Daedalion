@@ -308,8 +308,8 @@ func apply_external_force(force_vector: Vector3):
 
 
 ## A stationary input frame retaining the current look, including after a load or teleport.
-func neutral_command(sequence: int) -> CogitoPlayerCommand:
-	var command := CogitoPlayerCommand.new()
+func neutral_command(sequence: int) -> ActorCommand:
+	var command := ActorCommand.new()
 	command.sequence = sequence
 	command.yaw = body.rotation.y
 	command.pitch = head.rotation.x

@@ -185,8 +185,12 @@ func save_collision_shapes(player):
 
 # Load the state of the player's collision shapes
 func load_collision_shapes(player):
-	player.standing_collision_shape.disabled = not standing_collision_shape_enabled
-	player.crouching_collision_shape.disabled = not crouching_collision_shape_enabled
+	player.motor.select_hulls(
+		player.standing_collision_shape,
+		standing_collision_shape_enabled,
+		player.crouching_collision_shape,
+		crouching_collision_shape_enabled
+	)
 
 
 func save_sitting_state(player):

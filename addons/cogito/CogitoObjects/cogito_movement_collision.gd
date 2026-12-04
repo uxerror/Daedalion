@@ -1,3 +1,4 @@
+class_name MotorCollisionSolver
 extends RefCounted
 ## One room's query geometry. Every sweep specifies its starting transform. The two
 ## layer-zero query bodies supply the prefab shapes to Jolt without moving a gameplay body.
@@ -5,9 +6,7 @@ extends RefCounted
 const Support := preload("../Networking/net_support_motion.gd")
 const ContactSet := preload("../Networking/net_contact_set.gd")
 const ContactSpace := preload("../Networking/net_contact_space.gd")
-const MODE := CogitoMovementState.Mode
-const LEDGE := CogitoMovementStep.Ledge
-const STAIRS := CogitoMovementStep.Stairs
+const MODE := MotorState.Mode
 
 var boundary_collider_id := 0
 var contact_set: ContactSet
@@ -42,8 +41,8 @@ var _lip_delta := Vector3.ZERO
 
 
 class Volumes:
-	var observation := LEDGE.Observation.new()
-	var ledge: LEDGE.Observation
+	var observation := LedgeClimbObservation.new()
+	var ledge: LedgeClimbObservation
 	var ledge_key: int
 	var lost_ledge := false
 	var world_from_room: Transform3D
@@ -191,7 +190,7 @@ func set_exclusions(bodies: Array[RID]) -> void:
 	_head.exclude = bodies
 
 
-func prepare_support(s: CogitoMovementState, tick := -1, block: NetOwnerState = null) -> bool:
+func prepare_support(s: MotorState, tick := -1, block: OwnerCheckpointSnapshot = null) -> bool:
 	var api := _actor.player_interaction_component.network_interactions
 	if not api:
 		return s.support_key == 0
@@ -249,10 +248,7 @@ func support(pose: Transform3D, standing: bool) -> Contact:
 
 ## Only the simulation hull and head enter these queries, including during replay.
 func volumes(
-	pose: Transform3D,
-	s: CogitoMovementState,
-	cmd: CogitoPlayerCommand = null,
-	result: Volumes = null
+	pose: Transform3D, s: MotorState, cmd: ActorCommand = null, result: Volumes = null
 ) -> Volumes:
 	if not result:
 		result = Volumes.new()
@@ -304,9 +300,7 @@ func volumes(
 	return result
 
 
-func _observe_ledge(
-	v: Volumes, pose: Transform3D, s: CogitoMovementState, cmd: CogitoPlayerCommand
-) -> void:
+func _observe_ledge(v: Volumes, pose: Transform3D, s: MotorState, cmd: ActorCommand) -> void:
 	_climb_body = null
 	_climb_motion = null
 	_lip_delta = Vector3.ZERO
@@ -323,16 +317,16 @@ func _observe_ledge(
 					_lip_delta = target - v.world_from_room * s.ledge_target
 					s.ledge_target = v.world_from_room.affine_inverse() * target
 		return
-	if not cmd or not cmd.is_held(CogitoPlayerCommand.Action.JUMP) or s.posture_locked:
+	if not cmd or not cmd.is_held(LegacyActorInput.wire(&"movement_jump")) or s.posture_locked:
 		return
 	var swim := s.mode == MODE.SWIMMING
 	var takeoff := s.on_floor and s.mode in [MODE.IDLE, MODE.WALKING, MODE.SPRINTING]
 	if not swim and (not _actor.can_climb_ledge or (s.mode != MODE.JUMPING and not takeoff)):
 		return
-	if not swim and s.posture == CogitoMovementState.Posture.CROUCHING:
+	if not swim and s.posture == MotorState.Posture.CROUCHING:
 		return
 	var forward := -s.body_basis.z
-	if CogitoMovementStep.heading(s.body_basis, cmd.move).dot(forward) < 0.5:
+	if MotorStepRule.heading(s.body_basis, cmd.move).dot(forward) < 0.5:
 		return
 	_ledge.global_transform = pose * _ledge_local
 	var observation := v.observation
@@ -395,7 +389,7 @@ func _step_probe(
 	forward: Vector3,
 	height: Vector3,
 	up: bool,
-	profile: CogitoMovementProfile,
+	profile: LegacyLocomotionSettings,
 	result: Contact
 ) -> bool:
 	if up:
@@ -428,7 +422,7 @@ func _step_probe(
 			var frame := proxy.pose * PhysicsServer3D.body_get_shape_transform(proxy.rid, index)
 			top = frame * (Vector3.UP * (proxy.shapes[index] as BoxShape3D).size.y * 0.5)
 			top_up = frame.basis.y.normalized()
-	var rise := CogitoMovementStep.Stairs.contact_rise(
+	var rise := contact_rise(
 		_hit,
 		hull,
 		pose.origin.y - height.y,
@@ -439,7 +433,7 @@ func _step_probe(
 		top_up
 	)
 	if not up:
-		rise = STAIRS.descent(
+		rise = StairStepRule.descent(
 			normal, _hit.get_travel(), profile.step_down_margin, profile.step_max_slope_degree
 		)
 	if is_nan(rise) or (tread and not tread.has_meta(&"cogito_contact") and _moving_rigid(tread)):
@@ -492,14 +486,10 @@ func _moving_rigid(body: RigidBody3D) -> bool:
 
 
 func _stairs(
-	body: RID,
-	state: CogitoMovementState,
-	profile: CogitoMovementProfile,
-	dt: float,
-	result: Contact
+	body: RID, state: MotorState, profile: LegacyLocomotionSettings, dt: float, result: Contact
 ) -> void:
 	var air := state.is_jumping_started or not state.on_floor
-	var height := STAIRS.search_height(
+	var height := StairStepRule.search_height(
 		air,
 		state.air_steps_enabled,
 		profile.step_height_default,
@@ -508,7 +498,7 @@ func _stairs(
 	var forward := state.main_velocity * dt
 	if state.main_velocity.y >= 0:
 		for i in profile.step_check_count:
-			var candidate := STAIRS.candidate(height, i, profile.step_check_count)
+			var candidate := StairStepRule.candidate(height, i, profile.step_check_count)
 			if _step_probe(body, result.pose, forward, candidate, true, profile, result):
 				if air and not state.air_steps_enabled:
 					result.stair = Vector3.ZERO
@@ -517,7 +507,7 @@ func _stairs(
 		_step_probe(body, result.pose, forward, height, false, profile, result)
 
 
-func _carry(body: RID, s: CogitoMovementState, result: Contact) -> void:
+func _carry(body: RID, s: MotorState, result: Contact) -> void:
 	var delta := Vector3.ZERO
 	var collider: PhysicsBody3D
 	if s.support_key:
@@ -549,7 +539,7 @@ func _carry(body: RID, s: CogitoMovementState, result: Contact) -> void:
 		_params.exclude_bodies = _exclusions
 
 
-func _attachment(s: CogitoMovementState, result: Contact, dt: float) -> void:
+func _attachment(s: MotorState, result: Contact, dt: float) -> void:
 	var motion := result.floor_support
 	if motion and (motion.body.collision_layer & _actor.platform_floor_layers) == 0:
 		motion = null
@@ -569,8 +559,8 @@ func _attachment(s: CogitoMovementState, result: Contact, dt: float) -> void:
 ## state.on_floor describes the previous solve. No CharacterBody contact cache is read.
 func solve(
 	origin: Transform3D,
-	state: CogitoMovementState,
-	profile: CogitoMovementProfile,
+	state: MotorState,
+	profile: LegacyLocomotionSettings,
 	dt: float,
 	result: Contact = null
 ) -> Contact:
@@ -700,3 +690,41 @@ func solve(
 			result.velocity += inherited
 	PhysicsServer3D.body_set_collision_mask(body, 0)
 	return result
+
+
+## At the shallow lip Jolt can return the rounded box edge rather than its top face.
+## Use the declared box top only within the height of this tested step.
+static func contact_rise(
+	hit: PhysicsTestMotionResult3D,
+	player_hull: CollisionShape3D,
+	origin_y: float,
+	height: float,
+	max_slope: float,
+	rising: bool,
+	query_top := Vector3.INF,
+	query_up := Vector3.UP
+) -> float:
+	var normal := hit.get_collision_normal()
+	var climb := StairStepRule.rise(normal, hit.get_remainder(), max_slope)
+	var body := hit.get_collider() as CollisionObject3D
+	var flat_top := body != null and body.has_meta(&"cogito_walkable_box_top")
+	if rising and (body is RigidBody3D or flat_top):
+		# A jump clears a prop with its vertical velocity. An air stair here can
+		# add a whole STEP_HEIGHT at a barrel rim and change which side lands.
+		return NAN
+	if not flat_top or not is_nan(climb) or normal.y <= 0 or not player_hull.shape is BoxShape3D:
+		return climb
+	var owner_id := body.shape_find_owner(hit.get_collider_shape())
+	var hull := body.shape_owner_get_owner(owner_id) as CollisionShape3D
+	if hull and hull.shape is BoxShape3D:
+		var up := query_up
+		var top := query_top
+		if not top.is_finite():
+			up = hull.global_basis.y.normalized()
+			top = hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
+		var half_height := (player_hull.shape as BoxShape3D).size.y * 0.5
+		var feet_y := origin_y + player_hull.position.y - half_height
+		var lift := top.y - feet_y
+		if up.angle_to(Vector3.UP) <= deg_to_rad(max_slope) and lift > 0 and lift <= height:
+			climb = lift
+	return climb

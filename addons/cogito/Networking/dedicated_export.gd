@@ -24,6 +24,10 @@ func _get_customization_configuration_hash() -> int:
 func _customize_scene(scene: Node, path: String) -> Node:
 	var authored: Script = scene.get_script()
 	var changed := false
+	var view := scene.get_node_or_null("Body/Neck/Head/Eyes/Camera/ViewCamera") as Camera3D
+	if view:
+		_discard(view)
+		changed = true
 	var hud := scene.get_node_or_null("GUI/Panel/AspectRatioContainer/Player_HUD")
 	if hud and scene.has_node("Body/Neck/Head/Eyes/Camera"):
 		var bar := hud.get_node("InventoryInterface/QuickSlots")
@@ -31,14 +35,6 @@ func _customize_scene(scene: Node, path: String) -> Node:
 		scene.set_meta(&"multiple_quickslot_binds", bar.allow_multiple_quickslot_binds)
 		_discard(scene.get_node("GUI"))
 		scene.set("player_hud", null)
-		var view := scene.get_node("Body/Neck/Head/Eyes/Camera") as Camera3D
-		if view:
-			var aim := Node3D.new()
-			aim.transform = view.transform
-			view.replace_by(aim)
-			aim.name = "Camera"
-			aim.owner = scene
-			view.queue_free()
 		changed = true
 	elif WieldProfile.derives_from(authored, Wieldable):
 		var profile := WieldProfile.new()

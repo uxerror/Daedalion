@@ -30,9 +30,9 @@ func test_ascending_jump_keeps_its_height_at_the_side_of_a_rigid_prop() -> void:
 	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(1)
 	var solver := _owner.prediction.solver
-	var state := CogitoMovementState.new()
+	var state := MotorState.new()
 	state.copy_from(_owner.prediction.state)
-	state.mode = CogitoMovementState.Mode.JUMPING
+	state.mode = MotorState.Mode.JUMPING
 	state.on_floor = false
 	state.air_steps_enabled = true
 	state.main_velocity = Vector3(4, 1.8, 0)
@@ -58,12 +58,14 @@ func test_large_replay_on_rigid_footing_preserves_the_visible_eye() -> void:
 	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(4)
 	var eye := actor.camera.global_position
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
 	block.state.copy_from(prediction.state)
 	block.state.transform.origin.x += 0.65
 	block.tick += 1
 	block.ack = prediction.newest
-	block.disposition = NetOwnerState.Disposition.FRESH
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	prediction.queued = block
 	prediction.begin_tick()
 	prediction.live(actor.neutral_command(prediction.newest + 1))
@@ -110,13 +112,15 @@ func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() 
 	var rig: Node3D = actor.get_node("Rig")
 	prediction.measure_replay = true
 	for shift: float in [0.18, 1.2]:
-		var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+		var block := LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(prediction.baseline)
+		)
 		block.state.copy_from(prediction.state)
 		block.state.transform.origin.x += shift
 		block.tick += 1
 		block.last_fresh_tick = block.tick
 		block.ack = prediction.newest
-		block.disposition = NetOwnerState.Disposition.FRESH
+		block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 		var eye := actor.camera.global_position
 		var visible_body := rig.global_position
 		prediction._suspend("dynamic_support")
@@ -144,20 +148,22 @@ func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() 
 func test_resume_retries_pending_suffix_when_dependency_is_available() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
 	block.ack = prediction.newest
 	block.state.copy_from(prediction.state)
 	prediction._suspend("dynamic_support")
 	for i in 8:
 		prediction.live(_owner.actor.neutral_command(prediction.newest + 1))
-	block.disposition = NetOwnerState.Disposition.HELD
+	block.disposition = OwnerCheckpointSnapshot.Disposition.HELD
 	# The pending replay cannot resolve the authoritative footing in this room.
 	block.state.support_key = 424242
 	block.tick += 1
 	prediction.queued = block
 	prediction.begin_tick()
 	assert_str(prediction.reason).is_equal("dynamic_support")
-	block = NetOwnerState.decode(NetOwnerState.encode(block))
+	block = LegacyCheckpointRecords.codec().decode(LegacyCheckpointRecords.codec().encode(block))
 	block.state.support_key = 0
 	block.ack += 1
 	block.tick += 1
@@ -191,12 +197,14 @@ func test_resume_beyond_offset_cap_keeps_the_eye_continuous() -> void:
 	var prediction := _owner.prediction
 	var actor := _owner.actor
 	var eye := actor.camera.global_position
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	)
 	block.state.copy_from(prediction.state)
 	block.state.transform.origin.x += 0.7
 	block.tick += 1
 	block.ack = prediction.newest
-	block.disposition = NetOwnerState.Disposition.FRESH
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	prediction._suspend("dynamic_support")
 	prediction.queued = block
 	prediction.begin_tick()

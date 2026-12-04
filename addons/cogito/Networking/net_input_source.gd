@@ -1,4 +1,5 @@
-extends CogitoPlayerInputSource
+class_name RemoteActorCommandSource
+extends ActorCommandSource
 ## Server-side receive window for one admitted connection and avatar lifetime.
 
 const CHANNEL := preload("net_command_channel.gd")
@@ -7,7 +8,7 @@ const STALE_TICKS := 12
 const WINDOW := 24
 const HALF_RANGE := 1 << 31
 
-const DISPOSITION := NetOwnerState.Disposition
+const DISPOSITION := OwnerCheckpointSnapshot.Disposition
 
 var queue_age := 0
 var disposition := DISPOSITION.NEUTRAL
@@ -18,21 +19,21 @@ var sample_tick := -1
 var discontinuities := 0
 
 var _consumed := {}
-var _pending: Dictionary[int, CogitoPlayerCommand] = {}
+var _pending: Dictionary[int, ActorCommand] = {}
 var _tick := 0
 var _packets := 0
 var _last_arrival := -STALE_TICKS
 var _play_at := 0
 var _latest_received := -1
 var _ack := -1
-var _last: CogitoPlayerCommand
-var _decoded: Array[CogitoPlayerCommand] = []
-var _command_pool: Array[CogitoPlayerCommand] = []
+var _last: ActorCommand
+var _decoded: Array[ActorCommand] = []
+var _command_pool: Array[ActorCommand] = []
 
 
 func _init() -> void:
 	for slot in WINDOW + CHANNEL.REDUNDANCY + 1:
-		_command_pool.append(CogitoPlayerCommand.new())
+		_command_pool.append(ActorCommand.new())
 
 
 ## Unwrap a wire sequence to the closest signed distance from the next expected tick.
@@ -89,7 +90,7 @@ func consumed(sequence: int) -> bool:
 	return _consumed.has(sequence)
 
 
-func _observe(next: NetOwnerState.Disposition) -> void:
+func _observe(next: OwnerCheckpointSnapshot.Disposition) -> void:
 	if (
 		next == DISPOSITION.GAP
 		or (next != disposition and next in [DISPOSITION.HELD, DISPOSITION.NEUTRAL])
@@ -105,14 +106,14 @@ func finish_tick(server_tick: int) -> void:
 		_observe(DISPOSITION.NEUTRAL)
 
 
-func _reuse() -> CogitoPlayerCommand:
+func _reuse() -> ActorCommand:
 	_observe(DISPOSITION.HELD if _last else DISPOSITION.NEUTRAL)
 	return _last
 
 
 ## One command per server tick. Reuse held state across short gaps, never replay an edge.
 ## A null sample releases input without inventing an acknowledgement.
-func sample(_actor: CogitoPlayer, _sequence: int) -> CogitoPlayerCommand:
+func sample(_node: Node, _sequence: int) -> ActorCommand:
 	_tick += 1
 	sample_tick = next_server_tick
 	next_server_tick += 1

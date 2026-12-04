@@ -44,21 +44,6 @@ func for_id(player_id: String) -> Dictionary:
 	return _by_id.get(player_id, {}).duplicate()
 
 
-func _schema_digest() -> String:
-	return (
-		JSON
-		. stringify(
-			[
-				game_profile.simulation_digest,
-				NetOwnerState.VERSION,
-				NetOwnerState.Profile.SCHEMA,
-				NetOwnerState.Profile.WIRE_IDS
-			]
-		)
-		. sha256_text()
-	)
-
-
 func _accept_hello(peer_id: int, claim: String) -> void:
 	var pending: Dictionary = _pending[peer_id]
 	pending.claim = claim

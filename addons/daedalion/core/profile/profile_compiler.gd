@@ -4,6 +4,7 @@ extends RefCounted
 
 var _result := ResolvedProfile.new()
 var _catalog: Dictionary[String, ModuleManifest]
+var _standalone_catalog := false
 var _roots: PackedStringArray
 var _entries: Dictionary[String, ModuleEntry]
 var _entry_sources: Dictionary[String, String]
@@ -18,7 +19,9 @@ var _request_role: String
 static func compile(profile: GameProfile, role := "offline_authority") -> ResolvedProfile:
 	var compiler := ProfileCompiler.new()
 	compiler._inherit(profile, role)
-	compiler._catalog = ModuleCatalog.discover(compiler._roots, compiler._result)
+	compiler._catalog = ModuleCatalog.discover(
+		compiler._roots, compiler._result, compiler._standalone_catalog
+	)
 	return compiler._resolve()
 
 
@@ -76,9 +79,17 @@ func _resolve() -> ResolvedProfile:
 			digest_settings[id] = [manifest.version, relevant]
 			_result.simulation_settings[id] = relevant
 		services.collect(manifest)
+	services.compile_actions()
 	services.bind(_catalog, _overrides, _request_role)
 	schedule.compile_phases()
 	_validate_archetypes()
+	var player: String = _result.world_defaults.get("actor_archetype", "")
+	if not player.is_empty() and not _result.archetype_plans.has(player):
+		_result.reject(
+			"invalid_profile", "", "actor_archetype", "Declare the player archetype " + player
+		)
+	if _result.archetype_catalog.is_empty():
+		ChartComposer.compile(_result.id, _result.modules, _catalog, _result)
 	if _result.is_valid():
 		_result.simulation_digest = services.digest(digest_settings)
 	_result.diagnostics.sort_custom(
@@ -175,7 +186,7 @@ func _merge(layer: GameProfile) -> void:
 		_merge_archetype(entry, seen)
 	for key in layer.world_defaults:
 		if (
-			key not in ["world_definition_id", "entry_id", "residency_policy_id"]
+			key not in ["world_definition_id", "entry_id", "residency_policy_id", "actor_archetype"]
 			or not ProfileFormat.key(layer.world_defaults[key])
 		):
 			_result.reject("invalid_profile", "", "world_defaults", "Check world default " + key)
@@ -193,6 +204,7 @@ func _merge(layer: GameProfile) -> void:
 		_result.content_revision = layer.content_revision
 	if layer.online_policy != null:
 		_policy = layer.online_policy
+	_standalone_catalog = _standalone_catalog or layer.standalone_catalog
 	_roots.append_array(layer.module_roots)
 
 
@@ -290,7 +302,8 @@ func _compile_archetype(id: String, lineage: PackedStringArray) -> void:
 				"invalid_attachment", module, "attach", "Allow attachment to archetype " + id
 			)
 		fragments.append(module)
-	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings}
+	var chart := ChartComposer.compile(id, fragments, _catalog, _result)
+	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings, "chart": chart}
 
 
 func _select(id: String, reason: String, constraint: String) -> void:

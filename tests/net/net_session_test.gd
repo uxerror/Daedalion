@@ -2,11 +2,11 @@ extends "memory_session_suite.gd"
 
 
 class Walker:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var frames := 0
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var command := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var command := super.sample(node, sequence)
 		command.move = Vector2.UP if frames < 60 else Vector2.ZERO
 		command.pitch = 0.35
 		frames += 1
@@ -159,7 +159,7 @@ func test_avatar_late_join_move_remove_and_reconnect(_timeout := 15000) -> void:
 	assert_array(avatar.actor.find_children("*", "Camera3D", true, false)).is_empty()
 	assert_object(avatar.actor.player_hud).is_null()
 	var local_actor := first.local_player() as CogitoPlayerAdvanced
-	assert_bool(local_actor.input_source is CogitoLocalInputSource).is_true()
+	assert_bool(local_actor.input_source is LegacyActorControls).is_true()
 	assert_object(CogitoSceneManager.get_player()).is_same(local_actor)
 	var component := local_actor.player_interaction_component
 	var event := InputEventAction.new()
@@ -245,7 +245,7 @@ func test_listen_local_role_spawn_policy_and_teleport() -> void:
 	assert_int(server.host({"save_dir": "user://net/listen-avatars"})).is_equal(OK)
 	_level(server)
 	var host := server.local_player() as CogitoPlayerAdvanced
-	assert_bool(host.input_source is CogitoLocalInputSource).is_true()
+	assert_bool(host.input_source is LegacyActorControls).is_true()
 	assert_float(host.position.z).is_equal(7.0)
 	assert_int(client.join("memory", 1403)).is_equal(OK)
 	_level(client)

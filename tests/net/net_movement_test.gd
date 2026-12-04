@@ -5,14 +5,14 @@ const SOURCE := preload("res://addons/cogito/Networking/net_input_source.gd")
 const SNAPSHOT := preload("res://addons/cogito/Networking/net_snapshot.gd")
 
 
-func _command(seq: int) -> CogitoPlayerCommand:
-	var command := CogitoPlayerCommand.new()
+func _command(seq: int) -> ActorCommand:
+	var command := ActorCommand.new()
 	command.sequence = seq
 	command.move = Vector2(2, 0)
 	command.pitch = 10.0
-	command.held = 1 << CogitoPlayerCommand.Action.INTERACT
-	command.add_edge(CogitoPlayerCommand.Action.JUMP)
-	command.add_edge(CogitoPlayerCommand.Action.INTERACT)
+	command.held = 1 << LegacyActorInput.wire(&"interaction_use")
+	command.add_edge(LegacyActorInput.wire(&"movement_jump"))
+	command.add_edge(LegacyActorInput.wire(&"interaction_use"))
 	return command
 
 
@@ -30,7 +30,7 @@ func test_redundancy_clamps_and_filters_actions() -> void:
 		assert_float(frames[index].pitch).is_equal(PI / 2)
 		assert_int(frames[index].held).is_zero()
 		assert_int(frames[index].edges.size()).is_equal(1)
-		assert_int(frames[index].edges[0]).is_equal(CogitoPlayerCommand.Action.JUMP)
+		assert_int(frames[index].edges[0]).is_equal(LegacyActorInput.wire(&"movement_jump"))
 	assert_array(CHANNEL.decode(packet.slice(0, -1))).is_empty()
 	packet.encode_float(13, NAN)
 	assert_array(CHANNEL.decode(packet)).is_empty()
@@ -91,15 +91,15 @@ func test_interpolation_extrapolation_and_discontinuities() -> void:
 
 
 func test_wield_command_has_generation_and_rejects_forged_aim() -> void:
-	var cmd := CogitoPlayerCommand.new()
+	var cmd := ActorCommand.new()
 	cmd.wield_generation = 17
-	cmd.held = 1 << CogitoPlayerCommand.Action.PRIMARY
-	cmd.add_edge(CogitoPlayerCommand.Action.RELOAD)
+	cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
+	cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 	var packet := CHANNEL.new().packet(cmd)
 	var frame := CHANNEL.decode(packet)[0]
 	assert_int(frame.wield_generation).is_equal(17)
 	assert_int(frame.held).is_equal(cmd.held)
-	assert_int(frame.edges[0]).is_equal(CogitoPlayerCommand.Action.RELOAD)
+	assert_int(frame.edges[0]).is_equal(LegacyActorInput.wire(&"equipment_reload"))
 	for offset in [13, 17, 21]:
 		var forged := packet.duplicate()
 		forged.encode_float(offset, 20.0)

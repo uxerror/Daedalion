@@ -35,6 +35,8 @@ func _scan(folder: String, expected: Dictionary) -> void:
 	for entry in entries:
 		var path := folder.path_join(entry)
 		if entry.ends_with("/"):
+			if entry.begins_with(".") or FileAccess.file_exists(path.path_join(".gdignore")):
+				continue
 			_scan(path, expected)
 		elif entry.get_extension() in ["tres", "res"] and _index.is_candidate(path, true):
 			var resource := ResourceLoader.load(path)

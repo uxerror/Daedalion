@@ -1,7 +1,7 @@
 extends "memory_session_suite.gd"
 
-const MODE := CogitoMovementState.Mode
-const ACTION := CogitoPlayerCommand.Action
+const MODE := MotorState.Mode
+
 const SWITCH := "COGITO_AUTHORITY_MOVEMENT"
 const Shadow := preload("owner_checkpoint_trace.gd")
 const CustomPlayer := preload("res://tests/net/custom_movement_player.tscn")
@@ -17,13 +17,13 @@ var _driver := Driver.new()
 
 
 class Driver:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var axes := Vector2.ZERO
 	var pitch := 0.0
 	var held := 0
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var cmd := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var cmd := super.sample(node, sequence)
 		cmd.move = axes
 		cmd.pitch = pitch
 		cmd.held = held
@@ -202,7 +202,7 @@ func _route() -> Array[Vector3]:
 	_driver.axes = Vector2.UP
 	for tick in 90:
 		if tick == 35:
-			_driver.held = 1 << ACTION.SPRINT
+			_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		elif tick == 60:
 			_driver.held = 0
 			_driver.axes = Vector2.ZERO
@@ -260,7 +260,7 @@ func test_ladder_jump_off_displaces_once_on_departure() -> void:
 	await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.LADDER_CLIMBING)
 	_driver.axes = Vector2.DOWN
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	var departure := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.JUMPING)
 	assert_float(departure.y).is_equal_approx(_actor.jump_velocity * 0.5 / 60, 0.001)
@@ -292,12 +292,14 @@ func test_ledge_climb_and_return_to_ground(
 	var stages := {}
 	for tick in 150:
 		_driver.axes = Vector2.UP if tick >= 15 and tick < 95 else Vector2.ZERO
-		_driver.held = (1 << ACTION.JUMP) if tick >= 32 and tick < 90 else 0
+		_driver.held = (
+			(1 << LegacyActorInput.wire(&"movement_jump")) if tick >= 32 and tick < 90 else 0
+		)
 		var active := _actor.current_moving_state == MODE.LEDGE_CLIMBING
 		var delta := await _one_move(true)
 		for shadow in shadows:
 			shadow.advance(_actor.current_command)
-			var checkpoint := NetOwnerState.new()
+			var checkpoint := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
 			shadow.compare_to(checkpoint.state)
 		if _actor.current_moving_state == MODE.LEDGE_CLIMBING:
@@ -315,9 +317,7 @@ func test_ledge_climb_and_return_to_ground(
 				assert_float(shadow.pos_error).is_zero()
 				assert_float(shadow.vel_error).is_zero()
 				shadow.report("ledge")
-			var standing := (
-				_actor.current_body_posture_state == CogitoMovementState.Posture.STANDING
-			)
+			var standing := _actor.current_body_posture_state == MotorState.Posture.STANDING
 			assert_bool(standing).is_equal(auto_stand and not roof)
 			print("PR7 CROSS ledge->idle ", delta)
 			return
@@ -342,7 +342,7 @@ func test_hard_landing_roll_and_return_to_ground(
 	]
 ) -> void:
 	await _stage()
-	_driver.held = (1 << ACTION.CROUCH) if crouched else 0
+	_driver.held = (1 << LegacyActorInput.wire(&"movement_crouch")) if crouched else 0
 	_actor.authority_movement.profile.disable_roll_anim = disabled
 	_actor.position = Vector3(0, 6, 0)
 	_server.player_world.mark_teleport(_server.local_player_id())
@@ -353,7 +353,7 @@ func test_hard_landing_roll_and_return_to_ground(
 		var delta := await _one_move(true)
 		if shadow:
 			shadow.advance(_actor.current_command)
-			var checkpoint := NetOwnerState.new()
+			var checkpoint := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
 			shadow.compare_to(checkpoint.state)
 		elif entered >= 0 and i == entered + 30:
@@ -380,9 +380,7 @@ func test_hard_landing_roll_and_return_to_ground(
 			assert_float(shadow.vel_error).is_zero()
 			assert_float(shadow.eye_error).is_zero()
 			shadow.report("roll")
-			var standing := (
-				_actor.current_body_posture_state == CogitoMovementState.Posture.STANDING
-			)
+			var standing := _actor.current_body_posture_state == MotorState.Posture.STANDING
 			assert_bool(standing).is_equal(not ceiling and not crouched)
 			print("PR7 CROSS roll exit ceiling=", ceiling, " delta=", delta)
 			if not ceiling and not crouched:
@@ -393,19 +391,19 @@ func test_hard_landing_roll_and_return_to_ground(
 
 func _slide_after_roll() -> void:
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << ACTION.SPRINT
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	for i in 20:
 		await _one_move(true)
 		if _actor.current_moving_state == MODE.SPRINTING:
 			break
 	assert_int(_actor.current_moving_state).is_equal(MODE.SPRINTING)
-	_driver.held |= 1 << ACTION.CROUCH
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 	var delta := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.SLIDING)
 	print("PR7 CROSS sprint->slide after roll ", delta)
 
 
-func _crossing(previous: NetOwnerState, eligible: bool) -> NetOwnerState:
+func _crossing(previous: OwnerCheckpointSnapshot, eligible: bool) -> OwnerCheckpointSnapshot:
 	await _ticks(7)
 	var view := _owner.player_world.avatar_for(_owner.local_player_id())
 	var current := view.latest_owner_baseline()
@@ -506,7 +504,11 @@ func test_swim_ledge_captures_after_one_solve_and_resumes() -> void:
 	var resumed := false
 	for i in 230:
 		_driver.axes = Vector2.UP if i >= 70 else Vector2.ZERO
-		_driver.held = 1 << ACTION.CROUCH if i >= 30 and i < 65 else 1 << ACTION.JUMP
+		_driver.held = (
+			1 << LegacyActorInput.wire(&"movement_crouch")
+			if i >= 30 and i < 65
+			else 1 << LegacyActorInput.wire(&"movement_jump")
+		)
 		var mode := _actor.current_moving_state
 		var origin := _actor.position
 		var count := _actor.authority_solve_count
@@ -577,7 +579,7 @@ func test_ladder_jump_into_ledge_then_release() -> void:
 	assert_int(_actor.current_moving_state).is_equal(MODE.LADDER_CLIMBING)
 	_driver.pitch = 0
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	var jumped := await _one_move(true)
 	assert_float(jumped.y).is_greater(0.02)
 	print("PR6 CROSS ladder->jump ", jumped)
@@ -602,13 +604,13 @@ func test_swim_ledge_release_back_into_water() -> void:
 	_actor.position = Vector3(10, 11.3, 0)
 	_server.player_world.mark_teleport(_server.local_player_id())
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	for i in 130:
 		await _one_move(true)
 		if _actor.current_moving_state == MODE.LEDGE_CLIMBING:
 			break
 	assert_int(_actor.current_moving_state).is_equal(MODE.LEDGE_CLIMBING)
-	_driver.held = 1 << ACTION.CROUCH
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 	var released := await _one_move(true)
 	print("PR6 CROSS ledge release ", released)
 	for i in 60:
@@ -658,7 +660,7 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 		_actor.position = Vector3(10, 8, 0) if swimming else Vector3(-10, 4, 0.2)
 		_server.player_world.mark_teleport(_server.local_player_id())
 		_driver.axes = Vector2.ZERO if swimming else Vector2.UP
-		_driver.held = 1 << ACTION.CROUCH if swimming else 0
+		_driver.held = 1 << LegacyActorInput.wire(&"movement_crouch") if swimming else 0
 		await _ticks(8)
 		var mode := MODE.SWIMMING if swimming else MODE.LADDER_CLIMBING
 		assert_int(_actor.current_moving_state).is_equal(mode)
@@ -666,10 +668,10 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 		for i in 60:
 			if i == 25:
 				_driver.axes = Vector2.ZERO if swimming else Vector2.DOWN
-				_driver.held = 1 << ACTION.JUMP if swimming else 0
+				_driver.held = 1 << LegacyActorInput.wire(&"movement_jump") if swimming else 0
 			await _one_move(true)
 			shadow.advance(_actor.current_command)
-			var block := NetOwnerState.new()
+			var block := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, block)
 			shadow.compare_to(block.state)
 			assert_vector(shadow.state.main_velocity).is_equal(block.state.main_velocity)

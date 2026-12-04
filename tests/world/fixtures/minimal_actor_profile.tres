@@ -1,0 +1,31 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="profile"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/archetype_entry.gd" id="arch"]
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("entry")
+module_id = "movement.motor"
+settings_patch = {"collision_layer": 2, "collision_mask": 1}
+
+[sub_resource type="Resource" id="View"]
+script = ExtResource("entry")
+module_id = "view.first_person"
+
+[sub_resource type="Resource" id="Network"]
+script = ExtResource("entry")
+module_id = "network.motor_prediction"
+
+[sub_resource type="Resource" id="Actor"]
+script = ExtResource("arch")
+archetype_id = "actor"
+fragments = PackedStringArray("input.actor", "movement.motor", "view.first_person")
+
+[resource]
+script = ExtResource("profile")
+id = "minimal_actor"
+content_revision = "motor_hall_1"
+world_defaults = {"world_definition_id": "motor_hall", "actor_archetype": "actor", "entry_id": "west"}
+modules = [SubResource("Motor"), SubResource("View"), SubResource("Network")]
+archetypes = [SubResource("Actor")]

@@ -88,7 +88,7 @@ func _check_public_snap() -> void:
 
 ## Integrate the freely suspended crate from the wire independently of Contact's query solver.
 func _independent_body(
-	block: NetOwnerState, handle: int, component: CogitoCarryableComponent
+	block: OwnerCheckpointSnapshot, handle: int, component: CogitoCarryableComponent
 ) -> Body:
 	var shadow := Shadow.new(_authority.actor, block.tick, block)
 	var row := block.records[Vector2i(handle, Grip.WIRE)]
@@ -96,7 +96,7 @@ func _independent_body(
 	spring.restore(row.payload)
 	var result := Body.new()
 	result.decode(
-		block.records[Vector2i(handle, NetOwnerState.Profile.CONTACT)].payload.slice(0, 101)
+		block.records[Vector2i(handle, SimulationCapability.CONTACT)].payload.slice(0, 101)
 	)
 	var prop := component.get_parent() as RigidBody3D
 	var drag := (
@@ -151,8 +151,13 @@ func test_equipped_rifle_stays_silent_after_throw_while_primary_remains_down() -
 	await _ticks(22)
 	assert_array(throws).has_size(1)
 	assert_bool(actor.player_interaction_component.carrying.is_carrying).is_false()
-	assert_bool(actor.current_command.is_held(ACTION.PRIMARY)).is_false()
-	assert_bool(_authority.actor.current_command.is_held(ACTION.PRIMARY)).is_false()
+	assert_bool(actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))).is_false()
+	(
+		assert_bool(
+			_authority.actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))
+		)
+		. is_false()
+	)
 	assert_int(_shots).is_zero()
 	assert_float(rifle.charge_current).is_equal(ammo)
 
