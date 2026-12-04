@@ -22,7 +22,7 @@ class RifleInput:
 		command.pitch = pitch
 		command.yaw = 0.0
 		if firing:
-			command.held = 1 << DemoActorInput.wire(&"input_primary")
+			command.held = 1 << LegacyActorInput.wire(&"input_primary")
 		return command
 
 

@@ -5,7 +5,9 @@ func test_reused_trigger_command_cannot_commit_another_shot() -> void:
 	_open()
 	var rifle := _grant("LaserRifle")
 	_equip(rifle)
-	_tick(DemoActorInput.wire(&"input_primary"), 1.0, 1 << DemoActorInput.wire(&"input_primary"))
+	_tick(
+		LegacyActorInput.wire(&"input_primary"), 1.0, 1 << LegacyActorInput.wire(&"input_primary")
+	)
 	var wield := _server.player_world.avatar_for(_owner.local_player_id()).wield
 	for tick in 16:
 		wield.tick(0.1)
@@ -23,7 +25,7 @@ func test_ammo_switch_exchanges_reserve_in_full_bag_at_completion() -> void:
 	GRID.insert(inv, filler, inv.inventory_slots.size() * 99, true)
 	assert_bool(null in inv.inventory_slots).is_false()
 	_server.player_world.inventory.flush_actor(_actor)
-	_tick(DemoActorInput.wire(&"equipment_cycle_ammo"))
+	_tick(LegacyActorInput.wire(&"equipment_cycle_ammo"))
 	var wield := _server.player_world.avatar_for(_owner.local_player_id()).wield
 	assert_float(wield.reload_left).is_greater(0.0)
 	assert_int(stone.quantity).is_equal(3)
@@ -43,7 +45,7 @@ func test_tentative_dart_binds_same_mesh_and_only_authority_recovers() -> void:
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence + 1
 	cmd.wield_generation = own.wield.players.inventory.local.snapshot.generation
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	var shots := _owner.player_world.projectiles
 	var level := _owner.player_world.active_level()
 	var nodes := level.get_children()
@@ -55,7 +57,7 @@ func test_tentative_dart_binds_same_mesh_and_only_authority_recovers() -> void:
 	assert_object(mesh).is_not_null()
 	var official := []
 	shots.launched.connect(func(_id: int, visual: Node3D): official.append(visual))
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_array(official).contains_exactly([mesh])
 	await _ticks(12)
 	assert_int(_server.player_world.projectiles.capture().size()).is_zero()
@@ -78,7 +80,7 @@ func test_fire_reject_restores_magazine_and_retires_one_effect(
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence + 1
 	cmd.wield_generation = _owner.player_world.inventory.local.snapshot.generation
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	view.predict(cmd, 1.0 / 60)
 	assert_float(Phase.charge(view.projected)).is_equal(99.0)
 	assert_array(events).contains_exactly([&"fire"])
@@ -93,11 +95,11 @@ func test_fire_reject_restores_magazine_and_retires_one_effect(
 			)
 		"blocked":
 			_actor.network_input_blocked = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_array(cancelled).contains_exactly(
 		[
 			preload("res://addons/cogito/Networking/net_wield.gd").action_key(
-				DemoActorInput.wire(&"input_primary"), cmd.sequence
+				LegacyActorInput.wire(&"input_primary"), cmd.sequence
 			)
 		]
 	)
@@ -134,10 +136,10 @@ func test_reload_interrupt_preserves_magazine_and_reserve(
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence + 1
 	cmd.wield_generation = own.wield.players.inventory.local.snapshot.generation
-	cmd.add_edge(DemoActorInput.wire(&"equipment_reload"))
+	cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 	own.wield.predict(cmd, 1.0 / 60)
 	assert_array(sounds).contains_exactly([&"reload"])
-	_tick(DemoActorInput.wire(&"equipment_reload"))
+	_tick(LegacyActorInput.wire(&"equipment_reload"))
 	var room := _server.player_world
 	var avatar := room.avatar_for(_owner.local_player_id())
 	match reason:
@@ -169,7 +171,7 @@ class WieldDriver:
 		cmd.yaw = 0
 		cmd.pitch = 0
 		cmd.neck_yaw = 0
-		cmd.held = 1 << DemoActorInput.wire(&"input_secondary")
+		cmd.held = 1 << LegacyActorInput.wire(&"input_secondary")
 		if edge >= 0:
 			cmd.add_edge(edge)
 			sampled_tick = Engine.get_physics_frames()
@@ -209,10 +211,12 @@ func test_command_tick_fire_and_reload_over_impaired_transport(
 			if event in [&"fire", &"reload"]:
 				own_events.append([event, Engine.get_physics_frames(), driver.sampled_seq])
 	)
-	for edge in [DemoActorInput.wire(&"input_primary"), DemoActorInput.wire(&"equipment_reload")]:
+	for edge in [
+		LegacyActorInput.wire(&"input_primary"), LegacyActorInput.wire(&"equipment_reload")
+	]:
 		driver.edge = edge
 		await _ticks(2)
-		var label := &"fire" if edge == DemoActorInput.wire(&"input_primary") else &"reload"
+		var label := &"fire" if edge == LegacyActorInput.wire(&"input_primary") else &"reload"
 		assert_array(own_events).is_not_empty()
 		if own_events.is_empty():
 			return
@@ -255,7 +259,7 @@ func test_flight_presentation_at_each_cleared_room_tick(
 	var shown := {}
 	var impacts := []
 	_other.player_world.projectiles.ended.connect(func(_id, hit): impacts.append(hit))
-	driver.edge = DemoActorInput.wire(&"input_primary")
+	driver.edge = LegacyActorInput.wire(&"input_primary")
 	for step in 75:
 		await _ticks(1)
 		var authority := _server.player_world.projectiles
@@ -363,7 +367,7 @@ func test_trigger_edge_without_fire_intent_cannot_spend_ammo() -> void:
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence
 	cmd.wield_generation = wield.generation
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	var mag: float = rifle.inventory_item.charge_current
 	_actor.current_command = cmd
 	wield.tick(1.0 / 60)
@@ -376,7 +380,7 @@ func test_rejected_dart_retires_mesh_without_impact_or_recovery() -> void:
 	var own := _owner.player_world.actions.local_avatar()
 	var command := ActorCommand.new()
 	command.sequence = _sequence + 1
-	command.add_edge(DemoActorInput.wire(&"input_primary"))
+	command.add_edge(LegacyActorInput.wire(&"input_primary"))
 	command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	var projectiles := _owner.player_world.projectiles
 	var impacts := []
@@ -385,7 +389,7 @@ func test_rejected_dart_retires_mesh_without_impact_or_recovery() -> void:
 	assert_int(projectiles._tentative.size()).is_equal(1)
 	var mesh: Node3D = projectiles._tentative.values()[0].visual
 	_actor.network_input_blocked = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_dict(projectiles._tentative).is_empty()
 	assert_bool(mesh.is_queued_for_deletion()).is_true()
 	assert_dict(projectiles._flights).is_empty()

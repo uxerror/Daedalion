@@ -118,7 +118,7 @@ func probe(driver: CharacterMotor, cmd: ActorCommand, _dt: float) -> bool:
 	var fixed_posture := s.mode in [MODE.SWIMMING, MODE.LEDGE_CLIMBING]
 	if cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
 		for edge in cmd.edges:
-			if edge == DemoActorInput.wire(&"movement_crouch"):
+			if edge == LegacyActorInput.wire(&"movement_crouch"):
 				s.try_crouch = not s.try_crouch
 	s.cast_blocked = (s.cast_enabled or not s.standing_shape) and room.blocked(origin)
 	room.volumes(origin, s, cmd, _volume)
@@ -134,16 +134,14 @@ func integrate(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
 	var s := driver.state
 	suspend_reason = "unsupported_contact"
 	_step.request(s, profile, cmd, dt, _volume)
-	if block.records.has(DemoCheckpointRecords.Profile.DISPLACEMENT):
-		var data: PackedByteArray = (
-			block.records[DemoCheckpointRecords.Profile.DISPLACEMENT].payload
-		)
+	if block.records.has(SimulationCapability.DISPLACEMENT):
+		var data: PackedByteArray = block.records[SimulationCapability.DISPLACEMENT].payload
 		var world: Node = _actor.player_interaction_component.network_interactions.world
 		s.requested_velocity += (
-			DemoCheckpointRecords.Displacement.displacement(data, world, _at, s.support_key) / dt
+			ScriptedDisplacementState.displacement(data, world, _at, s.support_key) / dt
 		)
 	if not block.records.is_empty():
-		s.requested_velocity += DemoCheckpointRecords.Impulses.replay(block.records, 1, _at)
+		s.requested_velocity += ExternalImpulseHistory.replay(block.records, 1, _at)
 
 
 func resolve_mode(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
@@ -166,7 +164,9 @@ func resolve_mode(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
 		var head := Transform3D(Basis(Vector3.RIGHT, cmd.pitch), s.head_position)
 		sampled_eye = world_from_room * s.transform * body * neck * head
 	if s.has_stamina:
-		_advance_stamina(s, DemoLocomotionRecord.tuning(_block), _step.jump, hit.pose.origin.y, dt)
+		_advance_stamina(
+			s, LegacyLocomotionRecord.tuning(_block), _step.jump, hit.pose.origin.y, dt
+		)
 	if s.mode not in SUPPORTED:
 		driver.reject_replay()
 
@@ -179,7 +179,7 @@ func close() -> void:
 
 ## Mirror the authority's fixed stamina timer against private movement values only.
 func _advance_stamina(
-	s: MotorState, b: DemoLocomotionRecord.Tuning, jump: bool, height: float, dt: float
+	s: MotorState, b: LegacyLocomotionRecord.Tuning, jump: bool, height: float, dt: float
 ) -> void:
 	if jump and not b.stamina_locked:
 		s.stamina = maxf(0, s.stamina - b.jump_cost)

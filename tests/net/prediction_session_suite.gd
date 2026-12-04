@@ -41,8 +41,8 @@ class Driver:
 		cmd.held = held
 		cmd.toggle_crouch = false
 		if tap:
-			cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
-			cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+			cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
+			cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 			tap = false
 		commands[seq] = cmd
 		return cmd
@@ -268,7 +268,7 @@ func _deliver(block: OwnerCheckpointSnapshot) -> void:
 	var frame := _owner.timeline.latest().duplicate()
 	frame.tick = block.tick
 	frame.ack = block.ack
-	frame.owner_state = DemoCheckpointRecords.codec().encode(block)
+	frame.owner_state = LegacyCheckpointRecords.codec().encode(block)
 	_client.player_world._receive_pose(_client.local_player_id(), block.life, frame)
 
 

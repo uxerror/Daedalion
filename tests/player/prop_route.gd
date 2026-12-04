@@ -45,9 +45,9 @@ func sample(node: Node, seq: int) -> ActorCommand:
 	if action != "idle":
 		cmd.move = Vector2.UP
 		if action == "sprint":
-			cmd.held = 1 << DemoActorInput.wire(&"movement_sprint")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		if action == "jump":
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
-			cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
+			cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 	ticks += 1
 	return cmd

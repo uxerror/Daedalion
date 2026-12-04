@@ -71,7 +71,7 @@ func test_server_lock_rejects_predicted_jump() -> void:
 	await _ticks(1)
 	var pending := _owner.actor.last_consumed_sequence
 	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
-		DemoActorInput.wire(&"input_primary"), pending
+		LegacyActorInput.wire(&"input_primary"), pending
 	)
 	assert_bool(_owner.feedback.pending.has(key)).is_true()
 	assert_float(_owner.actor.position.y).is_greater(start)
@@ -81,12 +81,12 @@ func test_server_lock_rejects_predicted_jump() -> void:
 		if block and block.input_blocked:
 			var was_pending := _owner.feedback.pending.has(key)
 			var stale := _owner.timeline.latest().duplicate()
-			var stale_block := DemoCheckpointRecords.codec().decode(
-				DemoCheckpointRecords.codec().encode(block)
+			var stale_block := LegacyCheckpointRecords.codec().decode(
+				LegacyCheckpointRecords.codec().encode(block)
 			)
 			stale_block.ack = pending
 			stale.ack = pending
-			stale.owner_state = DemoCheckpointRecords.codec().encode(stale_block)
+			stale.owner_state = LegacyCheckpointRecords.codec().encode(stale_block)
 			_client.player_world._receive_pose(_client.local_player_id(), block.life, stale)
 			assert_bool(_owner.feedback.pending.has(key)).is_equal(was_pending)
 			_verify_replay(block)
@@ -225,8 +225,8 @@ func test_scope_ack_checks_and_coalescing_across_wire_wrap() -> void:
 	var base := 0xfffffffc
 	_owner.actor.last_consumed_sequence = base
 	prediction.reset()
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(_owner.latest_owner_baseline())
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(_owner.latest_owner_baseline())
 	)
 	block.tick += 1
 	block.last_fresh_tick = block.tick
@@ -349,8 +349,8 @@ func test_unmarked_push_at_rest_converges_by_second_pose() -> void:
 func test_matched_ack_thresholds_and_discrete_state() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	var post := block.state.duplicate() as MotorState
 	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
@@ -368,11 +368,11 @@ func test_matched_ack_thresholds_and_discrete_state() -> void:
 	prediction.last_position_error = 0.021
 	assert_bool(prediction._matches(block, block, post)).is_false()
 	prediction.last_position_error = 0.0
-	for key: String in MotorMotionRecord.STATE_FLAGS + DemoLocomotionRecord.STATE_FLAGS:
+	for key: String in MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS:
 		post.set(key, not block.state.get(key))
 		assert_bool(prediction._matches(block, block, post)).is_false()
 		post.set(key, block.state.get(key))
-	for key: String in DemoLocomotionRecord.STATE_TIMERS:
+	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
 		post.set(key, block.state.get(key) + 0.5 / block.rate)
 		assert_bool(prediction._matches(block, block, post)).is_true()
 		post.set(key, block.state.get(key) + 1.1 / block.rate)
@@ -383,8 +383,8 @@ func test_matched_ack_thresholds_and_discrete_state() -> void:
 func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var reference := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var reference := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	reference.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	var anchor := prediction.state.transform.origin.x
@@ -400,8 +400,8 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 		reference.last_fresh_tick = reference.tick
 		reference.state.copy_from(prediction.post_at(seq))
 		reference.state.transform.origin.x = anchor
-		prediction.queued = DemoCheckpointRecords.codec().decode(
-			DemoCheckpointRecords.codec().encode(reference)
+		prediction.queued = LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(reference)
 		)
 		prediction.begin_tick()
 		assert_int(prediction.last_restore_tick).is_equal(prior if i < 3 else reference.tick)
@@ -413,8 +413,8 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 	reference.ack = permission_sequence
 	reference.tick += 1
 	reference.last_fresh_tick = reference.tick
-	prediction.queued = DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(reference)
+	prediction.queued = LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(reference)
 	)
 	prediction.begin_tick()
 	assert_int(prediction.last_restore_tick).is_equal(reference.tick)
@@ -424,8 +424,8 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 func test_cosmetic_bob_wrapped_look_and_stamina_gate() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	block.state.body_yaw = PI - 0.0001

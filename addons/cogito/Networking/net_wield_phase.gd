@@ -106,7 +106,7 @@ static func advance(
 	if not command.has_control or command.wield_generation != data.decode_s32(0):
 		return data
 	if (
-		DemoActorInput.wire(&"equipment_cycle_ammo") in command.edges
+		LegacyActorInput.wire(&"equipment_cycle_ammo") in command.edges
 		and ready(data, 0)
 		and data.decode_s32(Field.ALTERNATE * 4) >= 0
 	):
@@ -121,7 +121,7 @@ static func advance(
 			data.encode_s32(Field.COOLDOWN * 4, data.decode_s32(Field.INTERVAL * 4))
 			if data.decode_s32(Field.GUN * 4):
 				data.encode_float(Field.CHARGE * 4, charge(data) - 1)
-	elif DemoActorInput.wire(&"equipment_reload") in command.edges and can_reload(data, 0):
+	elif LegacyActorInput.wire(&"equipment_reload") in command.edges and can_reload(data, 0):
 		data.encode_s32(Field.LOADING * 4, data.decode_s32(Field.DURATION * 4))
 	return data
 

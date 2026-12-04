@@ -71,7 +71,7 @@ func test_missing_input_map_binding_rejects_profile() -> void:
 
 
 func test_context_change_flushes_tap_and_blocks_held_until_release() -> void:
-	var profile := DemoActorInput.layout()
+	var profile := LegacyActorInput.layout()
 	var sampler := ActorCommandSampler.new(profile)
 	var wire := profile.action_wires[&"movement_jump"]
 	var event := InputEventAction.new()
@@ -104,11 +104,11 @@ func test_protocol_29_network_frame_matches_published_bytes() -> void:
 	command.move = Vector2.LEFT
 	command.toggle_crouch = true
 	command.wield_generation = 0x11223344
-	var wire := DemoActorInput.wire(&"input_primary")
+	var wire := LegacyActorInput.wire(&"input_primary")
 	command.held = 1 << wire
 	command.add_edge(wire)
 	command.add_edge(wire, false)
-	command.add_edge(DemoActorInput.wire(&"inventory_open"))
+	command.add_edge(LegacyActorInput.wire(&"inventory_open"))
 	var expected := (
 		"2204030201000080bf00000000000000000000003f00000000000400400a8a44332211".hex_decode()
 	)

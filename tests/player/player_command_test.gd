@@ -89,11 +89,11 @@ func test_walk_sprint_jump_and_land(_timeout := 10000) -> void:
 	assert_float(actor.position.x).is_less(-2.0)
 	assert_float(absf(actor.position.z - 4.0)).is_less(0.05)
 	var walking := actor.velocity.length()
-	source.buttons = 1 << DemoActorInput.wire(&"movement_sprint")
+	source.buttons = 1 << LegacyActorInput.wire(&"movement_sprint")
 	await _ticks(60)
 	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.SPRINTING)
 	assert_float(actor.velocity.length()).is_greater(walking + 1.0)
-	source.buttons = 1 << DemoActorInput.wire(&"movement_jump")
+	source.buttons = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(5)
 	assert_bool(actor.is_on_floor()).is_false()
 	assert_float(actor.velocity.y).is_greater(0.0)
@@ -108,7 +108,7 @@ func test_toggle_edges_are_consumed_once_and_hold_releases() -> void:
 	actor.toggle_crouch = true
 	await _ticks(15)
 	var frame := source.sample(actor, actor.last_consumed_sequence + 1)
-	frame.add_edge(DemoActorInput.wire(&"movement_crouch"))
+	frame.add_edge(LegacyActorInput.wire(&"movement_crouch"))
 	source.repeat = frame
 	await _ticks(5)
 	assert_int(actor.last_consumed_sequence).is_equal(frame.sequence)
@@ -116,13 +116,13 @@ func test_toggle_edges_are_consumed_once_and_hold_releases() -> void:
 		CogitoPlayerAdvanced.BodyPostureState.CROUCHING
 	)
 	source.repeat = null
-	source.pending.append(DemoActorInput.wire(&"movement_crouch"))
+	source.pending.append(LegacyActorInput.wire(&"movement_crouch"))
 	await _ticks(5)
 	assert_int(actor.current_body_posture_state).is_equal(
 		CogitoPlayerAdvanced.BodyPostureState.STANDING
 	)
 	actor.toggle_crouch = false
-	source.buttons = 1 << DemoActorInput.wire(&"movement_crouch")
+	source.buttons = 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(10)
 	assert_int(actor.current_body_posture_state).is_equal(
 		CogitoPlayerAdvanced.BodyPostureState.CROUCHING
@@ -171,13 +171,13 @@ func test_ladder_climb_and_swim_in_level_volumes() -> void:
 	var start_y := climber.position.y
 	var depth := diver.position.y
 	climb.axes = Vector2.UP
-	swimmer.buttons = 1 << DemoActorInput.wire(&"movement_jump")
+	swimmer.buttons = 1 << LegacyActorInput.wire(&"movement_jump")
 	swimmer.axes = Vector2.UP
 	await _ticks(30)
 	assert_float(climber.position.y).is_greater(start_y + 0.5)
 	assert_float(diver.position.y).is_greater(depth + 0.4)
 	assert_float(diver.position.z).is_less(-0.4)
-	swimmer.buttons = 1 << DemoActorInput.wire(&"movement_crouch")
+	swimmer.buttons = 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(45)
 	assert_float(diver.position.y).is_less(depth)
 
@@ -200,13 +200,13 @@ func test_interact_sits_and_exits_without_seating_other_player(
 	await _ticks(20)
 	var entry_position := actor.position
 	actor.player_interaction_component.targeting.interactable = seat
-	source.pending.append(DemoActorInput.wire(&"interaction_use"))
+	source.pending.append(LegacyActorInput.wire(&"interaction_use"))
 	await _ticks(20)
 	assert_bool(actor.is_sitting and seat.is_occupied).is_true()
 	assert_int(actor.current_moving_state).is_equal(CogitoPlayerAdvanced.MovingState.SITTING)
 	assert_bool(other.is_sitting).is_false()
 	actor.player_interaction_component.targeting.interactable = seat
-	source.pending.append(DemoActorInput.wire(&"interaction_use"))
+	source.pending.append(LegacyActorInput.wire(&"interaction_use"))
 	await _ticks(30)
 	assert_bool(actor.is_sitting or seat.is_occupied).is_false()
 	assert_float(actor.position.distance_to(entry_position)).is_less(0.15)
@@ -229,9 +229,9 @@ func test_two_sources_and_local_presentation() -> void:
 	assert_bool(InputRouter.is_input_active(local)).is_true()
 	assert_object(local.inventory_data).is_not_same(remote.inventory_data)
 	one.axes = Vector2.UP
-	two.pending.append(DemoActorInput.wire(&"menu_toggle"))
-	two.pending.append(DemoActorInput.wire(&"inventory_open"))
-	two.pending.append(DemoActorInput.wire(&"quickslot_open_wheel"))
+	two.pending.append(LegacyActorInput.wire(&"menu_toggle"))
+	two.pending.append(LegacyActorInput.wire(&"inventory_open"))
+	two.pending.append(LegacyActorInput.wire(&"quickslot_open_wheel"))
 	var remote_start := remote.position
 	await _ticks(30)
 	assert_float(local.position.z).is_less(-0.5)
@@ -257,7 +257,7 @@ func test_menu_takeover_releases_held_and_discards_pending_edges() -> void:
 	press.pressed = true
 	actor.on_input(press)
 	await _ticks(2)
-	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_true()
+	assert_bool(actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))).is_true()
 	assert_bool(actor.player_interaction_component.wieldables.primary_action_held).is_true()
 	press.action = &"crouch"
 	actor.on_input(press)
@@ -299,8 +299,8 @@ func test_mouse_look_is_immediate_and_tap_is_ordered_in_one_command() -> void:
 	assert_that(actor.current_command.edges).is_equal(
 		PackedByteArray(
 			[
-				DemoActorInput.wire(&"input_primary"),
-				DemoActorInput.wire(&"input_primary") | ActorCommand.RELEASE
+				LegacyActorInput.wire(&"input_primary"),
+				LegacyActorInput.wire(&"input_primary") | ActorCommand.RELEASE
 			]
 		)
 	)
@@ -412,7 +412,7 @@ func test_demo_motor_commits_the_authored_body_once_per_tick() -> void:
 	var initial_commits := actor.motor.commit_count
 	source.axes = Vector2.UP
 	await _ticks(20)
-	source.buttons = 1 << DemoActorInput.wire(&"movement_jump")
+	source.buttons = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(2)
 	source.buttons = 0
 	await _ticks(80)

@@ -18,8 +18,8 @@ func supports(block: OwnerCheckpointSnapshot) -> bool:
 			in [
 				ContactSet.WIRE,
 				ContactSet.Grip.WIRE,
-				DemoCheckpointRecords.Profile.IMPULSE,
-				DemoCheckpointRecords.Profile.DISPLACEMENT.y
+				SimulationCapability.IMPULSE,
+				SimulationCapability.DISPLACEMENT.y
 			]
 		):
 			continue
@@ -65,12 +65,7 @@ func advance(command: ActorCommand, tick: int) -> void:
 	for key in current:
 		var payload: PackedByteArray = current[key].payload.duplicate()
 		var post := payload
-		if (
-			key.y
-			not in [
-				DemoCheckpointRecords.Profile.IMPULSE, DemoCheckpointRecords.Profile.DISPLACEMENT.y
-			]
-		):
+		if key.y not in [SimulationCapability.IMPULSE, SimulationCapability.DISPLACEMENT.y]:
 			post = steps[key.y].call(payload, command, tick)
 		current[key].payload = post
 		var history := _posts[key]

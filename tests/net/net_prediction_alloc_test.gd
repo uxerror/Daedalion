@@ -12,8 +12,8 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	_driver.walking = true
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	var command := ActorCommand.new()
 	command.move = Vector2.UP

@@ -71,8 +71,8 @@ func _tick(edge: int, delta := 1.0 / 60, held := 0, stale := false) -> void:
 	command.wield_generation = wield.generation - int(stale)
 	command.held = held
 	command.fire_intent = (
-		edge == DemoActorInput.wire(&"input_primary")
-		or command.is_held(DemoActorInput.wire(&"input_primary"))
+		edge == LegacyActorInput.wire(&"input_primary")
+		or command.is_held(LegacyActorInput.wire(&"input_primary"))
 	)
 	if edge >= 0:
 		command.add_edge(edge)

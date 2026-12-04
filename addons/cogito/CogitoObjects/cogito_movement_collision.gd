@@ -317,7 +317,7 @@ func _observe_ledge(v: Volumes, pose: Transform3D, s: MotorState, cmd: ActorComm
 					_lip_delta = target - v.world_from_room * s.ledge_target
 					s.ledge_target = v.world_from_room.affine_inverse() * target
 		return
-	if not cmd or not cmd.is_held(DemoActorInput.wire(&"movement_jump")) or s.posture_locked:
+	if not cmd or not cmd.is_held(LegacyActorInput.wire(&"movement_jump")) or s.posture_locked:
 		return
 	var swim := s.mode == MODE.SWIMMING
 	var takeoff := s.on_floor and s.mode in [MODE.IDLE, MODE.WALKING, MODE.SPRINTING]

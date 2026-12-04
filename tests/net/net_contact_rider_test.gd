@@ -172,7 +172,9 @@ func test_forced_push_correction_replays_private_body_and_actor_once() -> void:
 			continue
 		if prediction.newest - block.ack < 2 or server_world.pushes.applications == 0:
 			continue
-		var bad := DemoCheckpointRecords.codec().decode(DemoCheckpointRecords.codec().encode(block))
+		var bad := LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(block)
+		)
 		bad.state.transform.origin.x += 0.30
 		var solver := MotorReplayStep.new(
 			_owner.actor, prediction.solver.profile, prediction.solver.room._mask
@@ -215,20 +217,20 @@ func test_contact_set_cost_for_two_hundred_twelve_command_corrections(_timeout :
 	_server.player_world.mark_teleport(_client.local_player_id())
 	await _ticks(35)
 	var p := _owner.prediction
-	var checkpoint := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(p.baseline)
+	var checkpoint := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(p.baseline)
 	)
 	assert_int(checkpoint.records.size()).is_equal(4)
 	checkpoint.ack = p.newest
 	checkpoint.state = p.state.duplicate()
-	var bytes := DemoCheckpointRecords.codec().encode(checkpoint)
+	var bytes := LegacyCheckpointRecords.codec().encode(checkpoint)
 	for i in 12:
 		p.live(_owner.actor.neutral_command(p.newest + 1))
 	p.measure_replay = true
 	var elapsed := PackedInt64Array()
 	for i in 204:
 		var started := Time.get_ticks_usec()
-		p.queued = DemoCheckpointRecords.codec().decode(bytes)
+		p.queued = LegacyCheckpointRecords.codec().decode(bytes)
 		p.support_changed = true
 		p.begin_tick()
 		if i >= 4:

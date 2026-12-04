@@ -12,7 +12,7 @@ func test_hitscan_rate_empty_private_ammo_and_reload(_timeout := 20000) -> void:
 	_equip(rifle, true)
 	var wield := _server.player_world.avatar_for(_owner.local_player_id()).wield
 	assert_object(wield.stack).is_null()
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_float(item.charge_current).is_equal(3.0)
 	_equip(rifle)
 	assert_object(wield.stack).is_same(rifle)
@@ -26,24 +26,24 @@ func test_hitscan_rate_empty_private_ammo_and_reload(_timeout := 20000) -> void:
 	var target := _server.player_world.active_level().get_node("West")
 	target.get_node("Hitbox").got_hit.connect(func(who: Node3D): hits.append(who))
 	await _ticks(3)
-	_tick(DemoActorInput.wire(&"input_primary"), 0.01, 0, true)
+	_tick(LegacyActorInput.wire(&"input_primary"), 0.01, 0, true)
 	assert_array(hits).is_empty()
-	_tick(-1, 0.01, 1 << DemoActorInput.wire(&"input_secondary"))
+	_tick(-1, 0.01, 1 << LegacyActorInput.wire(&"input_secondary"))
 	assert_bool(observer.wield.aiming).is_true()
-	_tick(DemoActorInput.wire(&"input_primary"), 0.01, 0, true)
+	_tick(LegacyActorInput.wire(&"input_primary"), 0.01, 0, true)
 	assert_bool(observer.wield.aiming).is_true()
 	var hp: float = _actor.player_attributes.health.value_current
 	for i in 10:
-		_tick(DemoActorInput.wire(&"input_primary"), 0.01)
+		_tick(LegacyActorInput.wire(&"input_primary"), 0.01)
 	assert_int(hits.size()).is_equal(1)
 	assert_float(private_item.charge_current).is_equal(2.0)
 	for i in 50:
-		_tick(-1, 0.02, 1 << DemoActorInput.wire(&"input_primary"))
+		_tick(-1, 0.02, 1 << LegacyActorInput.wire(&"input_primary"))
 	assert_array(hits).contains_exactly([_actor, _actor, _actor])
 	assert_float(target.get_node("Health").value_current).is_equal(97.0)
 	assert_float(_actor.player_attributes.health.value_current).is_equal(hp)
 	assert_float(private_item.charge_current).is_zero()
-	_tick(DemoActorInput.wire(&"equipment_reload"))
+	_tick(LegacyActorInput.wire(&"equipment_reload"))
 	assert_bool(own.snapshot.reloading).is_true()
 	_tick(-1, wield.profile.reload_seconds * 0.5)
 	assert_int(ammo.quantity).is_equal(2)
@@ -53,7 +53,7 @@ func test_hitscan_rate_empty_private_ammo_and_reload(_timeout := 20000) -> void:
 	assert_bool(own.snapshot.reloading).is_false()
 	assert_int(ammo.quantity).is_equal(2)
 	_equip(rifle)
-	_tick(DemoActorInput.wire(&"equipment_reload"))
+	_tick(LegacyActorInput.wire(&"equipment_reload"))
 	_tick(-1, wield.profile.reload_seconds + 0.01)
 	assert_int(ammo.quantity).is_zero()
 	assert_float(private_item.charge_current).is_equal(100.0)
@@ -68,25 +68,25 @@ func test_melee_guards_light_and_consumable_are_actor_relative(_timeout := 20000
 	await _ticks(3)
 	var target := _server.player_world.active_level().get_node("West/Health")
 	_actor.network_input_blocked = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	_actor.network_input_blocked = false
 	_actor.is_sitting = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	_actor.is_sitting = false
 	_actor.is_showing_ui = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	_actor.is_showing_ui = false
 	_actor.is_dead = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	_actor.is_dead = false
 	_actor.player_interaction_component.carrying.carried_object = target.get_parent()
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	_actor.player_interaction_component.carrying.carried_object = null
 	assert_float(target.value_current).is_equal(100.0)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_float(target.value_current).is_equal(97.0)
 	_equip(light)
-	_tick(DemoActorInput.wire(&"input_primary"), 5.0)
+	_tick(LegacyActorInput.wire(&"input_primary"), 5.0)
 	var observer := _other.player_world.avatar_for(_owner.local_player_id())
 	assert_bool(observer.wield.light_on).is_true()
 	_tick(-1, 1)
@@ -96,7 +96,7 @@ func test_melee_guards_light_and_consumable_are_actor_relative(_timeout := 20000
 	var untouched: float = other.player_attributes.health.value_max
 	_actor.player_attributes.health.value_current = 20.0
 	_equip(drink)
-	_tick(DemoActorInput.wire(&"input_primary"), 5.0)
+	_tick(LegacyActorInput.wire(&"input_primary"), 5.0)
 	assert_float(_actor.player_attributes.health.value_max).is_equal(previous_max + 50)
 	assert_float(_owner.local_player().player_attributes.health.value_max).is_equal(
 		previous_max + 50
@@ -130,7 +130,7 @@ func test_projectiles_are_cosmetic_on_replica_and_pickups_are_unique(_timeout :=
 	_equip(darts)
 	await _ticks(3)
 	for i in 2:
-		_tick(DemoActorInput.wire(&"input_primary"), 5.0)
+		_tick(LegacyActorInput.wire(&"input_primary"), 5.0)
 		if i == 0:
 			var late := _observer(4)
 			assert_int(late.player_world.projectiles._flights.size()).is_equal(1)
@@ -153,7 +153,7 @@ func test_projectiles_are_cosmetic_on_replica_and_pickups_are_unique(_timeout :=
 			var heading: Vector3 = shots._flights[id].row.velocity.normalized()
 			forward.append(-visual.global_basis.z.normalized().dot(heading))
 	)
-	_tick(DemoActorInput.wire(&"input_primary"), 5.0)
+	_tick(LegacyActorInput.wire(&"input_primary"), 5.0)
 	await _ticks(12)
 	assert_array(hits).contains_exactly([_actor, _actor, _actor])
 	# Offline the foam bullet takes Bullet_Point's basis: its length points along the shot.
@@ -188,16 +188,16 @@ func test_pistol_ammo_quickslot_and_predicted_rejection(_timeout := 15000) -> vo
 	var remote := _owner.player_world.avatar_for(_owner.local_player_id()).wield
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence + 1
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	cmd.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(cmd, 1.0)
 	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
-		DemoActorInput.wire(&"input_primary"), cmd.sequence
+		LegacyActorInput.wire(&"input_primary"), cmd.sequence
 	)
 	assert_bool(remote.feedback.pending.has(key)).is_true()
 	assert_float(local_item.charge_current).is_equal(3.0)
 	_actor.network_input_blocked = true
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_bool(remote.feedback.pending.has(key)).is_false()
 	assert_bool(remote._view.animation.is_playing()).is_false()
 	assert_float(pistol.inventory_item.charge_current).is_equal(3.0)
@@ -216,7 +216,7 @@ func test_rifle_activates_mp2_button_with_shooter_on_authority(_timeout := 15000
 	button.global_position = aim.origin - aim.basis.z * 1.5
 	# Let this test placement enter the entire accepted view window.
 	await _ticks(14)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_bool(button.has_been_used).is_true()
 	var observed := _other.player_world.active_level().get_node("Button") as CogitoButton
 	assert_bool(observed.has_been_used).is_true()
@@ -231,7 +231,7 @@ func test_poison_dart_applies_element_only_to_authoritative_target(_timeout := 1
 	var replica := _other.player_world.active_level().get_node("West") as CogitoStaticInteractable
 	_equip(_grant("Dart_Poison"))
 	await _ticks(2)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	await _ticks(9)
 	assert_float(target.get_node("Health").value_current).is_equal(100.0)
 	assert_bool(target.cogito_properties.is_poisoned).is_true()
@@ -270,12 +270,12 @@ func test_rifle_draws_laser_ray_for_owner_and_observers(_timeout := 15000) -> vo
 	var remote := _owner.player_world.avatar_for(id).wield
 	var cmd := ActorCommand.new()
 	cmd.sequence = _sequence + 1
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	cmd.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(cmd, 1.0)
 	# Offline the rifle draws its laser_ray_prefab from the muzzle on every shot.
 	assert_int(_rays(_owner).size()).is_equal(1)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	await _ticks(2)
 	assert_int(_rays(_other).size()).is_equal(1)
 	# The shooter keeps its predicted ray and gets no second one from the server.
@@ -313,11 +313,11 @@ func test_accepted_top_up_plays_spatial_sound_once(
 	var remote := _owner.player_world.avatar_for(_owner.local_player_id()).wield
 	var command := ActorCommand.new()
 	command.sequence = _sequence + 1
-	command.add_edge(DemoActorInput.wire(&"equipment_reload"))
+	command.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 	command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(command, 1.0)
 	assert_int(sounds.size()).is_equal(1)
-	_tick(DemoActorInput.wire(&"equipment_reload"))
+	_tick(LegacyActorInput.wire(&"equipment_reload"))
 	command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
 	remote.predict(command, 1.0)
 	var expected := []
@@ -380,13 +380,13 @@ func test_ineligible_reload_is_silent_and_server_rejection_stops_tentative_clip(
 		var command := ActorCommand.new()
 		command.sequence = _sequence + 1
 		command.wield_generation = _owner.player_world.inventory.local.snapshot.generation
-		command.add_edge(DemoActorInput.wire(&"equipment_reload"))
+		command.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 		remote.predict(command, 5.0)
 		var previewing: bool = (
 			remote._view.animation.current_animation == remote.profile.reload_clip
 		)
 		assert_bool(previewing).is_equal(attempt == 2)
-		_tick(DemoActorInput.wire(&"equipment_reload"))
+		_tick(LegacyActorInput.wire(&"equipment_reload"))
 		assert_bool(_owner.player_world.inventory.local.snapshot.reloading).is_false()
 	assert_array(events).contains_exactly([&"reload"])
 	assert_bool(remote._view.animation.is_playing()).is_false()
@@ -401,7 +401,7 @@ func test_reload_interrupting_equip_shows_the_pistol_mesh() -> void:
 	var mesh := wield._view.model.get_node("ToyPistol_mesh") as Node3D
 	wield._view.animation.advance(0.04)
 	assert_bool(mesh.visible).is_false()
-	_tick(DemoActorInput.wire(&"equipment_cycle_ammo"))
+	_tick(LegacyActorInput.wire(&"equipment_cycle_ammo"))
 	wield._view.animation.advance(0.01)
 	assert_str(wield._view.animation.current_animation).is_equal(wield.profile.reload_clip)
 	assert_bool(mesh.visible).is_true()
@@ -435,7 +435,7 @@ func test_observer_hand_follows_equip_switch_and_holster() -> void:
 			if event == &"fire":
 				shots.append(point)
 	)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	assert_array(shots).contains_exactly([muzzle.global_position])
 	_equip(lamp)
 	assert_bool(barrel.is_visible_in_tree()).is_false()
@@ -445,7 +445,7 @@ func test_observer_hand_follows_equip_switch_and_holster() -> void:
 	var lens := hand.find_child("CSGCylinder3D3", true, false) as CSGShape3D
 	assert_bool(lens.is_visible_in_tree()).is_true()
 	assert_bool(lens.use_collision).is_false()
-	_tick(DemoActorInput.wire(&"input_primary"), 5)
+	_tick(LegacyActorInput.wire(&"input_primary"), 5)
 	assert_bool(light.is_visible_in_tree()).is_true()
 	_equip(axe)
 	assert_bool(light.is_visible_in_tree()).is_false()

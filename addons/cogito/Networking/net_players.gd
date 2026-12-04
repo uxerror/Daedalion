@@ -119,7 +119,7 @@ func _ready() -> void:
 	interactions.world = world
 	add_child(interactions)
 	_session = get_parent()
-	_reader = DemoCheckpointRecords.for_profile(_session.game_profile).reader()
+	_reader = LegacyCheckpointRecords.for_profile(_session.game_profile).reader()
 	process_physics_priority = 100
 	if _secondary:
 		_session.left.connect(_remove)

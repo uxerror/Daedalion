@@ -27,7 +27,7 @@ var room: Collision
 var profile: LegacyLocomotionSettings
 var contacts: Collision.Contact
 var scripted_displacement := PackedByteArray()
-var impulses := DemoCheckpointRecords.Impulses.new()
+var impulses := ExternalImpulseHistory.new()
 var dynamic_support := false
 var handoff_support := false
 var handoff_velocity := Vector3.ZERO
@@ -154,7 +154,7 @@ func follow_motion(
 ) -> void:
 	var world: Node = actor.player_interaction_component.network_interactions.world
 	if motion and world.supports.get(motion.key) == motion:
-		scripted_displacement = DemoCheckpointRecords.Displacement.capture(
+		scripted_displacement = ScriptedDisplacementState.capture(
 			motion, actor.global_position, first, last
 		)
 
@@ -210,13 +210,13 @@ func capture_checkpoint(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnaps
 	block.state.cast_blocked = _committed_clearance
 	impulses.record(block.records, 1, block.life)
 	if not scripted_displacement.is_empty():
-		block.records[DemoCheckpointRecords.Profile.DISPLACEMENT] = {
+		block.records[SimulationCapability.DISPLACEMENT] = {
 			"life": block.life, "payload": scripted_displacement
 		}
 	block.teleported = _teleported
 	block.input_blocked = actor.network_input_blocked
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
-	var adapter := DemoLocomotionRecord.tuning(block)
+	var adapter := LegacyLocomotionRecord.tuning(block)
 	if stamina:
 		adapter.stamina_locked = stamina.is_locked
 		adapter.use_floor_slope_for_run_exhaustion = stamina.use_floor_slope_for_run_exhaustion
@@ -231,7 +231,7 @@ func capture_checkpoint(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnaps
 	else:
 		adapter.stamina_locked = false
 		adapter.use_floor_slope_for_run_exhaustion = false
-		for key: String in DemoLocomotionRecord.ADAPTER_TUNING:
+		for key: String in LegacyLocomotionRecord.ADAPTER_TUNING:
 			adapter.set(key, 0.0)
 
 
@@ -296,7 +296,7 @@ func integrate_authority(actor: CogitoPlayerAdvanced, dt: float) -> void:
 			scripted_displacement.clear()
 		else:
 			s.requested_velocity += (
-				DemoCheckpointRecords.Displacement.displacement(
+				ScriptedDisplacementState.displacement(
 					scripted_displacement, world, world.support_tick, s.support_key
 				)
 				/ dt

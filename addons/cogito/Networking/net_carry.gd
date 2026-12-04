@@ -242,9 +242,9 @@ func sample(command: ActorCommand) -> void:
 		# A physical break may outlast private flight while the acknowledgement travels.
 		_release_sequence = command.sequence
 	if attached or preview:
-		if command.is_held(DemoActorInput.wire(&"input_primary")):
+		if command.is_held(LegacyActorInput.wire(&"input_primary")):
 			_throw_held = true
-		if DemoActorInput.wire(&"input_primary") in command.edges:
+		if LegacyActorInput.wire(&"input_primary") in command.edges:
 			primary_pressed(command.sequence)
 	filter_trigger(command)
 	if attached and command.has_control and (_release >= 0 or _motion != Vector2.ZERO):
@@ -281,7 +281,7 @@ func primary_pressed(sequence: int) -> void:
 func filter_trigger(command: ActorCommand) -> void:
 	if not _throw_held and command.sequence != _throw_sequence:
 		return
-	var primary := DemoActorInput.wire(&"input_primary")
+	var primary := LegacyActorInput.wire(&"input_primary")
 	_throw_held = command.is_held(primary)
 	command.held &= ~(1 << primary)
 	var filtered := PackedByteArray()

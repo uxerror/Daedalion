@@ -132,7 +132,7 @@ func request(
 			if (
 				not volume.lost_ledge
 				and (
-					cmd.is_held(DemoActorInput.wire(&"movement_jump"))
+					cmd.is_held(LegacyActorInput.wire(&"movement_jump"))
 					or s.ledge_stage != STAGE.RISE
 				)
 			):
@@ -282,8 +282,8 @@ func _leave_swim(s: MotorState, p: LegacyLocomotionSettings) -> void:
 func _swim(
 	s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand, aim: Basis, dt: float
 ) -> void:
-	var rise := cmd.is_held(DemoActorInput.wire(&"movement_jump"))
-	var dive := cmd.is_held(DemoActorInput.wire(&"movement_crouch"))
+	var rise := cmd.is_held(LegacyActorInput.wire(&"movement_jump"))
+	var dive := cmd.is_held(LegacyActorInput.wire(&"movement_crouch"))
 	if rise and cmd.move != Vector2.ZERO and not s.posture_locked:
 		s.direction = MotorStepRule.heading(s.body_basis, cmd.move)
 	var heading := SwimRule.heading(aim, cmd.move, rise, dive, s.on_floor, s.submerged)
@@ -305,13 +305,13 @@ func _climb(
 	dt: float
 ) -> void:
 	s.direction = LadderClimbRule.heading(s.body_basis, aim, cmd.move)
-	var sprint := p.can_sprint_on_ladder and cmd.is_held(DemoActorInput.wire(&"movement_sprint"))
+	var sprint := p.can_sprint_on_ladder and cmd.is_held(LegacyActorInput.wire(&"movement_sprint"))
 	var speed := LadderClimbRule.speed(
 		cmd.move, sprint, s.stamina, p.ladder_speed, p.ladder_sprint_speed
 	)
 	s.main_velocity = s.direction * speed * s.speed_multiplier
 	if (
-		cmd.is_held(DemoActorInput.wire(&"movement_jump"))
+		cmd.is_held(LegacyActorInput.wire(&"movement_jump"))
 		and LadderClimbRule.jumping(s.body_basis, cmd.move, outward)
 	):
 		_takeoff(s, p, cmd, dt)
@@ -331,7 +331,7 @@ func _posture(s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand) -> 
 	if s.posture_locked:
 		return
 	s.try_crouch = MotorPostureRule.latch(
-		s.try_crouch, cmd.toggle_crouch, cmd.is_held(DemoActorInput.wire(&"movement_crouch"))
+		s.try_crouch, cmd.toggle_crouch, cmd.is_held(LegacyActorInput.wire(&"movement_crouch"))
 	)
 	var crouch := MotorPostureRule.crouch_requested(s.try_crouch, s.cast_blocked)
 	if crouch and s.posture != POSTURE.CROUCHING:
@@ -364,7 +364,7 @@ func _start_slide(s: MotorState, p: LegacyLocomotionSettings) -> void:
 
 func _takeoff(s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand, dt: float) -> void:
 	if (
-		not cmd.is_held(DemoActorInput.wire(&"movement_jump"))
+		not cmd.is_held(LegacyActorInput.wire(&"movement_jump"))
 		or (not s.jump_stopped and not s.on_ladder)
 	):
 		return
@@ -392,7 +392,7 @@ func _takeoff(s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand, dt:
 		LegacyGroundRule.sprint_takeoff(s, p, dt, s)
 		s.jump_target_speed = s.bunny_hop_speed
 	s.main_velocity += MotorStepRule.platform_takeoff(s.support_velocity, p.platform_on_leave)
-	s.was_sprinting = cmd.is_held(DemoActorInput.wire(&"movement_sprint"))
+	s.was_sprinting = cmd.is_held(LegacyActorInput.wire(&"movement_sprint"))
 	s.was_jumping = true
 	s.was_in_air = true
 	s.is_jumping_started = true
@@ -498,7 +498,7 @@ func _air(s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand, dt: flo
 	MotorStepRule.finish_air(
 		s,
 		s.on_ceiling,
-		cmd.is_held(DemoActorInput.wire(&"movement_sprint")),
+		cmd.is_held(LegacyActorInput.wire(&"movement_sprint")),
 		p.sprinting_speed,
 		dt,
 		s
@@ -545,7 +545,7 @@ func _ground(s: MotorState, p: LegacyLocomotionSettings, cmd: ActorCommand, dt: 
 		s.standing_shape = false
 		s.crouching_shape = true
 		return
-	var sprint := cmd.is_held(DemoActorInput.wire(&"movement_sprint"))
+	var sprint := cmd.is_held(LegacyActorInput.wire(&"movement_sprint"))
 	var crouched := s.posture == POSTURE.CROUCHING
 	if (
 		s.was_sliding
@@ -656,7 +656,7 @@ func _process_on_ladder(_delta):
 		input_dir,
 		(
 			_rig.can_sprint_on_ladder
-			and _rig.current_command.is_held(DemoActorInput.wire(&"movement_sprint"))
+			and _rig.current_command.is_held(LegacyActorInput.wire(&"movement_sprint"))
 		),
 		_rig.stamina_attribute.value_current if _rig.stamina_attribute else 0.0,
 		_rig.ladder_speed,
@@ -667,7 +667,7 @@ func _process_on_ladder(_delta):
 	)
 	_rig.main_velocity = _rig.direction * climb_speed * _rig.get_element_speed_multiplier()
 
-	if _rig.current_command.is_held(DemoActorInput.wire(&"movement_jump")):
+	if _rig.current_command.is_held(LegacyActorInput.wire(&"movement_jump")):
 		if LadderClimbRule.jumping(_rig.body.global_basis, input_dir, _rig.ladder_direction):
 			if not _rig._can_jump():
 				return
@@ -710,7 +710,7 @@ func integrate_swim(delta: float) -> void:
 	_handle_water_physics(delta)
 
 	if (
-		_rig.current_command.is_held(DemoActorInput.wire(&"movement_jump"))
+		_rig.current_command.is_held(LegacyActorInput.wire(&"movement_jump"))
 		and _rig._is_ledge_climbable()
 	):
 		_rig.state_chart.send_event("ledge_climb")
@@ -719,8 +719,8 @@ func integrate_swim(delta: float) -> void:
 func _handle_water_physics(delta) -> void:
 	_rig.input_direction = _rig.current_command.move
 
-	var rise := _rig.current_command.is_held(DemoActorInput.wire(&"movement_jump"))
-	var dive := _rig.current_command.is_held(DemoActorInput.wire(&"movement_crouch"))
+	var rise := _rig.current_command.is_held(LegacyActorInput.wire(&"movement_jump"))
+	var dive := _rig.current_command.is_held(LegacyActorInput.wire(&"movement_crouch"))
 	var grounded := _rig.movement_grounded()
 	var heading := SwimRule.heading(
 		_rig.get_aim_transform().basis,
@@ -767,7 +767,7 @@ func integrate_ledge(delta: float) -> void:
 	_rig._handle_swim_under_water_sounds()
 
 	if (
-		not _rig.current_command.is_held(DemoActorInput.wire(&"movement_jump"))
+		not _rig.current_command.is_held(LegacyActorInput.wire(&"movement_jump"))
 		and not _rig.is_in_ledge_climbing_middle_stage
 	):
 		_rig.state_chart.send_event("idle")

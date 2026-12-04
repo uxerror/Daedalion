@@ -208,7 +208,7 @@ func integrate(tick: int, rate: int, block: OwnerCheckpointSnapshot = null) -> v
 		var previous := state.pose
 		var impulse := Vector3.ZERO
 		if block and not block.records.is_empty():
-			impulse = DemoCheckpointRecords.Impulses.replay(block.records, key, tick)
+			impulse = ExternalImpulseHistory.replay(block.records, key, tick)
 		if (
 			not state.frozen
 			and (not state.sleeping or carry != Vector3.ZERO or impulse != Vector3.ZERO)

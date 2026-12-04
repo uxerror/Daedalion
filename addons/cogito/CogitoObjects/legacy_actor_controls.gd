@@ -1,10 +1,10 @@
-class_name DemoActorControls
+class_name LegacyActorControls
 extends ActorCommandSampler
 ## Applies sampled device input to the authored look rig, carry and HUD.
 
 
 func _init() -> void:
-	super(DemoActorInput.layout())
+	super(LegacyActorInput.layout())
 
 
 func on_input(actor: CogitoPlayerAdvanced, event: InputEvent) -> void:

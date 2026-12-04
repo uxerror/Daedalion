@@ -1,4 +1,4 @@
-class_name DemoActorInput
+class_name LegacyActorInput
 extends RefCounted
 ## Command layout for the 1.x demo rig until it is assembled in a WorldContext.
 static var _profile: ResolvedProfile

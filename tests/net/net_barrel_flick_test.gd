@@ -29,7 +29,7 @@ func test_rendering_a_mouse_flick_between_commands_keeps_the_barrel_at_its_physi
 	client.bodies.present(client.world.clock.displayed)
 	assert_int(client.carry.attachment_token(_owner.actor)).is_greater(0)
 	var shown := client.bodies.displayed_rigid_pose(id)
-	var mouse := DemoActorControls.new()
+	var mouse := LegacyActorControls.new()
 	var event := InputEventMouseMotion.new()
 	event.relative.x = -45.0 / _owner.actor.mouse_sens
 	mouse.on_input(_owner.actor, event)
@@ -42,7 +42,7 @@ func test_rendering_a_mouse_flick_between_commands_keeps_the_barrel_at_its_physi
 
 
 func test_mouse_look_phase_survives_redundancy_and_command_pool_reuse() -> void:
-	var mouse := DemoActorControls.new()
+	var mouse := LegacyActorControls.new()
 	InputRouter.push(_owner.actor.on_input)
 	var event := InputEventMouseMotion.new()
 	event.relative.x = 100

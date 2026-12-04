@@ -20,12 +20,12 @@ class ThrowInput:
 	func sample(node: Node, sequence: int) -> ActorCommand:
 		var cmd := super.sample(node, sequence)
 		if held:
-			cmd.held = 1 << DemoActorInput.wire(&"input_primary")
+			cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 		if pressed:
 			pressed = false
 			issued = sequence
-			cmd.add_edge(DemoActorInput.wire(&"input_primary"))
-			cmd.held = 1 << DemoActorInput.wire(&"input_primary")
+			cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
+			cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 		return cmd
 
 
@@ -333,9 +333,9 @@ func test_live_throw_under_duplicated_inputs_and_lost_poses() -> void:
 	_network[2].configure(1, 1, {"loss": 1.0})
 	driver.pressed = true
 	await _ticks(1)
-	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
+	assert_bool(actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))).is_false()
 	assert_int(driver.issued).is_greater_equal(0)
-	assert_bool(DemoActorInput.wire(&"input_primary") in actor.current_command.edges).is_false()
+	assert_bool(LegacyActorInput.wire(&"input_primary") in actor.current_command.edges).is_false()
 	await _ticks(8)
 	_network[2].configure(1, 1, {"loss": 0.0, "dup": 1.0})
 	await _ticks(16)
@@ -384,7 +384,7 @@ func test_granted_rigid_body_is_in_private_contact_checkpoint() -> void:
 	var box: RigidBody3D = _level_root.get_node("CarryBox")
 	var handle: int = box.get_meta(&"cogito_contact").key
 	var rows := avatar.contact_set.records(_server.player_world._tick)
-	assert_bool(rows.has(Vector2i(handle, DemoCheckpointRecords.Profile.CONTACT))).is_true()
+	assert_bool(rows.has(Vector2i(handle, SimulationCapability.CONTACT))).is_true()
 
 
 func test_release_with_all_command_batches_held_waits_for_the_bound_command() -> void:
@@ -418,9 +418,9 @@ func test_expired_release_and_held_primary_after_grant_loss() -> void:
 	carry.release(2)
 	_pump()
 	await _ticks(3)
-	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
+	assert_bool(actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))).is_false()
 	(
-		assert_bool(_actor(_a).current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		assert_bool(_actor(_a).current_command.is_held(LegacyActorInput.wire(&"input_primary")))
 		. is_false()
 	)
 	await _stage("carry")

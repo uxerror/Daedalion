@@ -32,7 +32,7 @@ var body_stamp := -1.0
 var shots := []
 var actions := PackedStringArray()
 var view_blocker := ""
-var _mouse := DemoActorControls.new()
+var _mouse := LegacyActorControls.new()
 var _previous_yaw := 0.0
 var _gui_frames: Array
 var _gui_tick := -1
@@ -83,16 +83,16 @@ func sample(node: Node, seq: int) -> ActorCommand:
 		(route.begins_with("throw_") and ticks == 100)
 		or (route == "flick_release" and ticks == 450)
 	):
-		cmd.add_edge(DemoActorInput.wire(&"input_primary"))
-		cmd.held = 1 << DemoActorInput.wire(&"input_primary")
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
+		cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 	var action := "walk" if cmd.move != Vector2.ZERO else "idle"
 	if ticks == 25 and not shooter:
 		action = "grab"
-	elif cmd.is_held(DemoActorInput.wire(&"movement_crouch")):
+	elif cmd.is_held(LegacyActorInput.wire(&"movement_crouch")):
 		action = "crouch"
-	elif DemoActorInput.wire(&"input_primary") in cmd.edges:
+	elif LegacyActorInput.wire(&"input_primary") in cmd.edges:
 		action = "fire" if shooter else "throw"
-	elif DemoActorInput.wire(&"equipment_reload") in cmd.edges:
+	elif LegacyActorInput.wire(&"equipment_reload") in cmd.edges:
 		action = "reload"
 	phases.append(_phase(cmd))
 	_previous_yaw = cmd.yaw
@@ -180,7 +180,7 @@ func _phase(cmd: ActorCommand) -> String:
 		phase = "wall"
 	elif ticks < 48:
 		phase = "pickup"
-	elif cmd.is_held(DemoActorInput.wire(&"movement_crouch")):
+	elif cmd.is_held(LegacyActorInput.wire(&"movement_crouch")):
 		phase = "crouch"
 	elif route.begins_with("flick") and ticks >= 216 and ticks < 236:
 		phase = "pitch"
@@ -206,10 +206,10 @@ func _carry(cmd: ActorCommand) -> void:
 	if (ticks >= 48 and ticks < 137) or (ticks >= 180 and ticks < 213):
 		cmd.move = Vector2.UP
 	if ticks >= 94 and ticks < 128:
-		cmd.held = 1 << DemoActorInput.wire(&"movement_crouch")
+		cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 	if ticks == 300:
-		cmd.add_edge(DemoActorInput.wire(&"input_primary"))
-		cmd.held = 1 << DemoActorInput.wire(&"input_primary")
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
+		cmd.held = 1 << LegacyActorInput.wire(&"input_primary")
 
 
 func _shield(actor: CogitoPlayer, cmd: ActorCommand) -> void:
@@ -265,6 +265,6 @@ func _shoot(actor: CogitoPlayer, cmd: ActorCommand) -> void:
 				"aim_point": [viewed_point.x, viewed_point.y, viewed_point.z]
 			}
 		)
-		cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+		cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	if ticks in [355, 366]:
-		cmd.add_edge(DemoActorInput.wire(&"equipment_reload"))
+		cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))

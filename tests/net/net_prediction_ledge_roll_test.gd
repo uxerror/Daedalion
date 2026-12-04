@@ -21,7 +21,7 @@ func _bank() -> void:
 func _approach() -> void:
 	_driver.walking = true
 	await _ticks(17)
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 
 
 func test_air_capture_and_replay_crouched_middle_after_push() -> void:
@@ -96,7 +96,7 @@ func test_release_on_first_rise_tick_and_capture_on_grounded_jump() -> void:
 	await _ticks(12)
 	var start := _owner.actor.position
 	_driver.walking = true
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	var seq := _owner.prediction.newest
 	assert_int(_owner.prediction.state.mode).is_equal(MODE.LEDGE_CLIMBING)
@@ -127,7 +127,7 @@ func test_static_ledge_starts_moving_during_rise(
 	await _ticks(12)
 	_network[2].configure(1, 1, {"delay_ms": 80})
 	_driver.walking = true
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(5)
 	var actor := _authority.actor
 	assert_int(actor.current_moving_state).is_equal(MODE.LEDGE_CLIMBING)

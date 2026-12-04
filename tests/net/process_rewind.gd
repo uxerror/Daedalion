@@ -19,7 +19,7 @@ func aim(actor: CogitoPlayer, command: ActorCommand) -> void:
 	command.move.x = 0.35 if lane_ticks % 6 < 3 else -0.35
 	lane_ticks += 1
 	if pvp_fire:
-		command.add_edge(DemoActorInput.wire(&"input_primary"))
+		command.add_edge(LegacyActorInput.wire(&"input_primary"))
 		pvp_fire = false
 
 

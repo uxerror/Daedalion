@@ -202,7 +202,7 @@ func test_policy_and_duplicate_at_commit(
 	var ammo: float = rifle.inventory_item.charge_current
 	var records: Array[Dictionary] = []
 	room.combat.shot_resolved.connect(records.append)
-	_tick(DemoActorInput.wire(&"input_primary"))
+	_tick(LegacyActorInput.wire(&"input_primary"))
 	shooter.wield.tick(1.0)
 	assert_int(records.size()).is_equal(1)
 	assert_str(records[0].outcome).is_equal("damaged" if friendly else "protected")

@@ -33,7 +33,7 @@ func observe(lane: String, tick: int, actor: CogitoPlayerAdvanced) -> bool:
 		MotorStepRule.finish_air(
 			state,
 			actor.is_on_ceiling(),
-			cmd.is_held(DemoActorInput.wire(&"movement_sprint")),
+			cmd.is_held(LegacyActorInput.wire(&"movement_sprint")),
 			profile.sprinting_speed,
 			DT,
 			state

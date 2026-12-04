@@ -196,7 +196,7 @@ func test_concurrent_entries_grace_restore_and_old_packets() -> void:
 	assert_int(arrived.generation).is_greater(old_block.generation)
 	assert_int(arrived.binding).is_not_equal(old_block.binding)
 	var stale: Dictionary = new_view.timeline.latest().duplicate()
-	stale.owner_state = DemoCheckpointRecords.codec().encode(old_block)
+	stale.owner_state = LegacyCheckpointRecords.codec().encode(old_block)
 	client_dest._receive_pose(b.local_player_id(), arrived.life, stale)
 	assert_object(new_view.latest_owner_baseline()).is_same(arrived)
 	var actor: CogitoPlayer = dest.avatar_for(a.local_player_id()).actor
@@ -795,7 +795,7 @@ func test_unmatched_destination_seat_and_old_room_owner_pose() -> void:
 	var old_view := client.player_world.avatar_for(id)
 	var old := old_view.latest_owner_baseline()
 	var frame := old_view.timeline.latest().duplicate()
-	frame.owner_state = DemoCheckpointRecords.codec().encode(old)
+	frame.owner_state = LegacyCheckpointRecords.codec().encode(old)
 	assert_bool(old_view.prediction.active).is_true()
 	var seat: CogitoVehicle = source.active_level().get_node("Cart")
 	seat.set_meta(CogitoPersistentId.META_KEY, "level:WestOnly")

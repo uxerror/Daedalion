@@ -96,7 +96,7 @@ func _independent_body(
 	spring.restore(row.payload)
 	var result := Body.new()
 	result.decode(
-		block.records[Vector2i(handle, DemoCheckpointRecords.Profile.CONTACT)].payload.slice(0, 101)
+		block.records[Vector2i(handle, SimulationCapability.CONTACT)].payload.slice(0, 101)
 	)
 	var prop := component.get_parent() as RigidBody3D
 	var drag := (
@@ -151,9 +151,11 @@ func test_equipped_rifle_stays_silent_after_throw_while_primary_remains_down() -
 	await _ticks(22)
 	assert_array(throws).has_size(1)
 	assert_bool(actor.player_interaction_component.carrying.is_carrying).is_false()
-	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
+	assert_bool(actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))).is_false()
 	(
-		assert_bool(_authority.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		assert_bool(
+			_authority.actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))
+		)
 		. is_false()
 	)
 	assert_int(_shots).is_zero()

@@ -1,3 +1,4 @@
+class_name ExternalImpulseHistory
 extends RefCounted
 ## One target's authoritative impulses. The record lifetime is the target's lifetime.
 

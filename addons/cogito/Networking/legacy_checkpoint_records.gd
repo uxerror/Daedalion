@@ -1,4 +1,4 @@
-class_name DemoCheckpointRecords
+class_name LegacyCheckpointRecords
 extends RefCounted
 
 const SeatMotion := preload("net_seat_motion.gd")
@@ -13,7 +13,7 @@ static var _codec: OwnerCheckpointCodec
 
 static func codec() -> OwnerCheckpointCodec:
 	if _codec == null:
-		_codec = for_profile(DemoActorInput.layout())
+		_codec = for_profile(LegacyActorInput.layout())
 	return _codec
 
 

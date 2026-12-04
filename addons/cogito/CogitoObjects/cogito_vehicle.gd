@@ -54,16 +54,16 @@ func handle_input(delta):
 	if player_node is CogitoPlayerAdvanced:
 		held = player_node.current_command.held
 	elif player_node.is_local_presentation:
-		var layout := DemoActorInput.layout()
+		var layout := LegacyActorInput.layout()
 		held = ActorCommandSampler.sample_buttons(layout, layout.action_context_masks[&"actor"])
 	var axes := Vector2.ZERO
-	if held & (1 << DemoActorInput.wire(&"movement_forward")):
+	if held & (1 << LegacyActorInput.wire(&"movement_forward")):
 		axes.y = -1
-	elif held & (1 << DemoActorInput.wire(&"movement_backward")):
+	elif held & (1 << LegacyActorInput.wire(&"movement_backward")):
 		axes.y = 1
-	if held & (1 << DemoActorInput.wire(&"movement_left")):
+	if held & (1 << LegacyActorInput.wire(&"movement_left")):
 		axes.x = -1
-	elif held & (1 << DemoActorInput.wire(&"movement_right")):
+	elif held & (1 << LegacyActorInput.wire(&"movement_right")):
 		axes.x = 1
 	var state := drive_state(drive_target())
 	state.steer(axes, move_speed, rotation_speed, delta)

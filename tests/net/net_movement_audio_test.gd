@@ -147,7 +147,7 @@ func _walk_and_jump(listen: bool) -> void:
 		assert_object(ear.feet.stream).is_same(ear.feet.generic_fallback_footstep_profile)
 		assert_int(ear.jumps).is_zero()
 	driver.move = Vector2.ZERO
-	driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(6)
 	driver.held = 0
 	await _ticks(120)

@@ -225,11 +225,11 @@ func _correct_drive(driver: CogitoPlayerAdvanced, replica: CogitoVehicle) -> voi
 		var block := predictor.queued
 		if not block or predictor.newest <= block.ack:
 			continue
-		var update := DemoCheckpointRecords.codec().decode(
-			DemoCheckpointRecords.codec().encode(block)
+		var update := LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(block)
 		)
-		var key := DemoCheckpointRecords.SeatMotion.KEY
-		var seat := DemoCheckpointRecords.SeatMotion.new()
+		var key := SeatMotionState.KEY
+		var seat := SeatMotionState.new()
 		seat.read(update.records[key].payload)
 		seat.drive.pose.origin.x += 0.30
 		update.records[key].payload = seat.encode()
@@ -383,9 +383,9 @@ func test_custom_observed_vehicle_keeps_its_own_motion() -> void:
 	for branch: Facade in [_server, _a, _b]:
 		var room := branch.player_world
 		var car := room.active_level().get_node("Vehicle") as CogitoVehicle
-		for rule: DemoCheckpointRecords.Profile in room.world.entities.simulation.capabilities(car):
+		for rule: SimulationCapability in room.world.entities.simulation.capabilities(car):
 			if rule.capability == &"motion":
-				rule.simulation = DemoCheckpointRecords.Profile.Simulation.OBSERVED
+				rule.simulation = SimulationCapability.Simulation.OBSERVED
 	var vehicle := _level_root.get_node("Vehicle") as CogitoVehicle
 	var initial := vehicle.global_transform
 	_use(_a, "Vehicle/BasicInteraction")

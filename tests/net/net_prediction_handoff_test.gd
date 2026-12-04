@@ -58,8 +58,8 @@ func test_large_replay_on_rigid_footing_preserves_the_visible_eye() -> void:
 	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(4)
 	var eye := actor.camera.global_position
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	block.state.copy_from(prediction.state)
 	block.state.transform.origin.x += 0.65
@@ -112,8 +112,8 @@ func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() 
 	var rig: Node3D = actor.get_node("Rig")
 	prediction.measure_replay = true
 	for shift: float in [0.18, 1.2]:
-		var block := DemoCheckpointRecords.codec().decode(
-			DemoCheckpointRecords.codec().encode(prediction.baseline)
+		var block := LegacyCheckpointRecords.codec().decode(
+			LegacyCheckpointRecords.codec().encode(prediction.baseline)
 		)
 		block.state.copy_from(prediction.state)
 		block.state.transform.origin.x += shift
@@ -148,8 +148,8 @@ func test_suspend_resume_preserves_rendered_eye_and_rig_and_counts_only_snaps() 
 func test_resume_retries_pending_suffix_when_dependency_is_available() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	block.ack = prediction.newest
 	block.state.copy_from(prediction.state)
@@ -163,7 +163,7 @@ func test_resume_retries_pending_suffix_when_dependency_is_available() -> void:
 	prediction.queued = block
 	prediction.begin_tick()
 	assert_str(prediction.reason).is_equal("dynamic_support")
-	block = DemoCheckpointRecords.codec().decode(DemoCheckpointRecords.codec().encode(block))
+	block = LegacyCheckpointRecords.codec().decode(LegacyCheckpointRecords.codec().encode(block))
 	block.state.support_key = 0
 	block.ack += 1
 	block.tick += 1
@@ -197,8 +197,8 @@ func test_resume_beyond_offset_cap_keeps_the_eye_continuous() -> void:
 	var prediction := _owner.prediction
 	var actor := _owner.actor
 	var eye := actor.camera.global_position
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(prediction.baseline)
 	)
 	block.state.copy_from(prediction.state)
 	block.state.transform.origin.x += 0.7

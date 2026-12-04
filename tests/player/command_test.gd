@@ -10,15 +10,15 @@ func test_codec_preserves_aim_held_and_ordered_edges() -> void:
 	command.neck_yaw = 0.25
 	command.toggle_crouch = true
 	command.held = (
-		(1 << DemoActorInput.wire(&"movement_sprint"))
-		| (1 << DemoActorInput.wire(&"input_primary"))
+		(1 << LegacyActorInput.wire(&"movement_sprint"))
+		| (1 << LegacyActorInput.wire(&"input_primary"))
 	)
-	command.add_edge(DemoActorInput.wire(&"input_primary"))
-	command.add_edge(DemoActorInput.wire(&"input_primary"), false)
-	command.add_edge(DemoActorInput.wire(&"input_primary"))
+	command.add_edge(LegacyActorInput.wire(&"input_primary"))
+	command.add_edge(LegacyActorInput.wire(&"input_primary"), false)
+	command.add_edge(LegacyActorInput.wire(&"input_primary"))
 	var data := command.encode()
 	assert_int(data.size()).is_equal(31)
-	var copy := ActorCommand.decode(data, DemoActorInput.layout())
+	var copy := ActorCommand.decode(data, LegacyActorInput.layout())
 	assert_vector(copy.move).is_equal_approx(Vector2(0.6, -0.8), Vector2.ONE * 0.00001)
 	assert_float(copy.yaw).is_equal(command.yaw)
 	assert_float(copy.pitch).is_equal(command.pitch)
@@ -30,20 +30,20 @@ func test_codec_preserves_aim_held_and_ordered_edges() -> void:
 
 
 func test_codec_rejects_invalid_input() -> void:
-	assert_object(ActorCommand.decode(PackedByteArray(), DemoActorInput.layout())).is_null()
+	assert_object(ActorCommand.decode(PackedByteArray(), LegacyActorInput.layout())).is_null()
 	var data := ActorCommand.new().encode()
 	data.append(127)
-	assert_object(ActorCommand.decode(data, DemoActorInput.layout())).is_null()
+	assert_object(ActorCommand.decode(data, LegacyActorInput.layout())).is_null()
 	data.resize(ActorCommand.HEADER_SIZE)
 	data.encode_float(4, NAN)
-	assert_object(ActorCommand.decode(data, DemoActorInput.layout())).is_null()
+	assert_object(ActorCommand.decode(data, LegacyActorInput.layout())).is_null()
 
 
 func test_suppressed_frame_retains_look_without_buttons() -> void:
 	var command := ActorCommand.new()
 	command.has_control = false
 	command.yaw = -2.5
-	var decoded := ActorCommand.decode(command.encode(), DemoActorInput.layout())
+	var decoded := ActorCommand.decode(command.encode(), LegacyActorInput.layout())
 	assert_bool(decoded.has_control).is_false()
 	assert_float(decoded.yaw).is_equal(command.yaw)
 	assert_vector(decoded.move).is_equal(Vector2.ZERO)

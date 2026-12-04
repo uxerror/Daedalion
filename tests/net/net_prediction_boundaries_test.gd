@@ -19,16 +19,16 @@ func test_slide_jump_live_audio_and_replay() -> void:
 	_ear = AudioTest.Recorder.new(_owner)
 	_network[2].configure(1, 1, {"delay_ms": 65})
 	_driver.walking = true
-	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	await _ticks(35)
-	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(3)
 	var state := _owner.prediction.state
 	assert_int(state.mode).is_equal(MotorState.Mode.SLIDING)
 	assert_float(state.slide_remaining).is_greater(1.0)
 	assert_vector(state.slide_vector).is_equal(Vector2.UP)
 	await _replay_after_spend()
-	_driver.held |= 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	_driver.held = 0
 	_driver.walking = false
@@ -184,14 +184,14 @@ func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
 	stamina.use_floor_slope_for_run_exhaustion = false
 	await _ticks(12)
 	_driver.walking = true
-	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	await _ticks(10)
 	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SPRINTING)
 	await _replay_after_spend()
 	await _ticks(36)
 	var tired := _owner.prediction.state.duplicate() as MotorState
 	assert_float(tired.stamina).is_less(
-		DemoLocomotionRecord.tuning(_owner.prediction.baseline).jump_cost
+		LegacyLocomotionRecord.tuning(_owner.prediction.baseline).jump_cost
 	)
 	assert_int(tired.mode).is_equal(MotorState.Mode.WALKING)
 	_driver.tap = true
@@ -207,9 +207,9 @@ func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
 func test_death_during_slide_jump_and_reused_node_respawn() -> void:
 	await _ticks(45)
 	_driver.walking = true
-	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	await _ticks(25)
-	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(5)
 	_driver.tap = true
 	await _ticks(4)
@@ -268,7 +268,7 @@ func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
 	_network[2].configure(1, 1, {"loss": 1.0})
 	_driver.walking = true
 	await _ticks(17)
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	for i in 22:
 		await _ticks(1)
 		if (
@@ -299,10 +299,10 @@ func test_slide_expiry_replays_across_last_timer_tick() -> void:
 	await _ticks(45)
 	_ear = AudioTest.Recorder.new(_owner)
 	_network[2].configure(1, 1, {"delay_ms": 80})
-	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	_driver.walking = true
 	await _ticks(20)
-	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(87)
 	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SLIDING)
 	await _replay_after_spend()
@@ -333,7 +333,7 @@ func test_same_tick_climb_jump_off_and_restore() -> void:
 	var push_tick := _server.player_world._tick
 	_authority.actor.position.x += 0.30
 	await _ticks(3)
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	var departure := _owner.actor.last_consumed_sequence
 	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.JUMPING)
@@ -371,7 +371,7 @@ func test_same_tick_dive_and_restore_rise_to_surface() -> void:
 	var weight := dt * profile.lerp_speed
 	var speed := lerpf(initial.current_speed, profile.swimming_speed, weight)
 	var expected := lerpf(initial.main_velocity.y, -speed * initial.speed_multiplier, weight) * dt
-	_driver.held = 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 	await _ticks(1)
 	var dive_delta := _owner.actor.position.y - start
 	assert_float(dive_delta).is_less(0)
@@ -381,7 +381,7 @@ func test_same_tick_dive_and_restore_rise_to_surface() -> void:
 	assert_bool(_owner.prediction.state.submerged).is_true()
 	await _ticks(8)
 	await _push_in_volume(MotorState.Mode.SWIMMING)
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	await _ticks(125)
 	assert_float(_owner.actor.position.y).is_greater(start)
 	assert_bool(_owner.prediction.state.submerged).is_false()
@@ -414,9 +414,9 @@ func test_climb_and_swim_rubber_banding(_timeout := 45000) -> void:
 					(
 						1
 						<< (
-							DemoActorInput.wire(&"movement_crouch")
+							LegacyActorInput.wire(&"movement_crouch")
 							if i < 45
-							else DemoActorInput.wire(&"movement_jump")
+							else LegacyActorInput.wire(&"movement_jump")
 						)
 					)
 					if swimming
@@ -469,7 +469,7 @@ func test_swim_ledge_capture_stays_predicted() -> void:
 	await _ticks(40)
 	await _stage_volume(Vector3(10, 11.3, 0))
 	_network[2].configure(1, 1, {"delay_ms": 50})
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	_driver.walking = true
 	var captured := false
 	var predicted := false

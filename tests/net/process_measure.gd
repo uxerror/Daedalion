@@ -110,19 +110,19 @@ class Route:
 				cmd.move = Vector2.ZERO
 		cmd.toggle_crouch = false
 		if phase < 40:
-			cmd.held = 1 << DemoActorInput.wire(&"movement_sprint")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		elif phase >= 80:
-			cmd.held = 1 << DemoActorInput.wire(&"movement_crouch")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 		if firing:
 			cmd.move = Vector2.ZERO
-			cmd.held = 1 << DemoActorInput.wire(&"input_secondary")
+			cmd.held = 1 << LegacyActorInput.wire(&"input_secondary")
 			if phase in [10, 28, 46]:
-				cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+				cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 			if phase == 70:
-				cmd.add_edge(DemoActorInput.wire(&"equipment_reload"))
+				cmd.add_edge(LegacyActorInput.wire(&"equipment_reload"))
 		if phase == 40:
-			cmd.held |= 1 << DemoActorInput.wire(&"movement_jump")
-			cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
+			cmd.held |= 1 << LegacyActorInput.wire(&"movement_jump")
+			cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 		return cmd
 
 
@@ -767,7 +767,7 @@ func _record_grip_outcome() -> void:
 
 
 func _shot_result(row: Dictionary) -> void:
-	var prefix := "wield/%d/" % DemoActorInput.wire(&"input_primary")
+	var prefix := "wield/%d/" % LegacyActorInput.wire(&"input_primary")
 	if row.status == "accepted" and row.id.begins_with(prefix):
 		_shots.append({"tick": row.tick, "sequence": row.sequence, "hit": _hit})
 		_hit = "miss"

@@ -377,7 +377,7 @@ func _ready():
 			CogitoGlobals.cogito_settings.is_state_chart_debugger_enabled
 		)
 		if not input_source:
-			input_source = DemoActorControls.new()
+			input_source = LegacyActorControls.new()
 	elif not input_source or input_source is ActorCommandSampler:
 		input_source = ActorCommandSource.new()
 	player_interaction_component.interaction_raycast = $Body/Neck/Head/Eyes/Camera/InteractionRaycast
@@ -431,7 +431,7 @@ func _ready():
 	motor.name = "CharacterMotor"
 	add_child(motor)
 	motor.bind_body(
-		self, standing_collision_shape, capture_movement_profile(), DemoActorInput.layout()
+		self, standing_collision_shape, capture_movement_profile(), LegacyActorInput.layout()
 	)
 	motor.eye_anchor = _aim
 	var locomotion := LegacyLocomotion.new()
@@ -789,7 +789,7 @@ func resume() -> void:
 
 ## Compatibility entry point for InputRouter and custom local input callers.
 func on_input(event: InputEvent) -> void:
-	if is_local_presentation and input_source is DemoActorControls:
+	if is_local_presentation and input_source is LegacyActorControls:
 		input_source.on_input(self, event)
 	elif is_local_presentation and input_source is ActorCommandSampler:
 		input_source.collect(event)
@@ -871,7 +871,7 @@ func test_motion(transform3d: Transform3D, motion: Vector3) -> bool:
 ## The local sampler uses the same free-look rule as the animation.
 func free_look_requested(command: ActorCommand) -> bool:
 	return (
-		command.is_held(DemoActorInput.wire(&"view_free_look"))
+		command.is_held(LegacyActorInput.wire(&"view_free_look"))
 		or !sliding_timer.is_stopped()
 		or current_moving_state == MovingState.ROLLING
 	)
@@ -1245,9 +1245,9 @@ func _physics_process(delta):
 		if (
 			is_local_presentation
 			and command
-			and DemoActorInput.wire(&"menu_toggle") in command.edges
+			and LegacyActorInput.wire(&"menu_toggle") in command.edges
 		):
-			_handle_command_edge(DemoActorInput.wire(&"menu_toggle"), 0)
+			_handle_command_edge(LegacyActorInput.wire(&"menu_toggle"), 0)
 		return
 	if network_input_blocked and command:
 		command = neutral_command(command.sequence)
@@ -1282,18 +1282,18 @@ func _handle_command_edge(edge: int, index: int) -> void:
 	var action := edge & ~ActorCommand.RELEASE
 	var pressed := (edge & ActorCommand.RELEASE) == 0
 	if network_movement_only and is_dead:
-		if is_local_presentation and pressed and action == DemoActorInput.wire(&"menu_toggle"):
+		if is_local_presentation and pressed and action == LegacyActorInput.wire(&"menu_toggle"):
 			_handle_menu()
 		return
 	if (
-		action <= DemoActorInput.wire(&"movement_backward")
+		action <= LegacyActorInput.wire(&"movement_backward")
 		and pressed
 		and actor_elements
 		and actor_elements.is_frozen()
 	):
 		actor_elements.struggle()
 	if (
-		action == DemoActorInput.wire(&"movement_crouch")
+		action == LegacyActorInput.wire(&"movement_crouch")
 		and pressed
 		and current_command.toggle_crouch
 		and not is_movement_locked_by_elements()
@@ -1306,41 +1306,41 @@ func _handle_command_edge(edge: int, index: int) -> void:
 			and (
 				action
 				in [
-					DemoActorInput.wire(&"interaction_use"),
-					DemoActorInput.wire(&"interaction_use_alternate")
+					LegacyActorInput.wire(&"interaction_use"),
+					LegacyActorInput.wire(&"interaction_use_alternate")
 				]
 			)
 		):
 			var intent := InputEventAction.new()
-			intent.action = DemoActorInput.layout().input_by_wire[action]
+			intent.action = LegacyActorInput.layout().input_by_wire[action]
 			intent.pressed = pressed
 			player_interaction_component.on_action_input(intent)
 		if (
 			is_local_presentation
 			and pressed
-			and action == DemoActorInput.wire(&"inventory_open")
+			and action == LegacyActorInput.wire(&"inventory_open")
 			and not is_dead
 		):
 			player_hud.set_inventory_visibility(true)
-		elif is_local_presentation and pressed and action == DemoActorInput.wire(&"menu_toggle"):
+		elif is_local_presentation and pressed and action == LegacyActorInput.wire(&"menu_toggle"):
 			_handle_menu()
 		elif is_local_presentation and input_source is ActorCommandSampler:
 			var local_event := (input_source as ActorCommandSampler).view_event(index)
 			if local_event:
 				handle_quickslot_input(local_event)
-		if action == DemoActorInput.wire(&"movement_jump") and pressed:
-			current_command.held |= 1 << DemoActorInput.wire(&"movement_jump")
+		if action == LegacyActorInput.wire(&"movement_jump") and pressed:
+			current_command.held |= 1 << LegacyActorInput.wire(&"movement_jump")
 		return
 	var event := InputEventAction.new()
-	event.action = DemoActorInput.layout().input_by_wire[action]
+	event.action = LegacyActorInput.layout().input_by_wire[action]
 	event.pressed = pressed
 	if can_act() or not pressed:
 		player_interaction_component.on_action_input(event)
 	if not is_local_presentation:
 		return
-	if pressed and action == DemoActorInput.wire(&"menu_toggle"):
+	if pressed and action == LegacyActorInput.wire(&"menu_toggle"):
 		_handle_menu()
-	elif pressed and action == DemoActorInput.wire(&"inventory_open") and not is_dead:
+	elif pressed and action == LegacyActorInput.wire(&"inventory_open") and not is_dead:
 		player_hud.set_inventory_visibility(true)
 	var view_event := event as InputEvent
 	if input_source is ActorCommandSampler:
@@ -1556,7 +1556,7 @@ func _handle_jump_on_platform():
 func _jump(_jump_target_speed) -> void:
 	jump_target_speed = _jump_target_speed
 
-	if current_command.is_held(DemoActorInput.wire(&"movement_sprint")):
+	if current_command.is_held(LegacyActorInput.wire(&"movement_sprint")):
 		was_sprinting = true
 	else:
 		was_sprinting = false
@@ -1735,7 +1735,7 @@ func finish_ground(delta: float) -> void:
 	if SlideRule.from_jump(
 		was_jumping,
 		jumped_from_slide,
-		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
+		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
 		is_sprinting_in_airborne,
 		current_body_posture_state == BodyPostureState.CROUCHING,
 		jumped_from_crouch
@@ -1824,7 +1824,7 @@ func _on_idle_state_physics_processing(_delta: float) -> void:
 		state_chart.send_event("walk")
 		return
 
-	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
+	if current_command.is_held(LegacyActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -1866,7 +1866,7 @@ func _on_walking_state_physics_processing(delta: float) -> void:
 
 	if SprintStaminaRule.can_start_sprint(
 		on_ladder,
-		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
+		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
 		stamina_attribute != null,
 		stamina_attribute.value_current if stamina_attribute else 0.0
 	):
@@ -1880,7 +1880,7 @@ func _on_walking_state_physics_processing(delta: float) -> void:
 	if main_velocity.is_equal_approx(Vector3.ZERO):
 		state_chart.send_event("idle")
 
-	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
+	if current_command.is_held(LegacyActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -1901,7 +1901,7 @@ func _on_sprinting_state_exited() -> void:
 
 
 func _on_sprinting_state_physics_processing(delta: float) -> void:
-	if current_command.is_held(DemoActorInput.wire(&"movement_sprint")):
+	if current_command.is_held(LegacyActorInput.wire(&"movement_sprint")):
 		var eligibility := SprintStaminaRule.sprint(
 			stamina_attribute != null, stamina_attribute.value_current if stamina_attribute else 0.0
 		)
@@ -1911,7 +1911,7 @@ func _on_sprinting_state_physics_processing(delta: float) -> void:
 				state_chart.send_event("walk")
 				return
 
-			if !current_command.is_held(DemoActorInput.wire(&"movement_jump")):
+			if !current_command.is_held(LegacyActorInput.wire(&"movement_jump")):
 				if can_bunnyhop:
 					bunny_hop_speed = sprinting_speed
 				current_speed = _speed_for(MotorState.Mode.SPRINTING, delta)
@@ -1920,7 +1920,7 @@ func _on_sprinting_state_physics_processing(delta: float) -> void:
 			wiggle_index += wiggle_on_sprinting_speed * delta
 
 		if (
-			current_command.is_held(DemoActorInput.wire(&"movement_jump"))
+			current_command.is_held(LegacyActorInput.wire(&"movement_jump"))
 			and jump_timer.is_stopped()
 		):
 			_read_speed_inputs()
@@ -1965,7 +1965,7 @@ func _on_sliding_state_exited() -> void:
 
 
 func _on_sliding_state_physics_processing(_delta: float) -> void:
-	var sprint := current_command.is_held(DemoActorInput.wire(&"movement_sprint"))
+	var sprint := current_command.is_held(LegacyActorInput.wire(&"movement_sprint"))
 	var action := SlideRule.action(
 		input_direction,
 		sprint,
@@ -1987,7 +1987,7 @@ func _on_sliding_state_physics_processing(_delta: float) -> void:
 	direction = MotorStepRule.heading(body.global_transform.basis, slide_vector)
 	current_speed = SlideRule.speed(sliding_timer.time_left, sliding_timer.wait_time, sliding_speed)
 
-	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
+	if current_command.is_held(LegacyActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 		_sliding_jump(current_speed)
@@ -2015,7 +2015,7 @@ func _on_sneaking_state_physics_processing(delta: float) -> void:
 	if main_velocity.is_equal_approx(Vector3.ZERO):
 		state_chart.send_event("idle")
 
-	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
+	if current_command.is_held(LegacyActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -2060,7 +2060,7 @@ func _on_seat_move_requested(_sittable: Node):
 
 
 func handle_sitting_look(event: InputEventMouseMotion) -> void:
-	if is_local_presentation and input_source is DemoActorControls:
+	if is_local_presentation and input_source is LegacyActorControls:
 		input_source.apply_seated_look(self, event.relative)
 
 
@@ -2216,7 +2216,7 @@ func finish_air(delta: float) -> void:
 	MotorStepRule.finish_air(
 		_motion,
 		is_on_ceiling(),
-		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
+		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
 		sprinting_speed,
 		delta,
 		_motion
@@ -2469,7 +2469,7 @@ func _on_crouching_state_physics_processing(delta: float) -> void:
 		try_crouch = MotorPostureRule.latch(
 			try_crouch,
 			current_command.toggle_crouch,
-			current_command.is_held(DemoActorInput.wire(&"movement_crouch"))
+			current_command.is_held(LegacyActorInput.wire(&"movement_crouch"))
 		)
 
 		if not MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
@@ -2498,7 +2498,7 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 		and current_moving_state != MovingState.ROLLING
 	):
 		try_crouch = MotorPostureRule.latch(
-			try_crouch, false, current_command.is_held(DemoActorInput.wire(&"movement_crouch"))
+			try_crouch, false, current_command.is_held(LegacyActorInput.wire(&"movement_crouch"))
 		)
 	if current_moving_state != MovingState.LEDGE_CLIMBING:
 		if MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):

@@ -17,11 +17,11 @@ class VolumeInput:
 			cmd.move = Vector2.UP if seq < 75 else Vector2.DOWN
 			cmd.pitch = -0.8 if seq >= 46 and seq < 75 else 0.0
 			if seq == 80:
-				cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+				cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		else:
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 			if seq >= 32 and seq < 67:
-				cmd.held = 1 << DemoActorInput.wire(&"movement_crouch")
+				cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 			if seq >= 72 and seq < 216:
 				cmd.move = Vector2.UP
 		return cmd

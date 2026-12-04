@@ -787,7 +787,7 @@ supplies the same movement. Use this API for a scripted ride on foot.
 A custom hazard binds damaging overlaps on authority. Remember affected target IDs for
 the lifetime of the explosion, apply damage through the target's normal receiver and call
 `player.apply_external_force(velocity_delta, self)` for an Advanced player or
-`DemoCheckpointRecords.Impulses.apply_body(body, impulse, self)` for a Contact rigid body. The
+`ExternalImpulseHistory.apply_body(body, impulse, self)` for a Contact rigid body. The
 player parameter adds to the movement request for one tick. The rigid-body parameter
 is an impulse in N·s. The avatar uses the next movement tick. For a rigid body the server seals the preceding Contact pose first, then gives Jolt the impulse for the recorded integration step. Client instances may play the visual and sound with monitoring
 disabled. A replica never runs the damaging overlap.

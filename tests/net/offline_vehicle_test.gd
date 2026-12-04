@@ -44,18 +44,18 @@ func test_offline_drive_trace() -> void:
 			held |= (
 				1
 				<< (
-					DemoActorInput.wire(&"movement_forward")
+					LegacyActorInput.wire(&"movement_forward")
 					if forward > 0
-					else DemoActorInput.wire(&"movement_backward")
+					else LegacyActorInput.wire(&"movement_backward")
 				)
 			)
 		if left:
 			held |= (
 				1
 				<< (
-					DemoActorInput.wire(&"movement_left")
+					LegacyActorInput.wire(&"movement_left")
 					if left > 0
-					else DemoActorInput.wire(&"movement_right")
+					else LegacyActorInput.wire(&"movement_right")
 				)
 			)
 		_actor.current_command.held = held

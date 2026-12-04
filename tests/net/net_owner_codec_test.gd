@@ -1,6 +1,6 @@
 extends GdUnitTestSuite
 
-var _codec := DemoCheckpointRecords.codec()
+var _codec := LegacyCheckpointRecords.codec()
 
 
 func _block() -> OwnerCheckpointSnapshot:
@@ -72,12 +72,12 @@ func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 		var fields := _fill(block.state, invert)
 		block.modifier_generation = 0xffff0012
 		block.teleported = invert
-		var adapter := DemoLocomotionRecord.tuning(block)
+		var adapter := LegacyLocomotionRecord.tuning(block)
 		adapter.stamina_locked = invert
 		block.input_blocked = not invert
 		adapter.use_floor_slope_for_run_exhaustion = not invert
-		for i in DemoLocomotionRecord.ADAPTER_TUNING.size():
-			adapter.set(DemoLocomotionRecord.ADAPTER_TUNING[i], 0.123 + i)
+		for i in LegacyLocomotionRecord.ADAPTER_TUNING.size():
+			adapter.set(LegacyLocomotionRecord.ADAPTER_TUNING[i], 0.123 + i)
 		var wire := _codec.encode(block)
 		assert_int(wire.size()).is_equal(594)
 		assert_int(wire[0]).is_equal(7)
@@ -90,12 +90,13 @@ func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 			else:
 				assert_that(copy.state.get(key)).is_equal(expected)
 		assert_int(copy.modifier_generation).is_equal(block.modifier_generation)
-		for key: String in DemoLocomotionRecord.ADAPTER_TUNING:
-			assert_float(DemoLocomotionRecord.tuning(copy).get(key)).is_equal(adapter.get(key))
+		for key: String in LegacyLocomotionRecord.ADAPTER_TUNING:
+			assert_float(LegacyLocomotionRecord.tuning(copy).get(key)).is_equal(adapter.get(key))
 		assert_bool(copy.input_blocked).is_equal(not invert)
-		assert_bool(DemoLocomotionRecord.tuning(copy).stamina_locked).is_equal(invert)
-		assert_bool(DemoLocomotionRecord.tuning(copy).use_floor_slope_for_run_exhaustion).is_equal(
-			not invert
+		assert_bool(LegacyLocomotionRecord.tuning(copy).stamina_locked).is_equal(invert)
+		(
+			assert_bool(LegacyLocomotionRecord.tuning(copy).use_floor_slope_for_run_exhaustion)
+			. is_equal(not invert)
 		)
 		assert_bool(copy.teleported).is_equal(invert)
 		assert_object(_codec.decode(wire.slice(0, -1))).is_null()
@@ -173,18 +174,18 @@ func test_seat_record_requires_avatar_and_bound_grant() -> void:
 	block.state = MotorState.new()
 	block.state.mode = MotorState.Mode.SITTING
 	block.state.is_sitting = true
-	var seat := DemoCheckpointRecords.SeatMotion.new()
+	var seat := SeatMotionState.new()
 	seat.driver_generation = 31
 	seat.driving = true
 	seat.drive.pose.origin = Vector3(4, 1, -2)
 	seat.attachment.origin = Vector3(0.75, 0.8, 0)
 	seat.drive.turn = -0.13
 	var row := {"life": 31, "payload": seat.encode()}
-	block.records[DemoCheckpointRecords.SeatMotion.KEY] = row
+	block.records[SeatMotionState.KEY] = row
 	var wire := _codec.encode(block)
 	var check := _codec.decode(wire)
 	assert_object(check).is_not_null()
-	assert_bool(seat.matches(check.records[DemoCheckpointRecords.SeatMotion.KEY].payload)).is_true()
+	assert_bool(seat.matches(check.records[SeatMotionState.KEY].payload)).is_true()
 	wire.encode_double(wire.size() - 17, NAN)
 	assert_object(_codec.decode(wire)).is_null()
 	block.records.clear()
@@ -192,7 +193,7 @@ func test_seat_record_requires_avatar_and_bound_grant() -> void:
 	block.records[Vector2i(2, 4)] = row
 	assert_object(_codec.decode(_codec.encode(block))).is_null()
 	block.records.clear()
-	block.records[DemoCheckpointRecords.SeatMotion.KEY] = row
+	block.records[SeatMotionState.KEY] = row
 	block.state = null
 	assert_object(_codec.decode(_codec.encode(block))).is_null()
 
@@ -235,7 +236,7 @@ func test_demo_checkpoint_size_by_mode() -> void:
 
 
 func test_owner_record_keys_and_versions_follow_admitted_profile() -> void:
-	var profile := DemoActorInput.layout().snapshot()
+	var profile := LegacyActorInput.layout().snapshot()
 	var block := _block()
 	block.state = MotorState.new()
 	var original := _codec.encode(block)
@@ -260,9 +261,9 @@ func test_malformed_tail_never_changes_a_published_snapshot() -> void:
 	var wire := _codec.encode(block)
 	var published := reader.read(wire)
 	var held_state := published.state
-	var held_tuning := DemoLocomotionRecord.tuning(published)
+	var held_tuning := LegacyLocomotionRecord.tuning(published)
 	block.state.transform.origin = Vector3.RIGHT
-	DemoLocomotionRecord.tuning(block).jump_cost = 17
+	LegacyLocomotionRecord.tuning(block).jump_cost = 17
 	var corrupt := _codec.encode(block)
 	corrupt.encode_double(corrupt.size() - 8, NAN)
 	assert_object(reader.read(corrupt)).is_null()

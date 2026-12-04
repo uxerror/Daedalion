@@ -134,7 +134,7 @@ Custom offline controllers may keep their existing input handling. To adopt this
 source per instance, sample it before movement, apply the frame's aim and held state, then dispatch
 its edges once per accepted sequence. Override `neutral_command()` for rig-specific look axes and
 `get_aim_transform()` for the actor's eye origin. The shared `ActorCommandSampler` collects routed events, samples the selected profile and
-emits mouse motion immediately. `DemoActorControls` applies look to the demo rig and forwards
+emits mouse motion immediately. `LegacyActorControls` applies look to the demo rig and forwards
 local view events to its HUD.
 
 The demo owner restores a protocol-30 `OwnerCheckpointSnapshot`. `MotorReplayStep` runs the motor phases against historical query geometry and private state. Replayed ticks share the authority locomotion rules and publish one value-state commit each. The new static actor follows committed ground/air transitions in its composed chart. See the [module contracts](modules.md).

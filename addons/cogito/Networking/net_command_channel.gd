@@ -177,12 +177,12 @@ static func _read_frame(data: PackedByteArray, pos: int, size: int, command: Act
 		return false
 	if not command.has_control and (command.held or axes or end != pos + ActorCommand.HEADER_SIZE):
 		return false
-	if command.held & ~DemoActorInput.layout().action_mask:
+	if command.held & ~LegacyActorInput.layout().action_mask:
 		return false
 	command.edges = PackedByteArray()
 	for i in range(pos + ActorCommand.HEADER_SIZE, end):
 		var action := data[i] & ~ActorCommand.RELEASE
-		if not DemoActorInput.layout().input_by_wire.has(action):
+		if not LegacyActorInput.layout().input_by_wire.has(action):
 			return false
 		if WIRE_MASK & (1 << action):
 			command.edges.append(data[i])

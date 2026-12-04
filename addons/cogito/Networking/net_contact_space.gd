@@ -26,7 +26,7 @@ class Proxy:
 	var provider: Support
 	var shapes: Array[Shape3D] = []
 	var handle := 0
-	var impulses: DemoCheckpointRecords.Impulses
+	var impulses: ExternalImpulseHistory
 	var footing: Footing
 	var shape_tracks := {}
 	var samples: Array[Dictionary] = []

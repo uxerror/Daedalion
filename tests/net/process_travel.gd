@@ -53,22 +53,22 @@ class VolumeDriver:
 		cmd.toggle_crouch = phase == "drop"
 		if phase == "lift_jump":
 			lift_jump_ticks += 1
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 			if lift_jump_ticks == 1:
-				cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
+				cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 			if lift_jump_ticks >= 6:
 				phase = "lift_exit"
 		elif phase == "soak_carry":
 			cmd.yaw += sin(seq * 0.035) * 0.2
 		elif phase == "soak_fire":
 			cmd.held = (
-				(1 << DemoActorInput.wire(&"input_primary"))
-				| (1 << DemoActorInput.wire(&"input_secondary"))
+				(1 << LegacyActorInput.wire(&"input_primary"))
+				| (1 << LegacyActorInput.wire(&"input_secondary"))
 			)
 		elif phase == "bank":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		elif phase == "walk_panel":
 			cmd.yaw = 0
 			cmd.move = Vector2.UP
@@ -76,13 +76,13 @@ class VolumeDriver:
 			cmd.move = Vector2.UP
 		elif phase == "ledge":
 			cmd.move = Vector2.UP
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		elif phase == "climb":
 			cmd.move = Vector2.UP
 		elif phase == "dive":
-			cmd.held = 1 << DemoActorInput.wire(&"movement_crouch")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 		elif phase == "rise":
-			cmd.held = 1 << DemoActorInput.wire(&"movement_jump")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_jump")
 		return cmd
 
 
@@ -113,15 +113,15 @@ class PredictionRoute:
 			returned = actor.position.z > 0 and absf(actor.position.y - start_y) < 0.03
 		elif not slide_jump:
 			cmd.move = Vector2.DOWN
-			cmd.held = 1 << DemoActorInput.wire(&"movement_sprint")
+			cmd.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 			requested_slide = requested_slide or mode == MODE.SPRINTING
 			if requested_slide:
-				cmd.held |= 1 << DemoActorInput.wire(&"movement_crouch")
+				cmd.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 			if mode == MODE.SLIDING and not sliding:
 				sliding = true
-				cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
+				cmd.add_edge(LegacyActorInput.wire(&"movement_jump"))
 			if sliding:
-				cmd.held |= 1 << DemoActorInput.wire(&"movement_jump")
+				cmd.held |= 1 << LegacyActorInput.wire(&"movement_jump")
 				slide_jump = mode == MODE.JUMPING
 		cmd.toggle_crouch = false
 		cmd.yaw = 0

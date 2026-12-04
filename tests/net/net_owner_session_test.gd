@@ -61,7 +61,7 @@ func test_prediction_client_uses_authoritative_poses_with_kernel_off() -> void:
 
 func _wire_contains(peer: int, block: OwnerCheckpointSnapshot) -> bool:
 	var header := (
-		DemoCheckpointRecords
+		LegacyCheckpointRecords
 		. codec()
 		. encode(block)
 		. slice(0, OwnerCheckpointCodec.HEADER_BYTES)
@@ -205,7 +205,7 @@ func test_remote_presentation_clock_through_mode_and_seat_boundaries() -> void:
 
 
 func _send(block: OwnerCheckpointSnapshot, frame: Dictionary, life: int) -> void:
-	frame.owner_state = DemoCheckpointRecords.codec().encode(block)
+	frame.owner_state = LegacyCheckpointRecords.codec().encode(block)
 	frame.tick = block.tick
 	frame.revision = block.revision
 	frame.ack = block.ack
@@ -217,8 +217,8 @@ func test_newer_held_state_and_movement_ack_preserve_pending_action() -> void:
 	await _ticks(16)
 	var view := _owner.player_world.avatar_for(_id)
 	view.feedback.start("interact/77", view.feedback.Policy.WAIT)
-	var block := DemoCheckpointRecords.codec().decode(
-		DemoCheckpointRecords.codec().encode(view.latest_owner_baseline())
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(view.latest_owner_baseline())
 	)
 	var frame := view.timeline.latest().duplicate()
 	block.tick += 10
@@ -367,7 +367,7 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	_pump()
 	assert_array(outcomes).is_empty()
 	var command := ActorCommand.new()
-	command.held = 1 << DemoActorInput.wire(&"input_primary")
+	command.held = 1 << LegacyActorInput.wire(&"input_primary")
 	var channel := _owner.player_world.command_channel
 	var packet := PackedByteArray()
 	for seq in [0xffffffff, 0x100000000]:
@@ -378,7 +378,9 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	assert_int(outcomes.size()).is_equal(1)
 	assert_int(outcomes[0].sequence).is_equal(0x100000000)
 	(
-		assert_bool(authority.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		assert_bool(
+			authority.actor.current_command.is_held(LegacyActorInput.wire(&"input_primary"))
+		)
 		. is_true()
 	)
 	var old_life := client.lifetime
@@ -392,7 +394,7 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	var fresh := _server.player_world.avatar_for(_id)
 	assert_int(fresh.source.last_fresh_sequence).is_equal(-1)
 	(
-		assert_bool(fresh.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		assert_bool(fresh.actor.current_command.is_held(LegacyActorInput.wire(&"input_primary")))
 		. is_false()
 	)
 	assert_dict(next.feedback.pending).is_empty()
@@ -407,7 +409,7 @@ func test_first_weapon_claim_after_idle_and_loss_of_all_redundant_copies() -> vo
 	replica.feedback.resolved.connect(outcomes.append)
 	var cmd := ActorCommand.new()
 	cmd.sequence = 64
-	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+	cmd.add_edge(LegacyActorInput.wire(&"input_primary"))
 	endpoint.actions.claim_command(replica, cmd)
 	_pump()
 	assert_array(outcomes).is_empty()

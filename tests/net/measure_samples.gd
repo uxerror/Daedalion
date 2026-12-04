@@ -56,7 +56,7 @@ func _reload(avatar: RefCounted, id: String) -> void:
 	if started:
 		outcomes.confirmed += 1
 	if cmd and cmd.sequence != _last_command.get(id, -1):
-		if DemoActorInput.wire(&"equipment_reload") in cmd.edges and not started:
+		if LegacyActorInput.wire(&"equipment_reload") in cmd.edges and not started:
 			outcomes.rejected += 1
 		_last_command[id] = cmd.sequence
 	_reload_left[id] = left

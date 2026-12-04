@@ -37,9 +37,9 @@ class Driver:
 				command.move = Vector2.UP
 				command.yaw = 0.0
 			"jump":
-				command.held = 1 << DemoActorInput.wire(&"movement_jump")
+				command.held = 1 << LegacyActorInput.wire(&"movement_jump")
 			"crouch":
-				command.held = 1 << DemoActorInput.wire(&"movement_crouch")
+				command.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 		command.toggle_crouch = false
 		if fresh:
 			fresh = false
@@ -126,10 +126,10 @@ func _physics_process(delta: float) -> void:
 		var pressed := (
 			cmd.move.y < 0
 			if action == "walk"
-			else cmd.is_held(DemoActorInput.wire(&"movement_jump"))
+			else cmd.is_held(LegacyActorInput.wire(&"movement_jump"))
 		)
 		if action == "crouch":
-			pressed = cmd.is_held(DemoActorInput.wire(&"movement_crouch"))
+			pressed = cmd.is_held(LegacyActorInput.wire(&"movement_crouch"))
 		if pressed and not stamps.has("consume_tick"):
 			stamps.seq = avatar.actor.last_consumed_sequence
 			stamps.consume_tick = facade.player_world._tick

@@ -208,7 +208,7 @@ func tick(delta: float) -> void:
 		guard = "Equipment changed"
 	else:
 		var gun := profile.kind in [&"rifle", &"pistol"]
-		_visible_state(light_on, gun and command.is_held(DemoActorInput.wire(&"input_secondary")))
+		_visible_state(light_on, gun and command.is_held(LegacyActorInput.wire(&"input_secondary")))
 	_actions(command, fresh, guard)
 
 
@@ -223,9 +223,9 @@ func _actions(command: ActorCommand, fresh: bool, guard: String) -> void:
 			if (
 				edge
 				not in [
-					DemoActorInput.wire(&"equipment_cycle_ammo"),
-					DemoActorInput.wire(&"equipment_reload"),
-					DemoActorInput.wire(&"input_primary")
+					LegacyActorInput.wire(&"equipment_cycle_ammo"),
+					LegacyActorInput.wire(&"equipment_reload"),
+					LegacyActorInput.wire(&"input_primary")
 				]
 			):
 				continue
@@ -236,9 +236,9 @@ func _actions(command: ActorCommand, fresh: bool, guard: String) -> void:
 				continue
 			var reason := guard
 			if reason.is_empty():
-				if edge == DemoActorInput.wire(&"equipment_reload"):
+				if edge == LegacyActorInput.wire(&"equipment_reload"):
 					reason = start_reload(key)
-				elif edge == DemoActorInput.wire(&"equipment_cycle_ammo"):
+				elif edge == LegacyActorInput.wire(&"equipment_cycle_ammo"):
 					reason = _change_ammo(key)
 				else:
 					reason = (
@@ -246,12 +246,13 @@ func _actions(command: ActorCommand, fresh: bool, guard: String) -> void:
 					)
 			_publish(key, command.sequence, reason)
 	# A held sample advances timers only. Each automatic shot has its own fresh command.
-	if fresh and command.fire_intent and not counts.has(DemoActorInput.wire(&"input_primary")):
-		var key := action_key(DemoActorInput.wire(&"input_primary"), command.sequence, 32)
+	if fresh and command.fire_intent and not counts.has(LegacyActorInput.wire(&"input_primary")):
+		var key := action_key(LegacyActorInput.wire(&"input_primary"), command.sequence, 32)
 		var reason := guard
 		if reason.is_empty():
 			var automatic := (
-				profile.kind == &"rifle" and command.is_held(DemoActorInput.wire(&"input_primary"))
+				profile.kind == &"rifle"
+				and command.is_held(LegacyActorInput.wire(&"input_primary"))
 			)
 			reason = _primary(key, true) if automatic else "Trigger released"
 		_publish(key, command.sequence, reason)
@@ -529,7 +530,7 @@ func predict(command: ActorCommand, delta: float) -> void:
 	var local_generation: int = players.inventory.local.snapshot.get("generation", 0)
 	var can_use := command.has_control and not _busy() and _pending_reload.is_empty()
 	var gun := profile.kind in [&"rifle", &"pistol"]
-	_owner_ads = can_use and gun and command.is_held(DemoActorInput.wire(&"input_secondary"))
+	_owner_ads = can_use and gun and command.is_held(LegacyActorInput.wire(&"input_secondary"))
 	_view.state(light_on, _owner_ads, profile)
 	if _pending_reload:
 		return
@@ -544,31 +545,31 @@ func predict(command: ActorCommand, delta: float) -> void:
 		projected = Phase.seed(item, profile, local_generation, 0, 0, actor.inventory_data)
 	var elapsed := Phase.ticks(delta)
 	var ready := can_use and Phase.ready(projected, elapsed)
-	var reload_pressed := DemoActorInput.wire(&"equipment_reload") in command.edges
-	var trigger := DemoActorInput.wire(&"input_primary") in command.edges
+	var reload_pressed := LegacyActorInput.wire(&"equipment_reload") in command.edges
+	var trigger := LegacyActorInput.wire(&"input_primary") in command.edges
 	trigger = (
 		trigger
-		or (profile.kind == &"rifle" and command.is_held(DemoActorInput.wire(&"input_primary")))
+		or (profile.kind == &"rifle" and command.is_held(LegacyActorInput.wire(&"input_primary")))
 	)
 	if (
 		ready
-		and DemoActorInput.wire(&"equipment_cycle_ammo") in command.edges
+		and LegacyActorInput.wire(&"equipment_cycle_ammo") in command.edges
 		and profile.kind == &"pistol"
 	):
 		for offset in range(1, item.ammo_types.size()):
 			var index := (item.current_ammo_type + offset) % item.ammo_types.size()
 			if preview_selection(
-				action_key(DemoActorInput.wire(&"equipment_cycle_ammo"), command.sequence),
+				action_key(LegacyActorInput.wire(&"equipment_cycle_ammo"), command.sequence),
 				item,
 				index
 			):
 				break
 	elif ready and reload_pressed and Phase.can_reload(projected, elapsed):
-		var key := action_key(DemoActorInput.wire(&"equipment_reload"), command.sequence)
+		var key := action_key(LegacyActorInput.wire(&"equipment_reload"), command.sequence)
 		_preview_reload(key)
 	elif ready and trigger and (not gun or Phase.charge(projected) >= 1):
-		var ordinal := 0 if DemoActorInput.wire(&"input_primary") in command.edges else 32
-		var key := action_key(DemoActorInput.wire(&"input_primary"), command.sequence, ordinal)
+		var ordinal := 0 if LegacyActorInput.wire(&"input_primary") in command.edges else 32
+		var key := action_key(LegacyActorInput.wire(&"input_primary"), command.sequence, ordinal)
 		var resources := []
 		var play := _play_fire.bind(key, item, resources)
 		var stop := _cancel_effect.bind(key, resources)

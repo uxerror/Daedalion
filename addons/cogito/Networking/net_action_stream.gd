@@ -85,16 +85,16 @@ func claim_command(avatar: Avatar, command: ActorCommand) -> void:
 		if (
 			edge
 			in [
-				DemoActorInput.wire(&"input_primary"),
-				DemoActorInput.wire(&"equipment_reload"),
-				DemoActorInput.wire(&"equipment_cycle_ammo")
+				LegacyActorInput.wire(&"input_primary"),
+				LegacyActorInput.wire(&"equipment_reload"),
+				LegacyActorInput.wire(&"equipment_cycle_ammo")
 			]
 		):
 			edges.append(edge)
 			if edges.size() == Channel.MAX_EDGES:
 				break
-	if command.fire_intent and DemoActorInput.wire(&"input_primary") not in edges:
-		edges.append(128 | DemoActorInput.wire(&"input_primary"))
+	if command.fire_intent and LegacyActorInput.wire(&"input_primary") not in edges:
+		edges.append(128 | LegacyActorInput.wire(&"input_primary"))
 	if not edges.is_empty():
 		_claim.rpc_id(
 			1,
@@ -114,10 +114,10 @@ func _claim(binding: int, life: int, revision: int, sequence: int, edges: Packed
 		if (
 			edge
 			not in [
-				DemoActorInput.wire(&"input_primary"),
-				DemoActorInput.wire(&"equipment_reload"),
-				DemoActorInput.wire(&"equipment_cycle_ammo"),
-				128 | DemoActorInput.wire(&"input_primary")
+				LegacyActorInput.wire(&"input_primary"),
+				LegacyActorInput.wire(&"equipment_reload"),
+				LegacyActorInput.wire(&"equipment_cycle_ammo"),
+				128 | LegacyActorInput.wire(&"input_primary")
 			]
 		):
 			return

@@ -132,7 +132,7 @@ class LossChannel:
 		if probe:
 			probe.sent()
 		if command.sequence % 10 == 9:
-			if DemoActorInput.wire(&"movement_jump") in command.edges:
+			if LegacyActorInput.wire(&"movement_jump") in command.edges:
 				print("NET DROPPED JUMP ", command.sequence)
 			return PackedByteArray()
 		return data
@@ -160,7 +160,7 @@ class Driver:
 			probe.begin("walk")
 		if crouch_tap:
 			crouch_tap = false
-			command.held = 1 << DemoActorInput.wire(&"movement_crouch")
+			command.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 			command.toggle_crouch = false
 			probe.begin("crouch")
 			return command
@@ -169,8 +169,8 @@ class Driver:
 			wield_edge = -1
 		if throwing:
 			throwing = false
-			command.add_edge(DemoActorInput.wire(&"input_primary"))
-			command.held = 1 << DemoActorInput.wire(&"input_primary")
+			command.add_edge(LegacyActorInput.wire(&"input_primary"))
+			command.held = 1 << LegacyActorInput.wire(&"input_primary")
 			return command
 		if pvp or (combat_lane and doorway_ticks == 0):
 			if pvp:
@@ -188,8 +188,8 @@ class Driver:
 		command.move = Vector2.UP if progress < 105 else Vector2.ZERO
 		command.yaw = 0.0 if progress < 60 else PI / 2.0
 		if progress >= 30 and sequence % 10 == 9 and not jumped:
-			command.add_edge(DemoActorInput.wire(&"movement_jump"))
-			command.add_edge(DemoActorInput.wire(&"movement_jump"), false)
+			command.add_edge(LegacyActorInput.wire(&"movement_jump"))
+			command.add_edge(LegacyActorInput.wire(&"movement_jump"), false)
 			jumped = true
 		progress += 1
 		return command
@@ -199,8 +199,8 @@ class Driver:
 		command.neck_yaw = 0
 		command.pitch = aim_pitch
 		if trigger_ticks:
-			command.add_edge(DemoActorInput.wire(&"input_primary"))
-			command.held = 1 << DemoActorInput.wire(&"input_primary")
+			command.add_edge(LegacyActorInput.wire(&"input_primary"))
+			command.held = 1 << LegacyActorInput.wire(&"input_primary")
 			trigger_ticks -= 1
 
 
@@ -850,9 +850,9 @@ func _execute(order: Dictionary) -> void:
 			if _loss:
 				_loss.muted = false
 		"reload":
-			_driver.wield_edge = DemoActorInput.wire(&"equipment_reload")
+			_driver.wield_edge = LegacyActorInput.wire(&"equipment_reload")
 		"change_ammo":
-			_driver.wield_edge = DemoActorInput.wire(&"equipment_cycle_ammo")
+			_driver.wield_edge = LegacyActorInput.wire(&"equipment_cycle_ammo")
 		"near_dart":
 			var players := CogitoNet.player_world
 			var dart := DemoPickups.runtime_pickup(players, "pickup_dart.tscn") as Node3D

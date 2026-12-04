@@ -1,4 +1,4 @@
-class_name DemoLocomotionRecord
+class_name LegacyLocomotionRecord
 extends CheckpointRecordCodec
 
 const STATE_VECTORS := ["ledge_target", "head_offset", "head_position", "eye_position"]

@@ -202,7 +202,7 @@ func _route() -> Array[Vector3]:
 	_driver.axes = Vector2.UP
 	for tick in 90:
 		if tick == 35:
-			_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+			_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 		elif tick == 60:
 			_driver.held = 0
 			_driver.axes = Vector2.ZERO
@@ -260,7 +260,7 @@ func test_ladder_jump_off_displaces_once_on_departure() -> void:
 	await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.LADDER_CLIMBING)
 	_driver.axes = Vector2.DOWN
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	var departure := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.JUMPING)
 	assert_float(departure.y).is_equal_approx(_actor.jump_velocity * 0.5 / 60, 0.001)
@@ -293,7 +293,7 @@ func test_ledge_climb_and_return_to_ground(
 	for tick in 150:
 		_driver.axes = Vector2.UP if tick >= 15 and tick < 95 else Vector2.ZERO
 		_driver.held = (
-			(1 << DemoActorInput.wire(&"movement_jump")) if tick >= 32 and tick < 90 else 0
+			(1 << LegacyActorInput.wire(&"movement_jump")) if tick >= 32 and tick < 90 else 0
 		)
 		var active := _actor.current_moving_state == MODE.LEDGE_CLIMBING
 		var delta := await _one_move(true)
@@ -342,7 +342,7 @@ func test_hard_landing_roll_and_return_to_ground(
 	]
 ) -> void:
 	await _stage()
-	_driver.held = (1 << DemoActorInput.wire(&"movement_crouch")) if crouched else 0
+	_driver.held = (1 << LegacyActorInput.wire(&"movement_crouch")) if crouched else 0
 	_actor.authority_movement.profile.disable_roll_anim = disabled
 	_actor.position = Vector3(0, 6, 0)
 	_server.player_world.mark_teleport(_server.local_player_id())
@@ -391,13 +391,13 @@ func test_hard_landing_roll_and_return_to_ground(
 
 func _slide_after_roll() -> void:
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
 	for i in 20:
 		await _one_move(true)
 		if _actor.current_moving_state == MODE.SPRINTING:
 			break
 	assert_int(_actor.current_moving_state).is_equal(MODE.SPRINTING)
-	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
 	var delta := await _one_move(true)
 	assert_int(_actor.current_moving_state).is_equal(MODE.SLIDING)
 	print("PR7 CROSS sprint->slide after roll ", delta)
@@ -505,9 +505,9 @@ func test_swim_ledge_captures_after_one_solve_and_resumes() -> void:
 	for i in 230:
 		_driver.axes = Vector2.UP if i >= 70 else Vector2.ZERO
 		_driver.held = (
-			1 << DemoActorInput.wire(&"movement_crouch")
+			1 << LegacyActorInput.wire(&"movement_crouch")
 			if i >= 30 and i < 65
-			else 1 << DemoActorInput.wire(&"movement_jump")
+			else 1 << LegacyActorInput.wire(&"movement_jump")
 		)
 		var mode := _actor.current_moving_state
 		var origin := _actor.position
@@ -579,7 +579,7 @@ func test_ladder_jump_into_ledge_then_release() -> void:
 	assert_int(_actor.current_moving_state).is_equal(MODE.LADDER_CLIMBING)
 	_driver.pitch = 0
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	var jumped := await _one_move(true)
 	assert_float(jumped.y).is_greater(0.02)
 	print("PR6 CROSS ladder->jump ", jumped)
@@ -604,13 +604,13 @@ func test_swim_ledge_release_back_into_water() -> void:
 	_actor.position = Vector3(10, 11.3, 0)
 	_server.player_world.mark_teleport(_server.local_player_id())
 	_driver.axes = Vector2.UP
-	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_jump")
 	for i in 130:
 		await _one_move(true)
 		if _actor.current_moving_state == MODE.LEDGE_CLIMBING:
 			break
 	assert_int(_actor.current_moving_state).is_equal(MODE.LEDGE_CLIMBING)
-	_driver.held = 1 << DemoActorInput.wire(&"movement_crouch")
+	_driver.held = 1 << LegacyActorInput.wire(&"movement_crouch")
 	var released := await _one_move(true)
 	print("PR6 CROSS ledge release ", released)
 	for i in 60:
@@ -660,7 +660,7 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 		_actor.position = Vector3(10, 8, 0) if swimming else Vector3(-10, 4, 0.2)
 		_server.player_world.mark_teleport(_server.local_player_id())
 		_driver.axes = Vector2.ZERO if swimming else Vector2.UP
-		_driver.held = 1 << DemoActorInput.wire(&"movement_crouch") if swimming else 0
+		_driver.held = 1 << LegacyActorInput.wire(&"movement_crouch") if swimming else 0
 		await _ticks(8)
 		var mode := MODE.SWIMMING if swimming else MODE.LADDER_CLIMBING
 		assert_int(_actor.current_moving_state).is_equal(mode)
@@ -668,7 +668,7 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 		for i in 60:
 			if i == 25:
 				_driver.axes = Vector2.ZERO if swimming else Vector2.DOWN
-				_driver.held = 1 << DemoActorInput.wire(&"movement_jump") if swimming else 0
+				_driver.held = 1 << LegacyActorInput.wire(&"movement_jump") if swimming else 0
 			await _one_move(true)
 			shadow.advance(_actor.current_command)
 			var block := OwnerCheckpointSnapshot.new()

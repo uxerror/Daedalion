@@ -128,7 +128,7 @@ func _lane(lane: String) -> void:
 				checkpoint.life = 1
 				checkpoint.generation = 1
 				actor.authority_movement.capture_checkpoint(actor, checkpoint)
-				var codec := DemoCheckpointRecords.codec()
+				var codec := LegacyCheckpointRecords.codec()
 				var bytes := codec.encode(checkpoint)
 				if codec.decode(bytes) != null:
 					print("CHECKPOINT_BYTES ", lane, " ", bytes.size())

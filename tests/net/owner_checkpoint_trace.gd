@@ -58,10 +58,12 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnaps
 		source.generation = 1
 		source.tick = k
 		actor.authority_movement.capture_checkpoint(actor, source)
-	var block := DemoCheckpointRecords.codec().decode(DemoCheckpointRecords.codec().encode(source))
+	var block := LegacyCheckpointRecords.codec().decode(
+		LegacyCheckpointRecords.codec().encode(source)
+	)
 	state = block.state
 	profile = actor.capture_movement_profile()
-	var adapter := DemoLocomotionRecord.tuning(block)
+	var adapter := LegacyLocomotionRecord.tuning(block)
 	profile.jump_cost = adapter.jump_cost
 	room = Collision.new(actor)
 	body = StaminaBody.new()
@@ -69,7 +71,7 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnaps
 	body.state = state
 	body.walking_speed = profile.walking_speed
 	stamina = CogitoStaminaAttribute.new()
-	for key: String in DemoLocomotionRecord.ADAPTER_TUNING:
+	for key: String in LegacyLocomotionRecord.ADAPTER_TUNING:
 		if key != "jump_cost":
 			stamina.set(key, adapter.get(key))
 	stamina.use_floor_slope_for_run_exhaustion = adapter.use_floor_slope_for_run_exhaustion
@@ -102,7 +104,7 @@ func advance(cmd: ActorCommand) -> void:
 		cmd.toggle_crouch
 		and not fixed
 		and not state.posture_locked
-		and DemoActorInput.wire(&"movement_crouch") in cmd.edges
+		and LegacyActorInput.wire(&"movement_crouch") in cmd.edges
 	):
 		state.try_crouch = not state.try_crouch
 	state.cast_blocked = ((state.cast_enabled or not state.standing_shape) and room.blocked(origin))
@@ -130,14 +132,14 @@ func compare_to(actual: MotorState) -> void:
 	eye_error = maxf(eye_error, absf(state.head_position.y - actual.head_position.y))
 	stamina_error = maxf(stamina_error, absf(state.stamina - actual.stamina))
 	for key: String in (
-		(MotorMotionRecord.STATE_FLAGS + DemoLocomotionRecord.STATE_FLAGS)
+		(MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS)
 		+ ["mode", "posture", "floor_normal", "wall_normal", "ladder_contact", "ladder_ticks"]
 		+ ["ledge_stage", "ledge_target", "ledge_key", "roll_ticks"]
 		+ ["support_key", "support_local", "support_velocity"]
 	):
 		if state.get(key) != actual.get(key):
 			mismatches[key] = mismatches.get(key, 0) + 1
-	for key: String in DemoLocomotionRecord.STATE_TIMERS:
+	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
 		if ceili(state.get(key) / DT) != ceili(actual.get(key) / DT):
 			mismatches[key] = mismatches.get(key, 0) + 1
 

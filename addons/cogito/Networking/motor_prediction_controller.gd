@@ -14,7 +14,7 @@ const HALF_LIFE := 0.05
 const OFFSET_CAP := 0.25
 const SNAP_DISTANCE := 1.0
 const EXACT_STATE_FIELDS := (
-	(MotorMotionRecord.STATE_FLAGS + DemoLocomotionRecord.STATE_FLAGS)
+	(MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS)
 	+ [
 		"mode",
 		"posture",
@@ -406,7 +406,7 @@ func _difference(a: Variant, b: Variant) -> float:
 
 
 func _stamina_gate(value: float, block: OwnerCheckpointSnapshot) -> int:
-	var adapter := DemoLocomotionRecord.tuning(block)
+	var adapter := LegacyLocomotionRecord.tuning(block)
 	var gates := int(SprintStaminaRule.sprint(true, value))
 	gates |= int(SprintStaminaRule.can_start_sprint(false, true, true, value)) << 2
 	gates |= int(SprintStaminaRule.jump_affordable(true, value, adapter.jump_cost)) << 3
@@ -440,9 +440,9 @@ func _same_modifiers(block: OwnerCheckpointSnapshot, previous: OwnerCheckpointSn
 	for key: String in CHECKPOINT_FIELDS:
 		if block.get(key) != previous.get(key):
 			return _miss(key, _difference(block.get(key), previous.get(key)))
-	var adapter := DemoLocomotionRecord.tuning(block)
-	var prior := DemoLocomotionRecord.tuning(previous)
-	for key: String in DemoLocomotionRecord.ADAPTER_FLAGS + DemoLocomotionRecord.ADAPTER_TUNING:
+	var adapter := LegacyLocomotionRecord.tuning(block)
+	var prior := LegacyLocomotionRecord.tuning(previous)
+	for key: String in LegacyLocomotionRecord.ADAPTER_FLAGS + LegacyLocomotionRecord.ADAPTER_TUNING:
 		if adapter.get(key) != prior.get(key):
 			return _miss(key, _difference(adapter.get(key), prior.get(key)))
 	return true
@@ -483,7 +483,7 @@ func _continuous_matches(post: MotorState, s: MotorState, rate: int) -> bool:
 			var distance := _difference(predicted, authoritative)
 			if distance > FIELD_EPSILONS[key]:
 				return _miss(key, distance)
-	for key: String in DemoLocomotionRecord.STATE_TIMERS:
+	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
 		var difference := absf(post.get(key) - s.get(key))
 		if difference > 1.0 / rate:
 			return _miss(key, difference)
@@ -570,7 +570,7 @@ func begin_tick() -> void:
 	record_history.restore(block)
 	if solver.room.contact_set:
 		solver.room.contact_set.restore(block)
-	solver.profile.jump_cost = DemoLocomotionRecord.tuning(block).jump_cost
+	solver.profile.jump_cost = LegacyLocomotionRecord.tuning(block).jump_cost
 	last_restore_tick = block.tick
 	last_replay.clear()
 	for seq in range(first, newest + 1):

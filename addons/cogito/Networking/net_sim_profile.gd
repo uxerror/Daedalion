@@ -1,9 +1,10 @@
+class_name SimulationCapability
 extends RefCounted
 ## Bind-time description of one rule. Shape references are local to this incarnation.
 
 enum Simulation { INPUT, CONTACT, SCRIPTED, COMMIT, OBSERVED }
 
-## Local gameplay handles. DemoCheckpointRecords resolves their admitted wire IDs.
+## Local gameplay handles. LegacyCheckpointRecords resolves their admitted wire IDs.
 const DISPLACEMENT := Vector2i(1, 7)
 const IMPULSE := 6
 const CONTACT := 5

@@ -30,7 +30,7 @@ func _init(actor: CogitoNPC, session_players: Node) -> void:
 		"priority": npc.process_physics_priority,
 	}
 	if npc.has_meta(&"cogito_actor_profile") and players.multiplayer.is_server():
-		var rule: DemoCheckpointRecords.Profile = npc.get_meta(&"cogito_actor_profile")
+		var rule: SimulationCapability = npc.get_meta(&"cogito_actor_profile")
 		npc.collision_layer = rule.query_layer
 		npc.collision_mask = rule.query_mask
 	for area: Area3D in npc.find_children("*", "Area3D", true, false):
