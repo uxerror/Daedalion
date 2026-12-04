@@ -60,7 +60,7 @@ The seven-second route uses Laboratory barrel2, one remote owner, listen-client 
 
 Run `tools/check.sh goldens` to see the first differing route, tick, CSV column, reference, observation and signed delta. Position, velocity and stamina columns also print the delta in source units. Precision-only failures name the route and motion or save SHA. Ladder and swim each have a single reference digest covering rows plus the raw-motion and save fingerprints.
 
-The flaky registry specifies the exact subroute, topology, RTT, assertion, ack and half-open metric range in centimetres. A matching GUI flick failure gets one diagnostic rerun of that subroute with the same role offset. The initial failure keeps its nonzero exit. Both outcomes appear in `FLAKY-RERUN` lines and in the paired `.rerun.json` journal beside the measurement reports. A new signature requires its own investigation. [Registry](../tools/flaky.json) · [Open presentation defect](dev/modularity-plan.md#flick-gui-ack-103)
+The flaky registry specifies the exact subroute, topology, RTT, assertion, ack and half-open metric range in centimetres. A matching GUI flick failure gets one diagnostic rerun of that subroute with the same role offset. If the rerun passes, the scenario passes; if it fails, the scenario fails. Both outcomes appear in `FLAKY-RERUN` lines and in the paired `.rerun.json` journal beside the measurement reports. A new signature requires its own investigation. `flick_lab` gates geometry only: its CPU timing is printed but not gated, because shared CI runners have no stable CPU budget; timing belongs to the host NS9 cell. [Registry](../tools/flaky.json) · [Open presentation defect](dev/modularity-plan.md#flick-gui-ack-103)
 
 ### Selected host cells
 

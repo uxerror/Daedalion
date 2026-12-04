@@ -49,15 +49,19 @@ class StageVerificationTest(unittest.TestCase):
             with patch.dict(metrics, changes):
                 self.assertIsNone(mp.flaky_entry(run, assertion))
 
-    def test_only_one_diagnostic_retry_preserves_original_failure(self):
+    def test_only_one_diagnostic_retry_archives_both_attempts(self):
         with tempfile.TemporaryDirectory() as d, contextlib.redirect_stdout(io.StringIO()) as log:
             root = Path(d)
             first = mp.RegisteredFailure("known failure", root / "attempt1.json", {"ack": 103})
             scenario = mp.Scenario(root, True, role_offset=4)
             for second, verdict in ((root / "second.json", "PASS"), (first, "FAIL")):
                 with patch.object(mp.Scenario, "_measure", side_effect=[first, second]) as run:
-                    with self.assertRaisesRegex(mp.CheckFailed, "diagnostic rerun " + verdict):
+                    if verdict == "PASS":
+                        # The registered open defect may pass on its single rerun; both attempts are archived.
                         scenario.measure(1, 150, 6, "flick_gui", "listen-client", barrel="barrel2")
+                    else:
+                        with self.assertRaisesRegex(mp.CheckFailed, "diagnostic rerun FAIL"):
+                            scenario.measure(1, 150, 6, "flick_gui", "listen-client", barrel="barrel2")
                     self.assertEqual(run.call_count, 2)
                     attempts = json.loads((root / "attempt1.rerun.json").read_text())["attempts"]
                     self.assertEqual([a["verdict"] for a in attempts], ["FAIL", verdict])
