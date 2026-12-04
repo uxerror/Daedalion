@@ -2,6 +2,7 @@ extends GdUnitTestSuite
 
 const Lab := preload("res://addons/cogito/DemoScenes/COGITO_4_Laboratory.tscn")
 const Route := preload("prop_route.gd")
+const GripRoute := preload("grip_route.gd")
 
 var _level: Node3D
 var _previous: Node
@@ -19,6 +20,40 @@ func before_test() -> void:
 func after_test() -> void:
 	get_tree().current_scene = _previous
 	_level.free()
+
+
+func test_barrel_walk_clamps_the_carry_target_at_the_pre_movement_eye() -> void:
+	var driver := GripRoute.new()
+	driver.route = "flick"
+	driver.body_path = ^"barrel2"
+	driver.offline_level = _level
+	driver.place_for_barrel(_actor, _level)
+	_actor.player_attributes.strength.value_current = 6
+	_actor.input_source = driver
+	var barrel := _level.get_node(driver.body_path) as RigidBody3D
+	var component := barrel.get_node("CarryableComponent") as CogitoCarryableComponent
+	var ray := _actor.player_interaction_component.interaction_raycast
+	var query := PhysicsRayQueryParameters3D.new()
+	query.collision_mask = ray.collision_mask
+	query.exclude = [_actor.get_rid(), barrel.get_rid()]
+
+	# Finish the third flick, then compare the nine held walk commands with a ray
+	# from the eye before that command moves the player.
+	while driver.ticks < 162:
+		driver.flick_mouse(_actor)
+		await get_tree().physics_frame
+	var max_error := 0.0
+	for tick in 9:
+		query.from = ray.global_position
+		query.to = ray.to_global(ray.target_position)
+		var hit := _actor.get_world_3d().direct_space_state.intersect_ray(query)
+		assert_that(hit).is_not_empty()
+		if hit.is_empty():
+			return
+		await get_tree().physics_frame
+		assert_bool(component.is_being_carried).is_true()
+		max_error = maxf(max_error, component.carry_position.distance_to(hit.position))
+	assert_float(max_error).is_less(0.001)
 
 
 func test_laboratory_contacts(

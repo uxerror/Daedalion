@@ -295,6 +295,7 @@ var _input_suspended := false
 # Scratch storage for math with several inputs/outputs; refreshed at the callback that uses it.
 var _motion := MotorState.new()
 var _stair_offset := Vector3.ZERO
+var _solo_interaction_ray: RayCast3D
 var _speed_profile := LegacyLocomotionSettings.new()
 
 var _slide_floor: CogitoDoor
@@ -384,6 +385,9 @@ func _ready():
 	player_interaction_component.exclude_player(get_rid())
 
 	if not network_movement_only:
+		if player_interaction_component.interaction_raycast.enabled:
+			_solo_interaction_ray = player_interaction_component.interaction_raycast
+			_solo_interaction_ray.enabled = false
 		randomize()
 
 	radius = _calculate_player_radius()
@@ -1274,6 +1278,9 @@ func _physics_process(delta):
 		if network_movement_only and is_local_presentation:
 			network_action_sequence = -1
 	_free_look(delta)
+	# Solo carry uses this tick's look and the eye before the motor moves the body.
+	if _solo_interaction_ray and _solo_interaction_ray.can_process():
+		_solo_interaction_ray.force_raycast_update()
 	if state_chart.can_process() or authority_movement:
 		motor.tick(current_command, delta)
 
