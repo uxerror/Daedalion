@@ -181,7 +181,7 @@ func _ground_contact(state: Body, proxy: Space.Proxy, tick: int) -> void:
 				)
 
 
-func integrate(tick: int, rate: int, block: NetOwnerState = null) -> void:
+func integrate(tick: int, rate: int, block: OwnerCheckpointSnapshot = null) -> void:
 	if members.is_empty():
 		return
 	var order := members.keys()
@@ -208,7 +208,7 @@ func integrate(tick: int, rate: int, block: NetOwnerState = null) -> void:
 		var previous := state.pose
 		var impulse := Vector3.ZERO
 		if block and not block.records.is_empty():
-			impulse = NetOwnerState.Impulses.replay(block.records, key, tick)
+			impulse = DemoCheckpointRecords.Impulses.replay(block.records, key, tick)
 		if (
 			not state.frozen
 			and (not state.sleeping or carry != Vector3.ZERO or impulse != Vector3.ZERO)
@@ -398,7 +398,7 @@ func records(tick: int, with_impulses := false) -> Dictionary:
 	return rows
 
 
-func available(block: NetOwnerState) -> bool:
+func available(block: OwnerCheckpointSnapshot) -> bool:
 	var count := 0
 	for key in block.records:
 		if key.y == Grip.WIRE:
@@ -424,7 +424,7 @@ func available(block: NetOwnerState) -> bool:
 	return count <= LIMIT
 
 
-func observe(block: NetOwnerState) -> void:
+func observe(block: OwnerCheckpointSnapshot) -> void:
 	for key in block.records:
 		if key.y == WIRE:
 			var body := Body.new()
@@ -441,7 +441,7 @@ func observe(block: NetOwnerState) -> void:
 			)
 
 
-func restore(block: NetOwnerState) -> void:
+func restore(block: OwnerCheckpointSnapshot) -> void:
 	clear()
 	for key in block.records:
 		if key.y == Grip.WIRE:
@@ -467,7 +467,7 @@ func restore(block: NetOwnerState) -> void:
 	store(block.ack, block.tick)
 
 
-func confirm(block: NetOwnerState) -> void:
+func confirm(block: OwnerCheckpointSnapshot) -> void:
 	for key in block.records:
 		if key.y == WIRE and members.has(key.x):
 			confirmed[key.x] = true
@@ -479,7 +479,7 @@ func store(sequence: int, tick: int) -> void:
 		_posts.erase(_posts.keys()[0])
 
 
-func matches(block: NetOwnerState) -> bool:
+func matches(block: OwnerCheckpointSnapshot) -> bool:
 	var posts: Dictionary = _posts.get(block.ack, {})
 	var count := 0
 	for key in block.records:

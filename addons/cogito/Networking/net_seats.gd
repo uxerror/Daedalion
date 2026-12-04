@@ -160,7 +160,7 @@ func clamp_look(actor: CogitoPlayerAdvanced) -> void:
 		actor.sittable_look_marker = seat.look_marker_node.global_position
 
 
-func capture(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> bool:
+func capture(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot) -> bool:
 	var seat := actor.current_seat
 	if not actor.is_sitting or not seat:
 		return false

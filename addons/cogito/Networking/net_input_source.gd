@@ -8,7 +8,7 @@ const STALE_TICKS := 12
 const WINDOW := 24
 const HALF_RANGE := 1 << 31
 
-const DISPOSITION := NetOwnerState.Disposition
+const DISPOSITION := OwnerCheckpointSnapshot.Disposition
 
 var queue_age := 0
 var disposition := DISPOSITION.NEUTRAL
@@ -90,7 +90,7 @@ func consumed(sequence: int) -> bool:
 	return _consumed.has(sequence)
 
 
-func _observe(next: NetOwnerState.Disposition) -> void:
+func _observe(next: OwnerCheckpointSnapshot.Disposition) -> void:
 	if (
 		next == DISPOSITION.GAP
 		or (next != disposition and next in [DISPOSITION.HELD, DISPOSITION.NEUTRAL])

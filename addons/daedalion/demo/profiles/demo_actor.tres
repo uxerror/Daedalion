@@ -6,9 +6,10 @@
 
 [sub_resource type="Resource" id="Input"]
 script = ExtResource("entry")
-module_id = "input.actor"
+module_id = "movement.legacy_locomotion"
 
 [resource]
 script = ExtResource("profile")
 id = "demo_actor"
+module_roots = PackedStringArray("res://addons/daedalion/demo/modules")
 modules = [SubResource("Input")]

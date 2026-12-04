@@ -444,7 +444,7 @@ func _phase_record() -> PackedByteArray:
 
 ## Install sealed state even when the owner uses server movement. Replay the remaining
 ## sampled occurrences as values only. The action ledger resolves presentation separately.
-func restore_phase(block: NetOwnerState) -> void:
+func restore_phase(block: OwnerCheckpointSnapshot) -> void:
 	var row: Dictionary = block.records.get(Phase.KEY, {})
 	if not row.is_empty():
 		_install_phase(row.payload, block.tick, block.ack)

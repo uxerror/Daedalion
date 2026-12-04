@@ -222,9 +222,9 @@ func test_explosion_hits_each_target_once_and_replays_owner(
 			if post:
 				errors.append(post.transform.origin.distance_to(block.state.transform.origin))
 			for key in block.records:
-				if key.y == NetOwnerState.Profile.IMPULSE:
+				if key.y == DemoCheckpointRecords.Profile.IMPULSE:
 					var payload: PackedByteArray = block.records[key].payload
-					assert_int(payload.size()).is_equal(NetOwnerState.Impulses.STRIDE)
+					assert_int(payload.size()).is_equal(DemoCheckpointRecords.Impulses.STRIDE)
 					assert_int(payload.decode_u64(8)).is_equal(source)
 					recorded[key.x] = true
 	assert_int(recorded.size()).is_equal(2)
@@ -349,7 +349,7 @@ func test_displacement_provider_and_future_impulse_survive_replay() -> void:
 		if (
 			not outlined
 			and block.tick < at
-			and block.records.has(NetOwnerState.Profile.DISPLACEMENT)
+			and block.records.has(DemoCheckpointRecords.Profile.DISPLACEMENT)
 		):
 			outlined = true
 			_network[2].configure(1, 1, {"loss": 1.0})

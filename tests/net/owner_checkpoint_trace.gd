@@ -46,33 +46,34 @@ class StaminaBody:
 		return state.floor_normal
 
 
-func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: NetOwnerState = null) -> void:
+func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnapshot = null) -> void:
 	first = k
 	next_tick = k
 	world_from_room = actor.global_transform * actor.transform.affine_inverse()
 	var source := checkpoint
 	if not source:
-		source = NetOwnerState.new()
+		source = OwnerCheckpointSnapshot.new()
 		source.binding = 1
 		source.life = 1
 		source.generation = 1
 		source.tick = k
 		actor.authority_movement.capture_checkpoint(actor, source)
-	var block := NetOwnerState.decode(NetOwnerState.encode(source))
+	var block := DemoCheckpointRecords.codec().decode(DemoCheckpointRecords.codec().encode(source))
 	state = block.state
 	profile = actor.capture_movement_profile()
-	profile.jump_cost = block.jump_cost
+	var adapter := DemoLocomotionRecord.tuning(block)
+	profile.jump_cost = adapter.jump_cost
 	room = Collision.new(actor)
 	body = StaminaBody.new()
 	actor.get_parent().add_child(body)
 	body.state = state
 	body.walking_speed = profile.walking_speed
 	stamina = CogitoStaminaAttribute.new()
-	for key: String in NetOwnerState.STAMINA_TUNING:
+	for key: String in DemoLocomotionRecord.ADAPTER_TUNING:
 		if key != "jump_cost":
-			stamina.set(key, block.get(key))
-	stamina.use_floor_slope_for_run_exhaustion = block.use_floor_slope_for_run_exhaustion
-	stamina.is_locked = block.stamina_locked
+			stamina.set(key, adapter.get(key))
+	stamina.use_floor_slope_for_run_exhaustion = adapter.use_floor_slope_for_run_exhaustion
+	stamina.is_locked = adapter.stamina_locked
 	body.add_child(stamina)
 	stamina.set_process(false)
 	stamina.value_current = state.stamina
@@ -81,7 +82,7 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: NetOwnerState = null
 	stamina.regen_timer.paused = true
 	if not state.regen_stopped:
 		stamina.regen_timer.start(state.regen_remaining)
-		stamina.regen_timer.wait_time = block.regenerate_after
+		stamina.regen_timer.wait_time = adapter.regenerate_after
 	start_mode = state.mode
 	start_clearance = state.cast_blocked
 
@@ -129,14 +130,14 @@ func compare_to(actual: MotorState) -> void:
 	eye_error = maxf(eye_error, absf(state.head_position.y - actual.head_position.y))
 	stamina_error = maxf(stamina_error, absf(state.stamina - actual.stamina))
 	for key: String in (
-		NetOwnerState.FLAGS
+		(MotorMotionRecord.STATE_FLAGS + DemoLocomotionRecord.STATE_FLAGS)
 		+ ["mode", "posture", "floor_normal", "wall_normal", "ladder_contact", "ladder_ticks"]
 		+ ["ledge_stage", "ledge_target", "ledge_key", "roll_ticks"]
 		+ ["support_key", "support_local", "support_velocity"]
 	):
 		if state.get(key) != actual.get(key):
 			mismatches[key] = mismatches.get(key, 0) + 1
-	for key: String in NetOwnerState.TIMERS:
+	for key: String in DemoLocomotionRecord.STATE_TIMERS:
 		if ceili(state.get(key) / DT) != ceili(actual.get(key) / DT):
 			mismatches[key] = mismatches.get(key, 0) + 1
 

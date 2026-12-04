@@ -2,6 +2,8 @@ class_name CharacterMotor
 extends Node3D
 ## A clock fragment creates its standing body. A rig can instead lend its own
 ## CharacterBody to the explicit driver (including the authored collision hull).
+signal before_sample
+signal sampled(command: ActorCommand)
 signal presented(pose: Transform3D, eye: Transform3D)
 
 var body: CharacterBody3D
@@ -26,11 +28,14 @@ var commit_count := 0
 var _command: ActorCommand
 var _last_sequence := -1
 var _fresh := false
+var _chart: StateChart
+var _air_state: StateChartState
 var _source_actor: Node
 var _jump_wire: int
 var _extension_mode := MotorState.Mode.UNDEFINED
 var _prepared := false
 var _committed := false
+var _rejected := false
 var _pending_motion := Vector3.ZERO
 var _carried := Vector3.ZERO
 var _pose := Transform3D.IDENTITY
@@ -42,10 +47,15 @@ func bind_context(entity: EntityContext, _role: String) -> void:
 	var profile := entity.session.profile
 	for key: String in profile.resolved_settings["movement.motor"]:
 		settings.set(key, profile.resolved_settings["movement.motor"][key])
+	_chart = entity.chart
+	if _chart:
+		_air_state = _chart.get_node("Root/locomotion/air")
 	_source_actor = entity
 	_jump_wire = profile.action_wires[&"movement_jump"]
 	name = "CharacterMotor"
 	body = CharacterBody3D.new()
+	body.collision_layer = settings.collision_layer
+	body.collision_mask = settings.collision_mask
 	add_child(body)
 	active_shape = CollisionShape3D.new()
 	var hull := CapsuleShape3D.new()
@@ -70,22 +80,61 @@ func bind_body(
 
 
 func tick(command: ActorCommand, dt: float) -> void:
-	_tick += 1
-	_begin(command)
-	tick_probes(_tick, dt)
-	tick_mode(_tick, dt)
-	tick_integrate(_tick, dt)
-	tick_contacts(_tick, dt)
+	_begin(command, body.global_transform)
+	_advance(dt)
 	tick_commit(_tick, dt)
 	tick_present(_tick, dt)
 
 
+## Evaluate the same phases against a private post. The query provider may use
+## historical geometry. Only a successful solve publishes the destination state.
+func replay_tick(
+	post: MotorState,
+	command: ActorCommand,
+	dt: float,
+	previous: int,
+	query_from_local := Transform3D.IDENTITY
+) -> bool:
+	state.copy_from(post)
+	_last_sequence = previous
+	_begin(command, query_from_local * post.transform)
+	if not _advance(dt):
+		return false
+	if _extension_mode == MotorState.Mode.UNDEFINED:
+		state.transform = query_from_local.affine_inverse() * _pose
+	commit_replay_post(post, state)
+	return true
+
+
+## Publish one accepted value tick, including an explicit seat/drive grant.
+func commit_replay_post(post: MotorState, resolved: MotorState) -> void:
+	post.copy_from(resolved)
+	_count_commit()
+
+
+func _advance(dt: float) -> bool:
+	_tick += 1
+	tick_probes(_tick, dt)
+	if _rejected:
+		return false
+	tick_mode(_tick, dt)
+	tick_integrate(_tick, dt)
+	tick_contacts(_tick, dt)
+	return not _rejected
+
+
+func reject_replay() -> void:
+	_rejected = true
+
+
 func tick_input(at: int, _dt: float) -> void:
+	before_sample.emit()
 	var command := source.sample(_source_actor, at) if source else ActorCommand.new()
-	_begin(command)
+	_begin(command, body.global_transform)
+	sampled.emit(_command)
 
 
-func _begin(command: ActorCommand) -> void:
+func _begin(command: ActorCommand, origin: Transform3D) -> void:
 	if not command:
 		command = ActorCommand.new()
 		command.sequence = _last_sequence
@@ -97,7 +146,8 @@ func _begin(command: ActorCommand) -> void:
 	_last_sequence = maxi(_last_sequence, command.sequence)
 	_command = command
 	_committed = false
-	_pose = body.global_transform
+	_rejected = false
+	_pose = origin
 	_carried = _pending_motion
 	_pose.origin += _carried
 	_pending_motion = Vector3.ZERO
@@ -176,7 +226,10 @@ func _prepare_standing(dt: float) -> void:
 
 
 func tick_contacts(_at: int, dt: float) -> void:
-	if _committed or _extension_mode != MotorState.Mode.UNDEFINED:
+	if _committed:
+		return
+	if _extension_mode != MotorState.Mode.UNDEFINED:
+		extension.resolve_mode(self, _command, dt)
 		return
 	if _prepared:
 		extension.resolve_standing(self, _command, dt)
@@ -207,6 +260,9 @@ func tick_commit(_at: int, _dt: float) -> void:
 	if not _committed:
 		commit_pose(_pose)
 	state.transform = body.transform
+	if _air_state and (_air_state.get_parent() as StateChartState).active:
+		if _air_state.active == state.on_floor:
+			_chart.send_event(&"motor_grounded" if state.on_floor else &"motor_airborne")
 
 
 ## Native slide updates both contacts and pose atomically from the chart's perspective.

@@ -299,7 +299,7 @@ func _reject_release(_reason: String, token: int, sequence: int) -> void:
 
 
 ## If all four input copies vanished, a later coherent held checkpoint restores the hold.
-func observe_grip(block: NetOwnerState) -> void:
+func observe_grip(block: OwnerCheckpointSnapshot) -> void:
 	if _release_sequence < 0 or block.ack < _release_sequence:
 		return
 	for key in block.records:

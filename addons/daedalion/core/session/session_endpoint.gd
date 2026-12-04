@@ -7,7 +7,7 @@ signal failed(reason: String)
 signal rejected(peer_id: int, reason: String)
 signal admission_difference(detail: String)
 
-const PROTOCOL_VERSION := 29
+const PROTOCOL_VERSION := 30
 const HANDSHAKE_MS := 10000
 const THROTTLE_INTERVAL_MS := 5000
 
@@ -63,7 +63,7 @@ func _connected() -> void:
 
 
 func _schema_digest() -> String:
-	return game_profile.simulation_digest
+	return game_profile.admission_digest()
 
 
 func _admission_ready() -> void:

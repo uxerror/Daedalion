@@ -51,7 +51,7 @@ func authority_tick(tick: int) -> void:
 		active_ticks += int(not corpse.resting and corpse.bones.size() == 40)
 
 
-func representative(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> bool:
+func representative(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot) -> bool:
 	match route:
 		"dense":
 			return actor.owner_prediction.solver.room.contact_set.members.size() == 4

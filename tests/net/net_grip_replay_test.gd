@@ -88,7 +88,7 @@ func _check_public_snap() -> void:
 
 ## Integrate the freely suspended crate from the wire independently of Contact's query solver.
 func _independent_body(
-	block: NetOwnerState, handle: int, component: CogitoCarryableComponent
+	block: OwnerCheckpointSnapshot, handle: int, component: CogitoCarryableComponent
 ) -> Body:
 	var shadow := Shadow.new(_authority.actor, block.tick, block)
 	var row := block.records[Vector2i(handle, Grip.WIRE)]
@@ -96,7 +96,7 @@ func _independent_body(
 	spring.restore(row.payload)
 	var result := Body.new()
 	result.decode(
-		block.records[Vector2i(handle, NetOwnerState.Profile.CONTACT)].payload.slice(0, 101)
+		block.records[Vector2i(handle, DemoCheckpointRecords.Profile.CONTACT)].payload.slice(0, 101)
 	)
 	var prop := component.get_parent() as RigidBody3D
 	var drag := (

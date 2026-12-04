@@ -225,21 +225,27 @@ func _correct_drive(driver: CogitoPlayerAdvanced, replica: CogitoVehicle) -> voi
 		var block := predictor.queued
 		if not block or predictor.newest <= block.ack:
 			continue
-		var update := NetOwnerState.decode(NetOwnerState.encode(block))
-		var key := NetOwnerState.SeatMotion.KEY
-		var seat := NetOwnerState.SeatMotion.new()
+		var update := DemoCheckpointRecords.codec().decode(
+			DemoCheckpointRecords.codec().encode(block)
+		)
+		var key := DemoCheckpointRecords.SeatMotion.KEY
+		var seat := DemoCheckpointRecords.SeatMotion.new()
 		seat.read(update.records[key].payload)
 		seat.drive.pose.origin.x += 0.30
 		update.records[key].payload = seat.encode()
 		var original: Transform3D = predictor.driven_pose(replica)
 		var events: Array[int] = []
 		replica.vehicle_moved.connect(func(): events.append(1), CONNECT_ONE_SHOT)
+		var commits := predictor.solver.motor.commit_count
 		predictor.queued = update
 		predictor.begin_tick()
 		var corrected: Transform3D = predictor.driven_pose(replica)
 		assert_float(predictor.last_vehicle_error).is_equal_approx(0.30, 0.001)
 		assert_float(corrected.origin.x - original.origin.x).is_equal_approx(0.30, 0.002)
 		assert_int(predictor.last_replay.size()).is_equal(predictor.newest - update.ack)
+		assert_int(predictor.solver.motor.commit_count - commits).is_equal(
+			predictor.last_replay.size()
+		)
 		assert_array(events).is_empty()
 		assert_bool(predictor.active).is_true()
 		return
@@ -377,9 +383,9 @@ func test_custom_observed_vehicle_keeps_its_own_motion() -> void:
 	for branch: Facade in [_server, _a, _b]:
 		var room := branch.player_world
 		var car := room.active_level().get_node("Vehicle") as CogitoVehicle
-		for rule: NetOwnerState.Profile in room.world.entities.simulation.capabilities(car):
+		for rule: DemoCheckpointRecords.Profile in room.world.entities.simulation.capabilities(car):
 			if rule.capability == &"motion":
-				rule.simulation = NetOwnerState.Profile.Simulation.OBSERVED
+				rule.simulation = DemoCheckpointRecords.Profile.Simulation.OBSERVED
 	var vehicle := _level_root.get_node("Vehicle") as CogitoVehicle
 	var initial := vehicle.global_transform
 	_use(_a, "Vehicle/BasicInteraction")

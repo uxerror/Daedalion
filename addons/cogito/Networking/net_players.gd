@@ -76,10 +76,10 @@ var _serial := 0
 var _tick := 0
 var _physics_frame := -1
 var _elapsed := 0.0
-var _reader := NetOwnerState.Reader.new()
+var _reader: OwnerCheckpointCodec.Reader
 var _writer := StreamPeerBuffer.new()
-var _eligible := NetOwnerState.new()
-var _fallback := NetOwnerState.new()
+var _eligible := OwnerCheckpointSnapshot.new()
+var _fallback := OwnerCheckpointSnapshot.new()
 
 
 func _ready() -> void:
@@ -119,6 +119,7 @@ func _ready() -> void:
 	interactions.world = world
 	add_child(interactions)
 	_session = get_parent()
+	_reader = DemoCheckpointRecords.for_profile(_session.game_profile).reader()
 	process_physics_priority = 100
 	if _secondary:
 		_session.left.connect(_remove)
@@ -429,7 +430,7 @@ func _create(
 	life: int,
 	start: Transform3D,
 	initial_pose: Dictionary = {},
-	checkpoint: NetOwnerState = null
+	checkpoint: OwnerCheckpointSnapshot = null
 ) -> void:
 	var avatar := AVATAR.new()
 	avatar.lifetime = life
@@ -553,11 +554,11 @@ func _private_frame(avatar: AVATAR, public_frame: Dictionary, peer: int) -> Dict
 	elif avatar.actor.authority_movement:
 		block.dynamic_support = avatar.actor.authority_movement.dynamic_support
 	frame.ack = block.ack
-	frame.owner_state = NetOwnerState.encode(block, _writer)
+	frame.owner_state = _reader.codec.encode(block, _writer)
 	return frame
 
 
-func _owner_checkpoint(frame: Dictionary, life: int) -> NetOwnerState:
+func _owner_checkpoint(frame: Dictionary, life: int) -> OwnerCheckpointSnapshot:
 	var wire: Variant = frame.get("owner_state")
 	if not wire is PackedByteArray:
 		return null
@@ -593,7 +594,7 @@ func _spawn(key: String, binding: int, id: String, life: int, frame: Dictionary)
 		return
 	if _level_key != key or _session.for_id(id).is_empty():
 		return
-	var checkpoint: NetOwnerState
+	var checkpoint: OwnerCheckpointSnapshot
 	if id == _session.local_id:
 		checkpoint = _owner_checkpoint(frame, life)
 		if not checkpoint:
@@ -866,7 +867,7 @@ func _poses(batch: Array) -> void:
 func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) -> void:
 	var avatar := avatar_for(id)
 	if avatar and avatar.timeline and avatar.lifetime == life:
-		var checkpoint: NetOwnerState
+		var checkpoint: OwnerCheckpointSnapshot
 		var measure := avatar.prediction != null and avatar.prediction.measure_replay
 		var started := Time.get_ticks_usec() if measure else 0
 		if avatar.actor == local_actor:

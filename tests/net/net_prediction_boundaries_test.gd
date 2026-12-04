@@ -190,7 +190,9 @@ func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
 	await _replay_after_spend()
 	await _ticks(36)
 	var tired := _owner.prediction.state.duplicate() as MotorState
-	assert_float(tired.stamina).is_less(_owner.prediction.baseline.jump_cost)
+	assert_float(tired.stamina).is_less(
+		DemoLocomotionRecord.tuning(_owner.prediction.baseline).jump_cost
+	)
 	assert_int(tired.mode).is_equal(MotorState.Mode.WALKING)
 	_driver.tap = true
 	await _ticks(1)

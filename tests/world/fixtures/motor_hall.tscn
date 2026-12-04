@@ -1,0 +1,22 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/world/world_context.gd" id="world"]
+
+[sub_resource type="BoxShape3D" id="Floor"]
+size = Vector3(40, 1, 80)
+
+[sub_resource type="BoxMesh" id="FloorMesh"]
+size = Vector3(40, 1, 80)
+
+[node name="MotorHall" type="SubViewport"]
+script = ExtResource("world")
+
+[node name="Floor" type="StaticBody3D" parent="."]
+position = Vector3(0, -0.5, 0)
+[node name="Hull" type="CollisionShape3D" parent="Floor"]
+shape = SubResource("Floor")
+[node name="FloorMesh" type="MeshInstance3D" parent="Floor"]
+mesh = SubResource("FloorMesh")
+
+[node name="West" type="Marker3D" parent="."]
+position = Vector3(2, 0, 3)

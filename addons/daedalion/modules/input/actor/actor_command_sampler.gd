@@ -3,6 +3,7 @@ extends ActorCommandSource
 ## Feed only the events routed to this owner. Mouse aim is updated synchronously.
 signal mouse_motion(relative: Vector2)
 var profile: ResolvedProfile
+var aim_source: Node
 var stick := Vector2.ZERO
 var active := true
 var _pending := PackedByteArray()
@@ -79,7 +80,7 @@ func view_event(index: int) -> InputEvent:
 
 
 func sample(actor: Node, sequence: int) -> ActorCommand:
-	var command := super.sample(actor, sequence)
+	var command := super.sample(aim_source if aim_source else actor, sequence)
 	if not active or _neutral:
 		_neutral = false
 		clear()

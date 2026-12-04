@@ -114,7 +114,7 @@ cannot replay an edge.
 `encode()` and `decode()` use a 28-byte header plus one byte per edge. The header contains a uint32
 sequence, five float32 values and a uint32 button word. Bits 30 and 31 encode the actor’s crouch
 preference and suppressed input respectively.
-Edge IDs come from `ResolvedProfile.action_wires`. Bit 7 marks release. Protocol 29 pins the
+Edge IDs come from `ResolvedProfile.action_wires`. Bit 7 marks release. Protocol 30 retains the
 shipped 25 IDs in the input manifest. Remapping a control leaves these bytes unchanged.
 
 A scripted source can use the same controller as the demo. For example, this source walks forward
@@ -136,6 +136,8 @@ its edges once per accepted sequence. Override `neutral_command()` for rig-speci
 `get_aim_transform()` for the actor's eye origin. The shared `ActorCommandSampler` collects routed events, samples the selected profile and
 emits mouse motion immediately. `DemoActorControls` applies look to the demo rig and forwards
 local view events to its HUD.
+
+The demo owner restores a protocol-30 `OwnerCheckpointSnapshot`. `MotorReplayStep` runs the motor phases against historical query geometry and private state. Replayed ticks share the authority locomotion rules and publish one value-state commit each. The new static actor follows committed ground/air transitions in its composed chart. See the [module contracts](modules.md).
 
 ## What other scripts can rely on
 

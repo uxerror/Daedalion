@@ -1,4 +1,5 @@
-extends RefCounted
+class_name MotorReplayStep
+extends LocomotionModePort
 ## Value-only iteration against the owner's room. No actor movement or gameplay callbacks.
 
 const Collision := preload("../CogitoObjects/cogito_movement_collision.gd")
@@ -29,6 +30,11 @@ var sampled_eye := Transform3D.IDENTITY
 var pending_grip: CogitoCarryableComponent
 var grip_sequence := -1
 var grip_token := 0
+var motor := CharacterMotor.new()
+var _block: OwnerCheckpointSnapshot
+var _at: int
+var _grip_head: Vector3
+var _grip_mode: MotorState.Mode
 var _actor: CogitoPlayerAdvanced
 var _step := LegacyLocomotion.new()
 var _volume := Collision.Volumes.new()
@@ -37,6 +43,7 @@ var _blocked_command := ActorCommand.new()
 
 
 func _init(actor: CogitoPlayerAdvanced, tuning: LegacyLocomotionSettings, mask: int) -> void:
+	motor.extension = self
 	_actor = actor
 	profile = tuning
 	room = Collision.new(actor, mask)
@@ -70,7 +77,9 @@ func arm_grip(component: CogitoCarryableComponent, sequence: int) -> void:
 		TRACE.event("pickup_preview", {"seq": sequence, "body": String(body.name)})
 
 
-func advance(s: MotorState, raw: ActorCommand, block: NetOwnerState, observed_tick := -1.0) -> bool:
+func advance(
+	s: MotorState, raw: ActorCommand, block: OwnerCheckpointSnapshot, observed_tick := -1.0
+) -> bool:
 	room.boundary_collider_id = 0
 	var cmd := raw
 	if block.input_blocked:
@@ -79,16 +88,24 @@ func advance(s: MotorState, raw: ActorCommand, block: NetOwnerState, observed_ti
 		cmd.pitch = s.head_pitch
 		cmd.neck_yaw = s.neck_yaw
 		cmd.has_control = false
-	var at := block.tick + raw.sequence - block.ack
+	_at = block.tick + raw.sequence - block.ack
+	_block = block
 	if room.query:
-		room.query.actors.prepare(observed_tick if observed_tick >= 0 else float(at), room._mask)
-	if is_instance_valid(pending_grip) and raw.sequence == grip_sequence:
+		room.query.actors.prepare(observed_tick if observed_tick >= 0 else float(_at), room._mask)
+	var accepted := motor.replay_tick(s, cmd, 1.0 / block.rate, raw.sequence - 1)
+	_block = null
+	return accepted
+
+
+func probe(driver: CharacterMotor, cmd: ActorCommand, _dt: float) -> bool:
+	var s := driver.state
+	if is_instance_valid(pending_grip) and _at == _block.tick + grip_sequence - _block.ack:
 		var key: int = pending_grip.get_parent().get_meta(&"cogito_contact").key
-		room.contact_set.start_grip(key, grip_token, pending_grip, at)
-	if not room.prepare_support(s, at, block):
+		room.contact_set.start_grip(key, grip_token, pending_grip, _at)
+	if not room.prepare_support(s, _at, _block):
 		suspend_reason = "dynamic_support"
-		return false
-	var dt := 1.0 / block.rate
+		driver.reject_replay()
+		return true
 	var origin := world_from_room * s.transform
 	var rotation := Basis.from_euler(Vector3(0, cmd.yaw, 0))
 	s.body_basis = origin.basis * rotation
@@ -96,53 +113,73 @@ func advance(s: MotorState, raw: ActorCommand, block: NetOwnerState, observed_ti
 	s.head_pitch = cmd.pitch
 	s.neck_yaw = cmd.neck_yaw
 	s.has_control = cmd.has_control
-	var grip_head := s.head_position
-	var grip_mode := s.mode
+	_grip_head = s.head_position
+	_grip_mode = s.mode
 	var fixed_posture := s.mode in [MODE.SWIMMING, MODE.LEDGE_CLIMBING]
 	if cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
 		for edge in cmd.edges:
 			if edge == DemoActorInput.wire(&"movement_crouch"):
 				s.try_crouch = not s.try_crouch
 	s.cast_blocked = (s.cast_enabled or not s.standing_shape) and room.blocked(origin)
-	var step := _step
-	var volume := room.volumes(origin, s, cmd, _volume)
+	room.volumes(origin, s, cmd, _volume)
+	return true
+
+
+func select_mode(driver: CharacterMotor, _cmd: ActorCommand, _dt: float) -> MotorState.Mode:
+	return driver.state.mode
+
+
+func integrate(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
+	var block := _block
+	var s := driver.state
 	suspend_reason = "unsupported_contact"
-	step.request(s, profile, cmd, dt, volume)
-	if block.records.has(NetOwnerState.Profile.DISPLACEMENT):
-		var data: PackedByteArray = block.records[NetOwnerState.Profile.DISPLACEMENT].payload
+	_step.request(s, profile, cmd, dt, _volume)
+	if block.records.has(DemoCheckpointRecords.Profile.DISPLACEMENT):
+		var data: PackedByteArray = (
+			block.records[DemoCheckpointRecords.Profile.DISPLACEMENT].payload
+		)
 		var world: Node = _actor.player_interaction_component.network_interactions.world
 		s.requested_velocity += (
-			NetOwnerState.Displacement.displacement(data, world, at, s.support_key) / dt
+			DemoCheckpointRecords.Displacement.displacement(data, world, _at, s.support_key) / dt
 		)
 	if not block.records.is_empty():
-		s.requested_velocity += NetOwnerState.Impulses.replay(block.records, 1, at)
+		s.requested_velocity += DemoCheckpointRecords.Impulses.replay(block.records, 1, _at)
+
+
+func resolve_mode(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
+	var s := driver.state
+	var origin := world_from_room * s.transform
 	var hit := room.solve(origin, s, profile, dt, _contact)
 	if hit.legacy:
 		suspend_reason = "dynamic_support" if hit.dynamic_floor else "unsupported_contact"
-		return false
+		driver.reject_replay()
+		return
 	if room.contact_set:
 		room.contact_set.select(hit.support_key, hit.touched, room.query_tick, false)
 		room.contact_set.push(hit.walls, s.requested_velocity, _actor)
-		room.contact_set.drive_grip(_actor, cmd, origin, grip_head, grip_mode, false, s.stamina)
-		room.contact_set.store(raw.sequence, room.query_tick)
-	step.finish(s, profile, cmd, hit, dt, world_from_room.affine_inverse())
+		room.contact_set.drive_grip(_actor, cmd, origin, _grip_head, _grip_mode, false, s.stamina)
+		room.contact_set.store(_at - _block.tick + _block.ack, room.query_tick)
+	_step.finish(s, profile, cmd, hit, dt, world_from_room.affine_inverse())
 	if room.contact_set and room.contact_set.grip:
 		var body := Transform3D(Basis(Vector3.UP, cmd.yaw), _actor.body.position)
 		var neck := Transform3D(Basis(Vector3.UP, cmd.neck_yaw), _actor.neck.position)
 		var head := Transform3D(Basis(Vector3.RIGHT, cmd.pitch), s.head_position)
 		sampled_eye = world_from_room * s.transform * body * neck * head
 	if s.has_stamina:
-		_advance_stamina(s, block, step.jump, hit.pose.origin.y, dt)
-	return s.mode in SUPPORTED
+		_advance_stamina(s, DemoLocomotionRecord.tuning(_block), _step.jump, hit.pose.origin.y, dt)
+	if s.mode not in SUPPORTED:
+		driver.reject_replay()
 
 
 func close() -> void:
+	motor.extension = null
+	motor.free()
 	room.close()
 
 
 ## Mirror the authority's fixed stamina timer against private movement values only.
 func _advance_stamina(
-	s: MotorState, b: NetOwnerState, jump: bool, height: float, dt: float
+	s: MotorState, b: DemoLocomotionRecord.Tuning, jump: bool, height: float, dt: float
 ) -> void:
 	if jump and not b.stamina_locked:
 		s.stamina = maxf(0, s.stamina - b.jump_cost)

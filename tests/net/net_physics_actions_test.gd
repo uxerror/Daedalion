@@ -384,7 +384,7 @@ func test_granted_rigid_body_is_in_private_contact_checkpoint() -> void:
 	var box: RigidBody3D = _level_root.get_node("CarryBox")
 	var handle: int = box.get_meta(&"cogito_contact").key
 	var rows := avatar.contact_set.records(_server.player_world._tick)
-	assert_bool(rows.has(Vector2i(handle, NetOwnerState.Profile.CONTACT))).is_true()
+	assert_bool(rows.has(Vector2i(handle, DemoCheckpointRecords.Profile.CONTACT))).is_true()
 
 
 func test_release_with_all_command_batches_held_waits_for_the_bound_command() -> void:

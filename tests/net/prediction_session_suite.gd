@@ -132,7 +132,7 @@ func _combat_event(_actor: CogitoPlayerAdvanced, event: StringName, _point: Vect
 	_shots += int(event == &"fire")
 
 
-func _verify_replay(block: NetOwnerState) -> void:
+func _verify_replay(block: OwnerCheckpointSnapshot) -> void:
 	var prediction := _owner.prediction
 	var live_sequence := _owner.actor.last_consumed_sequence
 	var samples := _driver.samples
@@ -264,11 +264,11 @@ func _push_in_volume(mode: int) -> void:
 	fail("Missing authoritative volume checkpoint after push")
 
 
-func _deliver(block: NetOwnerState) -> void:
+func _deliver(block: OwnerCheckpointSnapshot) -> void:
 	var frame := _owner.timeline.latest().duplicate()
 	frame.tick = block.tick
 	frame.ack = block.ack
-	frame.owner_state = NetOwnerState.encode(block)
+	frame.owner_state = DemoCheckpointRecords.codec().encode(block)
 	_client.player_world._receive_pose(_client.local_player_id(), block.life, frame)
 
 

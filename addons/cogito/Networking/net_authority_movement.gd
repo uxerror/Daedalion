@@ -8,7 +8,6 @@ const Snapshot := preload("net_snapshot.gd")
 const MODE := MotorState.Mode
 const STAGE := MotorState.LedgeStage
 const POSTURE := MotorState.Posture
-const Solver := preload("net_prediction_step.gd")
 const EVENTS := {
 	MODE.IDLE: &"idle",
 	MODE.LADDER_CLIMBING: &"climb_ladder",
@@ -28,7 +27,7 @@ var room: Collision
 var profile: LegacyLocomotionSettings
 var contacts: Collision.Contact
 var scripted_displacement := PackedByteArray()
-var impulses := NetOwnerState.Impulses.new()
+var impulses := DemoCheckpointRecords.Impulses.new()
 var dynamic_support := false
 var handoff_support := false
 var handoff_velocity := Vector3.ZERO
@@ -155,7 +154,7 @@ func follow_motion(
 ) -> void:
 	var world: Node = actor.player_interaction_component.network_interactions.world
 	if motion and world.supports.get(motion.key) == motion:
-		scripted_displacement = NetOwnerState.Displacement.capture(
+		scripted_displacement = DemoCheckpointRecords.Displacement.capture(
 			motion, actor.global_position, first, last
 		)
 
@@ -179,7 +178,7 @@ func unbind(actor: CogitoPlayerAdvanced) -> void:
 
 
 func supports_volumes(actor: CogitoPlayerAdvanced) -> bool:
-	return not actor.is_sitting and actor.current_moving_state in Solver.SUPPORTED
+	return not actor.is_sitting and actor.current_moving_state in MotorReplayStep.SUPPORTED
 
 
 ## True only for a committed static solve still in a supported mode at publication.
@@ -204,35 +203,36 @@ func observe_modifiers(actor: CogitoPlayerAdvanced) -> void:
 		_modifier_speed = speed
 
 
-func capture_checkpoint(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> void:
+func capture_checkpoint(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot) -> void:
 	block.state = actor.capture_movement_state(block.state)
 	block.modifier_generation = modifier_generation
 	# The authored ShapeCast can still describe the previous physics frame.
 	block.state.cast_blocked = _committed_clearance
 	impulses.record(block.records, 1, block.life)
 	if not scripted_displacement.is_empty():
-		block.records[NetOwnerState.Profile.DISPLACEMENT] = {
+		block.records[DemoCheckpointRecords.Profile.DISPLACEMENT] = {
 			"life": block.life, "payload": scripted_displacement
 		}
 	block.teleported = _teleported
 	block.input_blocked = actor.network_input_blocked
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
+	var adapter := DemoLocomotionRecord.tuning(block)
 	if stamina:
-		block.stamina_locked = stamina.is_locked
-		block.use_floor_slope_for_run_exhaustion = stamina.use_floor_slope_for_run_exhaustion
-		block.value_max = stamina.value_max
-		block.stamina_regen_speed = stamina.stamina_regen_speed
-		block.run_exhaustion_speed = stamina.run_exhaustion_speed
-		block.uphill_run_exhaustion_max_speed = stamina.uphill_run_exhaustion_max_speed
-		block.downhill_run_exhaustion_max_speed = stamina.downhill_run_exhaustion_max_speed
-		block.step_slope_multiplier = stamina.step_slope_multiplier
-		block.regenerate_after = stamina.regenerate_after
-		block.jump_cost = profile.jump_cost
+		adapter.stamina_locked = stamina.is_locked
+		adapter.use_floor_slope_for_run_exhaustion = stamina.use_floor_slope_for_run_exhaustion
+		adapter.value_max = stamina.value_max
+		adapter.stamina_regen_speed = stamina.stamina_regen_speed
+		adapter.run_exhaustion_speed = stamina.run_exhaustion_speed
+		adapter.uphill_run_exhaustion_max_speed = stamina.uphill_run_exhaustion_max_speed
+		adapter.downhill_run_exhaustion_max_speed = stamina.downhill_run_exhaustion_max_speed
+		adapter.step_slope_multiplier = stamina.step_slope_multiplier
+		adapter.regenerate_after = stamina.regenerate_after
+		adapter.jump_cost = profile.jump_cost
 	else:
-		block.stamina_locked = false
-		block.use_floor_slope_for_run_exhaustion = false
-		for key: String in NetOwnerState.STAMINA_TUNING:
-			block.set(key, 0.0)
+		adapter.stamina_locked = false
+		adapter.use_floor_slope_for_run_exhaustion = false
+		for key: String in DemoLocomotionRecord.ADAPTER_TUNING:
+			adapter.set(key, 0.0)
 
 
 func integrate_authority(actor: CogitoPlayerAdvanced, dt: float) -> void:
@@ -296,7 +296,7 @@ func integrate_authority(actor: CogitoPlayerAdvanced, dt: float) -> void:
 			scripted_displacement.clear()
 		else:
 			s.requested_velocity += (
-				NetOwnerState.Displacement.displacement(
+				DemoCheckpointRecords.Displacement.displacement(
 					scripted_displacement, world, world.support_tick, s.support_key
 				)
 				/ dt

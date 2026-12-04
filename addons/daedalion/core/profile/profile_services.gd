@@ -115,6 +115,45 @@ func collect(manifest: ModuleManifest) -> void:
 		_result.wire_schemas[id] = manifest.wire_schemas[id]
 		_wire_origins[id] = manifest.id
 
+	for id in manifest.checkpoint_wires:
+		var wire := manifest.checkpoint_wires[id]
+		var version := manifest.wire_schemas.get(id, 0) as int
+		if (
+			wire < 1
+			or wire > 255
+			or version < 1
+			or version > 255
+			or _result.checkpoint_schema.has(wire)
+		):
+			_result.reject(
+				"checkpoint_wire",
+				manifest.id,
+				"checkpoint_wires",
+				"Assign a distinct u8 wire and a version to " + id
+			)
+			continue
+		_result.checkpoint_schema[wire] = {
+			"id": id,
+			"module": manifest.id,
+			"version": version,
+			"codec": manifest.checkpoint_codec if id == manifest.checkpoint_record else ""
+		}
+	if (
+		not manifest.checkpoint_record.is_empty()
+		and (
+			not manifest.checkpoint_wires.has(manifest.checkpoint_record)
+			or not ResourceScriptIndex.new(&"CheckpointRecordCodec").contains_script(
+				manifest.checkpoint_codec
+			)
+		)
+	):
+		_result.reject(
+			"checkpoint_owner",
+			manifest.id,
+			"checkpoint_record",
+			"Declare a wire and a record codec for " + manifest.checkpoint_record
+		)
+
 
 func _collect_factories(manifest: ModuleManifest, role: String, paths: PackedStringArray) -> void:
 	var scopes := {}
@@ -326,6 +365,13 @@ func digest(settings: Dictionary) -> String:
 		"world_defaults": _result.world_defaults,
 		"collision_rules": _result.collision_rules,
 	}
+	var charts := {}
+	for id in _result.archetype_plans:
+		var chart: Dictionary = _result.archetype_plans[id].chart
+		if not chart.is_empty():
+			charts[id] = chart
+	if not charts.is_empty():
+		handshake["charts"] = charts
 	if _result.ticks_per_second != ResolvedProfile.DEFAULT_TICKS_PER_SECOND:
 		handshake["ticks_per_second"] = _result.ticks_per_second
 	return JSON.stringify(handshake, "", true, true).sha256_text()

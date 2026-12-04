@@ -19,6 +19,15 @@ func _run() -> void:
 		quit(1)
 		return
 	var failures := 0
+	var player := (
+		(load("res://addons/cogito/PackedScenes/cogito_player_advanced.tscn") as PackedScene)
+		. instantiate()
+	)
+	var aim := player.get_node_or_null("Body/Neck/Head/Eyes/Camera")
+	if not aim is Marker3D or aim.has_node("ViewCamera"):
+		printerr("PACK PROBE dedicated player requires the simulation eye without its view camera")
+		failures += 1
+	player.free()
 	var baked := 0
 	for path: String in LEVELS:
 		var level := (load(path) as PackedScene).instantiate()

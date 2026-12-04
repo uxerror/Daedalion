@@ -3,26 +3,13 @@ extends RefCounted
 
 enum Simulation { INPUT, CONTACT, SCRIPTED, COMMIT, OBSERVED }
 
-## Index on the owner wire. Entity handle 1 always identifies the controlling avatar.
-const WIRE_IDS := [
-	&"",
-	&"motion",
-	&"grip",
-	&"wield",
-	&"seat",
-	&"contact",
-	&"impulse",
-	&"displacement",
-	&"carry_spring"
-]
+## Local gameplay handles. DemoCheckpointRecords resolves their admitted wire IDs.
 const DISPLACEMENT := Vector2i(1, 7)
 const IMPULSE := 6
 const CONTACT := 5
 const CONTACT_BYTES := 102
 const CONTACT_LIMIT := 4
 const CONTACT_RETAIN := 6
-# Schema 2 binds authored Contact handles by persistent ID in the room baseline.
-const SCHEMA := 2
 
 var capability: StringName
 var simulation: Simulation

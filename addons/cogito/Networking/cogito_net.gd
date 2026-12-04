@@ -311,7 +311,19 @@ func _attach(
 	_previous_relay = api.server_relay
 	_mode = role
 	_session = Session.new()
-	_session.game_profile = Framework.resolved_profile().snapshot()
+	var base := (
+		load(ProjectSettings.get_setting(Framework.PROFILE_SETTING, Framework.DEFAULT_PROFILE))
+		as GameProfile
+	)
+	var actor_profile := (
+		load("res://addons/daedalion/demo/profiles/demo_actor.tres").duplicate() as GameProfile
+	)
+	actor_profile.base_profile = base
+	if base:
+		actor_profile.id = base.id
+	_session.game_profile = (
+		ProfileCompiler.compile(actor_profile) if base else Framework.resolved_profile().snapshot()
+	)
 	_session.name = "Session"
 	_session.process_mode = Node.PROCESS_MODE_ALWAYS
 	_session.identity = provider

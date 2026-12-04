@@ -7,6 +7,16 @@ const Driver := preload("../player/golden_input.gd")
 const MemorySuite := preload("memory_session_suite.gd")
 const Room := preload("../player/golden_level.tscn")
 const LANES := ["ground", "crouch", "toggle_roof", "stairs", "slide", "tired", "slope", "wall"]
+const SIZE_MODES := {
+	"ground": [MotorState.Mode.IDLE, MotorState.Mode.WALKING],
+	"air": [MotorState.Mode.JUMPING, MotorState.Mode.AIR_CONTROL],
+	"crouch": [MotorState.Mode.SNEAKING],
+	"slide": [MotorState.Mode.SLIDING],
+	"ladder": [MotorState.Mode.LADDER_CLIMBING],
+	"swim": [MotorState.Mode.SWIMMING],
+	"ledge": [MotorState.Mode.LEDGE_CLIMBING],
+}
+var measure_sizes := false
 var peers := {}
 var jumps := 0
 
@@ -37,6 +47,9 @@ func _ready() -> void:
 
 func _run() -> void:
 	var routes := ["ladder", "swim"] if "--volumes" in OS.get_cmdline_user_args() else LANES
+	measure_sizes = "--checkpoint-sizes" in OS.get_cmdline_user_args()
+	if measure_sizes:
+		routes = SIZE_MODES.keys()
 	for lane: String in routes:
 		await _lane(lane)
 	get_tree().quit()
@@ -60,6 +73,7 @@ func _sound(node: Node, jump_sound: AudioStream) -> void:
 
 
 func _lane(lane: String) -> void:
+	var route := "ground" if lane == "air" else lane
 	var room := Room.instantiate() as Node3D
 	get_tree().root.add_child(room)
 	get_tree().current_scene = room
@@ -78,16 +92,16 @@ func _lane(lane: String) -> void:
 	if CogitoNet.host({"save_dir": folder}) != OK:
 		get_tree().quit(1)
 		return
-	var start: Vector3 = Driver.START.get(lane, Vector3.UP)
+	var start: Vector3 = Driver.START.get(route, Vector3.UP)
 	if lane == "wall":
 		start.x = 15
 	var endpoint := CogitoNet.player_world
 	endpoint.bind_level(room, Transform3D(Basis.IDENTITY, start), "arena")
 	var actor := endpoint.local_actor
 	var driver := Route.new()
-	driver.lane = lane
+	driver.lane = route
 	actor.input_source = driver
-	actor.can_climb_ledge = false
+	actor.can_climb_ledge = lane == "ledge"
 	if lane == "tired":
 		actor.stamina_attribute.value_current = 5.05
 	endpoint.npcs.set_script(NoiseRecorder)
@@ -100,13 +114,30 @@ func _lane(lane: String) -> void:
 	var sliding := false
 	var total := actor.authority_solve_count
 	var shadows: Array[OwnerTrace] = []
-	for tick: int in Driver.LENGTH.get(lane, 120):
+	for tick: int in Driver.LENGTH.get(route, 120):
 		await get_tree().physics_frame
 		await get_tree().process_frame
+		if measure_sizes:
+			if (
+				actor.authority_movement
+				and actor.current_moving_state in SIZE_MODES[lane]
+				and actor.authority_movement.contacts
+			):
+				var checkpoint := OwnerCheckpointSnapshot.new()
+				checkpoint.binding = 1
+				checkpoint.life = 1
+				checkpoint.generation = 1
+				actor.authority_movement.capture_checkpoint(actor, checkpoint)
+				var codec := DemoCheckpointRecords.codec()
+				var bytes := codec.encode(checkpoint)
+				if codec.decode(bytes) != null:
+					print("CHECKPOINT_BYTES ", lane, " ", bytes.size())
+				break
+			continue
 		if actor.authority_movement:
 			for shadow in shadows.duplicate():
 				shadow.advance(actor.current_command)
-				var reference := NetOwnerState.new()
+				var reference := OwnerCheckpointSnapshot.new()
 				actor.authority_movement.capture_checkpoint(actor, reference)
 				shadow.compare_to(reference.state)
 				if shadow.compared == 60:

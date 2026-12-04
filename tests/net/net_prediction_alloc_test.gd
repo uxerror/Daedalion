@@ -12,7 +12,9 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	_driver.walking = true
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
+	var block := DemoCheckpointRecords.codec().decode(
+		DemoCheckpointRecords.codec().encode(prediction.baseline)
+	)
 	var command := ActorCommand.new()
 	command.move = Vector2.UP
 	command.sequence = prediction.newest + 1
@@ -28,6 +30,7 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	for i in 12:
 		command.sequence += 1
 		prediction.live(command)
+	var commits := prediction.solver.motor.commit_count
 	prediction.queued = block
 	serial = _serial()
 	OS.get_environment("PR6_BEGIN_MATH_PROFILE")
@@ -43,6 +46,7 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	var authority := _serial() - serial - 1
 	print("PR9 OBJECTS walk=", live, " replay12=", replay, " kernel=", authority)
 	assert_int(prediction.last_replay.size()).is_equal(12)
+	assert_int(prediction.solver.motor.commit_count - commits).is_equal(12)
 	assert_int(kernel.solves).is_equal(solved + 1)
 	assert_int(live).is_zero()
 	assert_int(replay).is_zero()

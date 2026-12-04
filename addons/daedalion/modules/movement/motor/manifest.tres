@@ -4,6 +4,15 @@
 [ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
 [ext_resource type="Script" path="res://addons/daedalion/modules/movement/motor/motor_settings.gd" id="settings"]
 
+[ext_resource type="Script" path="res://addons/daedalion/core/chart/chart_fragment.gd" id="fragment"]
+
+[sub_resource type="Resource" id="Locomotion"]
+script = ExtResource("fragment")
+branch = "locomotion"
+initial = "ground"
+states = PackedStringArray("ground", "air")
+transitions = {"motor_airborne": PackedStringArray("ground", "air"), "motor_grounded": PackedStringArray("air", "ground")}
+
 [sub_resource type="Resource" id="Settings"]
 script = ExtResource("settings")
 
@@ -16,12 +25,17 @@ roles = PackedStringArray("offline_authority", "server", "predicting_owner")
 [resource]
 script = ExtResource("main")
 id = "movement.motor"
+chart_fragments = [SubResource("Locomotion")]
 depends = {"input.actor": "^1.0.0"}
 roles = PackedStringArray("offline_authority", "server", "predicting_owner")
 settings_type = SubResource("Settings")
-settings_schema = {"walking_speed": "simulation", "lerp_speed": "simulation", "air_lerp_speed": "simulation", "jump_velocity": "simulation", "platform_on_leave": "simulation", "standing_height": "simulation", "standing_radius": "simulation", "eye_height": "simulation", "gravity": "simulation"}
+settings_schema = {"collision_layer": "simulation", "collision_mask": "simulation", "walking_speed": "simulation", "lerp_speed": "simulation", "air_lerp_speed": "simulation", "jump_velocity": "simulation", "platform_on_leave": "simulation", "standing_height": "simulation", "standing_radius": "simulation", "eye_height": "simulation", "gravity": "simulation"}
 provides = [SubResource("Motion")]
 simulation = {"movement.motor.step": "Input"}
 factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/motor/character_motor.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/motor/character_motor.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/motor/character_motor.gd")}
 phases = PackedStringArray("input", "probes", "mode", "integrate", "contacts", "commit", "present")
 writes = PackedStringArray("actor_pose")
+checkpoint_record = "movement.motor.motion"
+checkpoint_codec = "res://addons/daedalion/modules/movement/motor/motor_motion_record.gd"
+checkpoint_wires = {"movement.motor.motion": 1}
+wire_schemas = {"movement.motor.motion": 1}

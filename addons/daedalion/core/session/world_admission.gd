@@ -20,6 +20,7 @@ static func open_server(context: SessionContext, request: BootRequest) -> Error:
 static func install(context: SessionContext, peer: MultiplayerPeer) -> WorldAdmission:
 	var control := WorldAdmission.new()
 	control.name = "Control"
+	control.peer_admitted.connect(context.peer_admitted.emit)
 	control.game_profile = context._profile
 	control.config = {"content_version": context._profile.content_revision}
 	if context.role == "client":
@@ -47,7 +48,8 @@ func _receive_admitted() -> void:
 
 func _peer_disconnected(peer_id: int) -> void:
 	_pending.erase(peer_id)
-	_admitted.erase(peer_id)
+	if _admitted.erase(peer_id):
+		(get_parent() as SessionContext).peer_left.emit(peer_id)
 
 
 func is_admitted(peer_id: int) -> bool:

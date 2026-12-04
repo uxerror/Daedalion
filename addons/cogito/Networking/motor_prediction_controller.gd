@@ -1,10 +1,10 @@
+class_name MotorPredictionController
 extends RefCounted
 ## Owner-local command clock. RPC arrival only replaces queued; replay writes value states.
 
 signal measurement_event(kind: String, detail: String, sequence: int, collider_id: int)
 
 const TRACE := preload("net_carry_trace.gd")
-const Solver := preload("net_prediction_step.gd")
 const Channel := preload("net_command_channel.gd")
 const SeatMotion := preload("net_seat_motion.gd")
 const Audio := preload("net_movement_audio.gd")
@@ -14,7 +14,7 @@ const HALF_LIFE := 0.05
 const OFFSET_CAP := 0.25
 const SNAP_DISTANCE := 1.0
 const EXACT_STATE_FIELDS := (
-	NetOwnerState.FLAGS
+	(MotorMotionRecord.STATE_FLAGS + DemoLocomotionRecord.STATE_FLAGS)
 	+ [
 		"mode",
 		"posture",
@@ -28,24 +28,19 @@ const EXACT_STATE_FIELDS := (
 )
 # Both operands here are already decoded at wire precision. Configuration changes
 # and input discontinuities are server events, independent of the predicted pose.
-const CHECKPOINT_FIELDS := (
-	[
-		"generation",
-		"set_generation",
-		"modifier_generation",
-		"discontinuities",
-		"disposition",
-		"stamina_locked",
-		"input_blocked",
-		"use_floor_slope_for_run_exhaustion",
-	]
-	+ NetOwnerState.STAMINA_TUNING
-)
+const CHECKPOINT_FIELDS := [
+	"generation",
+	"set_generation",
+	"modifier_generation",
+	"discontinuities",
+	"disposition",
+	"input_blocked",
+]
 const MOTION_EYE_MODES := [
-	Solver.MODE.LADDER_CLIMBING,
-	Solver.MODE.SWIMMING,
-	Solver.MODE.LEDGE_CLIMBING,
-	Solver.MODE.ROLLING,
+	MotorReplayStep.MODE.LADDER_CLIMBING,
+	MotorReplayStep.MODE.SWIMMING,
+	MotorReplayStep.MODE.LEDGE_CLIMBING,
+	MotorReplayStep.MODE.ROLLING,
 ]
 const ANGLES := ["body_yaw", "neck_yaw", "head_pitch"]
 const ANGLE_EPSILON := SeatMotion.ANGLE_EPSILON
@@ -84,10 +79,10 @@ var minimum_revision := 0
 var in_transfer := false
 var active := false
 var following_authority := false
-var queued: NetOwnerState
-var baseline: NetOwnerState
+var queued: OwnerCheckpointSnapshot
+var baseline: OwnerCheckpointSnapshot
 var state: MotorState
-var solver: Solver
+var solver: MotorReplayStep
 var newest := -1
 var last_replay: Array[int] = []
 var last_restore_tick := -1
@@ -153,7 +148,7 @@ func _init(
 	_rig_rest = _rig.position
 	_audio = audio
 	actor.head.add_child(_simulation_eye)
-	solver = Solver.new(actor, p, mask)
+	solver = MotorReplayStep.new(actor, p, mask)
 	var sphere := SphereShape3D.new()
 	sphere.radius = maxf(0.03, actor.camera.near * 2)
 	_camera_clearance.shape = sphere
@@ -299,7 +294,7 @@ func post_at(sequence: int) -> MotorState:
 	return _posts[slot] if _post_valid[slot] and command.sequence == sequence else null
 
 
-func _problem(block: NetOwnerState, first: int) -> String:
+func _problem(block: OwnerCheckpointSnapshot, first: int) -> String:
 	var problem := ""
 	if not block.state:
 		problem = "dynamic_support" if block.dynamic_support else "fallback"
@@ -311,7 +306,10 @@ func _problem(block: NetOwnerState, first: int) -> String:
 		problem = "physics_rate"
 	elif block.ack > newest or block.ack < _last_valid_ack:
 		problem = "impossible_ack"
-	elif block.teleported or (block.state.mode not in Solver.SUPPORTED and not _seated(block)):
+	elif (
+		block.teleported
+		or (block.state.mode not in MotorReplayStep.SUPPORTED and not _seated(block))
+	):
 		problem = "unsupported_mode"
 	elif block.ack < _boundary_sequence and not _seated(block):
 		problem = "awaiting_boundary_ack"
@@ -328,7 +326,7 @@ func _problem(block: NetOwnerState, first: int) -> String:
 	return problem
 
 
-func _seated(block: NetOwnerState) -> bool:
+func _seated(block: OwnerCheckpointSnapshot) -> bool:
 	return block.state.is_sitting and block.records.has(SeatMotion.KEY) and _actor.current_seat
 
 
@@ -364,20 +362,23 @@ func _advance(cmd: ActorCommand, tick: float) -> bool:
 		var seat := SeatMotion.new()
 		seat.read(record_history.current[SeatMotion.KEY].payload)
 		var pose := seat.drive.pose * seat.attachment
-		state.transform = solver.world_from_room.affine_inverse() * pose
+		var seated := solver.motor.state
+		seated.copy_from(state)
+		seated.transform = solver.world_from_room.affine_inverse() * pose
 		var target := SeatMotion.target(_actor.current_seat)
 		var spin := CogitoVehicle.parent_basis(target).y.normalized() * seat.drive.turn
-		state.velocity = seat.drive.velocity + spin.cross(pose.origin - seat.drive.pose.origin)
-		state.body_basis = pose.basis
-		state.has_control = cmd.has_control
+		seated.velocity = seat.drive.velocity + spin.cross(pose.origin - seat.drive.pose.origin)
+		seated.body_basis = pose.basis
+		seated.has_control = cmd.has_control
 		var center := SeatMotion.center_yaw(_actor, _actor.current_seat)
 		var limit := deg_to_rad(_actor.current_seat.horizontal_look_angle)
-		state.body_yaw = 0
-		state.neck_yaw = (
+		seated.body_yaw = 0
+		seated.neck_yaw = (
 			center + clampf(wrapf(cmd.yaw + cmd.neck_yaw - center, -PI, PI), -limit, limit)
 		)
 		limit = deg_to_rad(_actor.current_seat.vertical_look_angle)
-		state.head_pitch = clampf(cmd.pitch, -limit, limit)
+		seated.head_pitch = clampf(cmd.pitch, -limit, limit)
+		solver.motor.commit_replay_post(state, seated)
 		return true
 	if not solver.advance(state, cmd, baseline, tick):
 		return false
@@ -404,23 +405,24 @@ func _difference(a: Variant, b: Variant) -> float:
 	return 0.0
 
 
-func _stamina_gate(value: float, block: NetOwnerState) -> int:
+func _stamina_gate(value: float, block: OwnerCheckpointSnapshot) -> int:
+	var adapter := DemoLocomotionRecord.tuning(block)
 	var gates := int(SprintStaminaRule.sprint(true, value))
 	gates |= int(SprintStaminaRule.can_start_sprint(false, true, true, value)) << 2
-	gates |= int(SprintStaminaRule.jump_affordable(true, value, block.jump_cost)) << 3
-	return gates | (int(value >= block.value_max) << 4)
+	gates |= int(SprintStaminaRule.jump_affordable(true, value, adapter.jump_cost)) << 3
+	return gates | (int(value >= adapter.value_max) << 4)
 
 
-func _matches(block: NetOwnerState, previous: NetOwnerState, post: MotorState) -> bool:
+func _matches(
+	block: OwnerCheckpointSnapshot, previous: OwnerCheckpointSnapshot, post: MotorState
+) -> bool:
 	if support_changed:
 		return _miss("support_changed")
-	if previous:
-		for key: String in CHECKPOINT_FIELDS:
-			if block.get(key) != previous.get(key):
-				return _miss(key, _difference(block.get(key), previous.get(key)))
+	if previous and not _same_modifiers(block, previous):
+		return false
 	if not post or not previous or not active:
 		return _miss("seed")
-	if block.disposition != NetOwnerState.Disposition.FRESH:
+	if block.disposition != OwnerCheckpointSnapshot.Disposition.FRESH:
 		return _miss("disposition")
 	if block.state.is_sitting or post.is_sitting:
 		return (
@@ -434,7 +436,19 @@ func _matches(block: NetOwnerState, previous: NetOwnerState, post: MotorState) -
 	return _state_matches(block, post)
 
 
-func _state_matches(block: NetOwnerState, post: MotorState) -> bool:
+func _same_modifiers(block: OwnerCheckpointSnapshot, previous: OwnerCheckpointSnapshot) -> bool:
+	for key: String in CHECKPOINT_FIELDS:
+		if block.get(key) != previous.get(key):
+			return _miss(key, _difference(block.get(key), previous.get(key)))
+	var adapter := DemoLocomotionRecord.tuning(block)
+	var prior := DemoLocomotionRecord.tuning(previous)
+	for key: String in DemoLocomotionRecord.ADAPTER_FLAGS + DemoLocomotionRecord.ADAPTER_TUNING:
+		if adapter.get(key) != prior.get(key):
+			return _miss(key, _difference(adapter.get(key), prior.get(key)))
+	return true
+
+
+func _state_matches(block: OwnerCheckpointSnapshot, post: MotorState) -> bool:
 	var s := block.state
 	if last_position_error > 0.02:
 		return _miss("position", last_position_error)
@@ -469,7 +483,7 @@ func _continuous_matches(post: MotorState, s: MotorState, rate: int) -> bool:
 			var distance := _difference(predicted, authoritative)
 			if distance > FIELD_EPSILONS[key]:
 				return _miss(key, distance)
-	for key: String in NetOwnerState.TIMERS:
+	for key: String in DemoLocomotionRecord.STATE_TIMERS:
 		var difference := absf(post.get(key) - s.get(key))
 		if difference > 1.0 / rate:
 			return _miss(key, difference)
@@ -556,7 +570,7 @@ func begin_tick() -> void:
 	record_history.restore(block)
 	if solver.room.contact_set:
 		solver.room.contact_set.restore(block)
-	solver.profile.jump_cost = block.jump_cost
+	solver.profile.jump_cost = DemoLocomotionRecord.tuning(block).jump_cost
 	last_restore_tick = block.tick
 	last_replay.clear()
 	for seq in range(first, newest + 1):
@@ -589,7 +603,9 @@ func begin_tick() -> void:
 		# already covers the displacement along that segment for the attached viewer.
 		if state.support_key and presented_support_key == state.support_key:
 			var world: Node = _actor.player_interaction_component.network_interactions.world
-			var motion: Variant = Solver.Collision.Support.resolve(world, state.support_key)
+			var motion: Variant = MotorReplayStep.Collision.Support.resolve(
+				world, state.support_key
+			)
 			if motion:
 				var tick := block.tick + newest - block.ack
 				var shift: Vector3 = (
@@ -716,7 +732,7 @@ func live(raw: ActorCommand) -> void:
 		_suspend("missing_history")
 		return
 	var live_start := Time.get_ticks_usec() if measure_replay else 0
-	var was_rolling := state.mode == Solver.MODE.ROLLING
+	var was_rolling := state.mode == MotorReplayStep.MODE.ROLLING
 	if not _advance(command, _observed_ticks[slot]):
 		_boundary_sequence = newest
 		_suspend(solver.suspend_reason, solver.room.boundary_collider_id)
@@ -731,7 +747,7 @@ func live(raw: ActorCommand) -> void:
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
 		presented_support_pose = (
-			Solver
+			MotorReplayStep
 			. Collision
 			. Support
 			. resolve(world, presented_support_key)
@@ -746,12 +762,14 @@ func live(raw: ActorCommand) -> void:
 	_clip_offset()
 	_display_offset()
 	var roll_impact := (
-		state.last_velocity.y if not was_rolling and state.mode == Solver.MODE.ROLLING else INF
+		state.last_velocity.y
+		if not was_rolling and state.mode == MotorReplayStep.MODE.ROLLING
+		else INF
 	)
 	var vehicle := _actor.current_seat as CogitoVehicle
 	if state.is_sitting and vehicle and SeatMotion.predicts_vehicle(vehicle):
 		vehicle.vehicle_moved.emit()
-	if state.mode == Solver.MODE.ROLLING:
+	if state.mode == MotorReplayStep.MODE.ROLLING:
 		_actor.present_roll_ticks(state.roll_ticks, solver.profile.roll_duration_ticks)
 	else:
 		_actor.reset_roll_presentation()
@@ -797,8 +815,10 @@ func render(delta: float) -> void:
 func _display_offset() -> void:
 	if presented_support_key:
 		var world: Node = _actor.player_interaction_component.network_interactions.world
-		var motion: Variant = Solver.Collision.Support.resolve(world, presented_support_key)
-		if motion and not motion is Solver.Collision.ContactSpace.Footing:
+		var motion: Variant = MotorReplayStep.Collision.Support.resolve(
+			world, presented_support_key
+		)
+		if motion and not motion is MotorReplayStep.Collision.ContactSpace.Footing:
 			support_display_offset = (
 				(motion.shown * state.support_local - presented_support_pose * state.support_local)
 				if state

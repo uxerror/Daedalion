@@ -59,8 +59,14 @@ func test_prediction_client_uses_authoritative_poses_with_kernel_off() -> void:
 	assert_int(view.timeline.latest().tick).is_greater(spawn_tick)
 
 
-func _wire_contains(peer: int, block: NetOwnerState) -> bool:
-	var header := NetOwnerState.encode(block).slice(0, NetOwnerState.HEADER_BYTES).hex_encode()
+func _wire_contains(peer: int, block: OwnerCheckpointSnapshot) -> bool:
+	var header := (
+		DemoCheckpointRecords
+		. codec()
+		. encode(block)
+		. slice(0, OwnerCheckpointCodec.HEADER_BYTES)
+		. hex_encode()
+	)
 	for i in _network[1].sent.size():
 		if _network[1].destinations[i] == peer and header in _network[1].sent[i].hex_encode():
 			return true
@@ -198,8 +204,8 @@ func test_remote_presentation_clock_through_mode_and_seat_boundaries() -> void:
 		assert_object(remote.prediction).is_null()
 
 
-func _send(block: NetOwnerState, frame: Dictionary, life: int) -> void:
-	frame.owner_state = NetOwnerState.encode(block)
+func _send(block: OwnerCheckpointSnapshot, frame: Dictionary, life: int) -> void:
+	frame.owner_state = DemoCheckpointRecords.codec().encode(block)
 	frame.tick = block.tick
 	frame.revision = block.revision
 	frame.ack = block.ack
@@ -211,15 +217,17 @@ func test_newer_held_state_and_movement_ack_preserve_pending_action() -> void:
 	await _ticks(16)
 	var view := _owner.player_world.avatar_for(_id)
 	view.feedback.start("interact/77", view.feedback.Policy.WAIT)
-	var block := NetOwnerState.decode(NetOwnerState.encode(view.latest_owner_baseline()))
+	var block := DemoCheckpointRecords.codec().decode(
+		DemoCheckpointRecords.codec().encode(view.latest_owner_baseline())
+	)
 	var frame := view.timeline.latest().duplicate()
 	block.tick += 10
 	block.ack = 40
-	block.disposition = NetOwnerState.Disposition.FRESH
+	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	block.last_fresh_tick = block.tick
 	_send(block, frame, view.lifetime)
 	block.tick += 1
-	block.disposition = NetOwnerState.Disposition.HELD
+	block.disposition = OwnerCheckpointSnapshot.Disposition.HELD
 	block.discontinuities += 1
 	frame.position += Vector3.RIGHT
 	_send(block, frame, view.lifetime)

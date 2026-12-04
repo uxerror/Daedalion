@@ -299,7 +299,7 @@ func test_ledge_climb_and_return_to_ground(
 		var delta := await _one_move(true)
 		for shadow in shadows:
 			shadow.advance(_actor.current_command)
-			var checkpoint := NetOwnerState.new()
+			var checkpoint := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
 			shadow.compare_to(checkpoint.state)
 		if _actor.current_moving_state == MODE.LEDGE_CLIMBING:
@@ -353,7 +353,7 @@ func test_hard_landing_roll_and_return_to_ground(
 		var delta := await _one_move(true)
 		if shadow:
 			shadow.advance(_actor.current_command)
-			var checkpoint := NetOwnerState.new()
+			var checkpoint := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
 			shadow.compare_to(checkpoint.state)
 		elif entered >= 0 and i == entered + 30:
@@ -403,7 +403,7 @@ func _slide_after_roll() -> void:
 	print("PR7 CROSS sprint->slide after roll ", delta)
 
 
-func _crossing(previous: NetOwnerState, eligible: bool) -> NetOwnerState:
+func _crossing(previous: OwnerCheckpointSnapshot, eligible: bool) -> OwnerCheckpointSnapshot:
 	await _ticks(7)
 	var view := _owner.player_world.avatar_for(_owner.local_player_id())
 	var current := view.latest_owner_baseline()
@@ -671,7 +671,7 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 				_driver.held = 1 << DemoActorInput.wire(&"movement_jump") if swimming else 0
 			await _one_move(true)
 			shadow.advance(_actor.current_command)
-			var block := NetOwnerState.new()
+			var block := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, block)
 			shadow.compare_to(block.state)
 			assert_vector(shadow.state.main_velocity).is_equal(block.state.main_velocity)

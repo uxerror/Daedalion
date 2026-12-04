@@ -168,7 +168,7 @@ func test_concurrent_entries_grace_restore_and_old_packets() -> void:
 	var epoch: int = source.world.entities.epoch
 	var old_life: int = source.avatar_for(b.local_player_id()).lifetime
 	var previous_view = b.player_world.travel.levels[A].avatar_for(b.local_player_id())
-	var old_block: NetOwnerState = previous_view.latest_owner_baseline()
+	var old_block: OwnerCheckpointSnapshot = previous_view.latest_owner_baseline()
 	var server_root: Node3D = source.active_level()
 	var guard: CogitoNPC = server_root.get_node("Guard")
 	guard.health.value_current = 7.0
@@ -191,12 +191,12 @@ func test_concurrent_entries_grace_restore_and_old_packets() -> void:
 	var dest := _room(a)
 	var client_dest: Node = b.player_world.travel.levels[B]
 	var new_view = client_dest.avatar_for(b.local_player_id())
-	var arrived: NetOwnerState = new_view.latest_owner_baseline()
+	var arrived: OwnerCheckpointSnapshot = new_view.latest_owner_baseline()
 	assert_object(previous_view.latest_owner_baseline()).is_null()
 	assert_int(arrived.generation).is_greater(old_block.generation)
 	assert_int(arrived.binding).is_not_equal(old_block.binding)
 	var stale: Dictionary = new_view.timeline.latest().duplicate()
-	stale.owner_state = NetOwnerState.encode(old_block)
+	stale.owner_state = DemoCheckpointRecords.codec().encode(old_block)
 	client_dest._receive_pose(b.local_player_id(), arrived.life, stale)
 	assert_object(new_view.latest_owner_baseline()).is_same(arrived)
 	var actor: CogitoPlayer = dest.avatar_for(a.local_player_id()).actor
@@ -795,7 +795,7 @@ func test_unmatched_destination_seat_and_old_room_owner_pose() -> void:
 	var old_view := client.player_world.avatar_for(id)
 	var old := old_view.latest_owner_baseline()
 	var frame := old_view.timeline.latest().duplicate()
-	frame.owner_state = NetOwnerState.encode(old)
+	frame.owner_state = DemoCheckpointRecords.codec().encode(old)
 	assert_bool(old_view.prediction.active).is_true()
 	var seat: CogitoVehicle = source.active_level().get_node("Cart")
 	seat.set_meta(CogitoPersistentId.META_KEY, "level:WestOnly")
@@ -810,7 +810,7 @@ func test_unmatched_destination_seat_and_old_room_owner_pose() -> void:
 	assert_object(view.actor.current_seat).is_null()
 	assert_bool(view.prediction.active).is_true()
 	assert_bool(view.prediction.state.standing_shape).is_true()
-	var current: NetOwnerState = view.latest_owner_baseline()
+	var current: OwnerCheckpointSnapshot = view.latest_owner_baseline()
 	assert_int(current.life).is_greater(old.life)
 	target._receive_pose(id, old.life, frame, old.ack)
 	target._receive_pose(id, current.life, frame, old.ack)

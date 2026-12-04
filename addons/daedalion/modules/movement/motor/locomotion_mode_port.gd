@@ -25,3 +25,7 @@ func prepare_standing(_state: MotorState, _command: ActorCommand, _dt: float) ->
 ## Resolve a prepared motion against the rig's authored geometry.
 func resolve_standing(_motor: CharacterMotor, _command: ActorCommand, _dt: float) -> void:
 	pass
+
+
+func resolve_mode(_motor: CharacterMotor, _command: ActorCommand, _dt: float) -> void:
+	pass

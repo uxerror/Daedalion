@@ -35,7 +35,6 @@ enum BodyPostureState {
 	SITTING = MotorState.Posture.SITTING
 }
 
-const Prediction := preload("../Networking/net_prediction.gd")
 const AuthorityMovement := preload("../Networking/net_authority_movement.gd")
 
 #region Variables
@@ -205,7 +204,7 @@ var current_command := ActorCommand.new()
 var last_consumed_sequence: int = -1
 ## Origin of a discrete request while dispatching a live owner edge.
 var network_action_sequence: int = -1
-var owner_prediction: Prediction
+var owner_prediction: MotorPredictionController
 var authority_movement: AuthorityMovement
 var authority_solve_count := 0
 
@@ -1405,7 +1404,7 @@ func _is_ledge_climbable() -> bool:
 	)
 
 
-## Prediction supplies a separate cast at the hypothetical pose. Only a live capture
+## MotorPredictionController supplies a separate cast at the hypothetical pose. Only a live capture
 ## records a collider and climb target for the chart.
 func probe_ledge(
 	probe: ShapeCast3D,

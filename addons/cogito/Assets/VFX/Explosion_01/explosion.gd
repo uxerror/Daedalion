@@ -98,7 +98,7 @@ func _on_body_entered(collider: Node3D) -> void:
 		collider.decrease_attribute("health", damage_amount, self)
 	else:
 		if collider is RigidBody3D:
-			NetOwnerState.Impulses.apply_body(collider, impulse, self)
+			DemoCheckpointRecords.Impulses.apply_body(collider, impulse, self)
 		if collider.has_signal("damage_received"):
 			deal_damage(collider, direction)
 

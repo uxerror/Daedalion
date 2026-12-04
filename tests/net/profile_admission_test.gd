@@ -63,7 +63,7 @@ func test_profile_handshake(
 		client.multiplayer.connected_to_server.connect(
 			func():
 				endpoint._hello.rpc_id(
-					1, 28, endpoint.config.content_version, "", endpoint._schema_digest()
+					1, 29, endpoint.config.content_version, "", endpoint._schema_digest()
 				),
 			CONNECT_ONE_SHOT
 		)

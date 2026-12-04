@@ -83,6 +83,13 @@ func _resolve() -> ResolvedProfile:
 	services.bind(_catalog, _overrides, _request_role)
 	schedule.compile_phases()
 	_validate_archetypes()
+	var player: String = _result.world_defaults.get("actor_archetype", "")
+	if not player.is_empty() and not _result.archetype_plans.has(player):
+		_result.reject(
+			"invalid_profile", "", "actor_archetype", "Declare the player archetype " + player
+		)
+	if _result.archetype_catalog.is_empty():
+		ChartComposer.compile(_result.id, _result.modules, _catalog, _result)
 	if _result.is_valid():
 		_result.simulation_digest = services.digest(digest_settings)
 	_result.diagnostics.sort_custom(
@@ -179,7 +186,7 @@ func _merge(layer: GameProfile) -> void:
 		_merge_archetype(entry, seen)
 	for key in layer.world_defaults:
 		if (
-			key not in ["world_definition_id", "entry_id", "residency_policy_id"]
+			key not in ["world_definition_id", "entry_id", "residency_policy_id", "actor_archetype"]
 			or not ProfileFormat.key(layer.world_defaults[key])
 		):
 			_result.reject("invalid_profile", "", "world_defaults", "Check world default " + key)
@@ -295,7 +302,8 @@ func _compile_archetype(id: String, lineage: PackedStringArray) -> void:
 				"invalid_attachment", module, "attach", "Allow attachment to archetype " + id
 			)
 		fragments.append(module)
-	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings}
+	var chart := ChartComposer.compile(id, fragments, _catalog, _result)
+	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings, "chart": chart}
 
 
 func _select(id: String, reason: String, constraint: String) -> void:

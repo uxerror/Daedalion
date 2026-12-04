@@ -452,7 +452,7 @@ func _begin() -> void:
 
 
 ## Read the uncorrected contact history before the predictor retires or rewrites it.
-func _sample_pickup_post(block: NetOwnerState) -> bool:
+func _sample_pickup_post(block: OwnerCheckpointSnapshot) -> bool:
 	var contacts := _actor.owner_prediction.solver.room.contact_set
 	var posts: Dictionary = contacts._posts.get(block.ack, {})
 	for key: Vector2i in block.records:
@@ -472,7 +472,7 @@ func _sample_pickup_post(block: NetOwnerState) -> bool:
 	return false
 
 
-func _replay_flick(block: NetOwnerState) -> bool:
+func _replay_flick(block: OwnerCheckpointSnapshot) -> bool:
 	var tick := block.ack - _grip_driver.first_sequence
 	if tick < 60 or tick >= 396 or tick % 5 != 0:
 		return false
@@ -482,7 +482,7 @@ func _replay_flick(block: NetOwnerState) -> bool:
 	return false
 
 
-func _force_sample(block: NetOwnerState) -> bool:
+func _force_sample(block: OwnerCheckpointSnapshot) -> bool:
 	if _ticks.size() < 60 or _forced_us.size() >= 200:
 		return false
 	return _load.representative(_actor, block)
@@ -670,7 +670,7 @@ func _tick() -> void:
 			_steps.append_array(prediction.replay_step_times)
 			_depths.append(prediction.replay_steps)
 			_errors.append(prediction.last_position_error * 100)
-		var block: NetOwnerState = (
+		var block: OwnerCheckpointSnapshot = (
 			_room.avatar_for(CogitoNet.local_player_id()).latest_owner_baseline()
 		)
 		if block and prediction and _load.representative(_actor, block):

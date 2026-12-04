@@ -190,7 +190,7 @@ func set_exclusions(bodies: Array[RID]) -> void:
 	_head.exclude = bodies
 
 
-func prepare_support(s: MotorState, tick := -1, block: NetOwnerState = null) -> bool:
+func prepare_support(s: MotorState, tick := -1, block: OwnerCheckpointSnapshot = null) -> bool:
 	var api := _actor.player_interaction_component.network_interactions
 	if not api:
 		return s.support_key == 0

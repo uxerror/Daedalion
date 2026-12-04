@@ -24,6 +24,10 @@ func _get_customization_configuration_hash() -> int:
 func _customize_scene(scene: Node, path: String) -> Node:
 	var authored: Script = scene.get_script()
 	var changed := false
+	var view := scene.get_node_or_null("Body/Neck/Head/Eyes/Camera/ViewCamera") as Camera3D
+	if view:
+		_discard(view)
+		changed = true
 	var hud := scene.get_node_or_null("GUI/Panel/AspectRatioContainer/Player_HUD")
 	if hud and scene.has_node("Body/Neck/Head/Eyes/Camera"):
 		var bar := hud.get_node("InventoryInterface/QuickSlots")
