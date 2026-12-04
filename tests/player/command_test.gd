@@ -2,7 +2,7 @@ extends GdUnitTestSuite
 
 
 func test_codec_preserves_aim_held_and_ordered_edges() -> void:
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	command.sequence = 1234567
 	command.move = Vector2(3.0, -4.0)
 	command.yaw = -1.25
@@ -10,14 +10,15 @@ func test_codec_preserves_aim_held_and_ordered_edges() -> void:
 	command.neck_yaw = 0.25
 	command.toggle_crouch = true
 	command.held = (
-		(1 << CogitoPlayerCommand.Action.SPRINT) | (1 << CogitoPlayerCommand.Action.PRIMARY)
+		(1 << DemoActorInput.wire(&"movement_sprint"))
+		| (1 << DemoActorInput.wire(&"input_primary"))
 	)
-	command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
-	command.add_edge(CogitoPlayerCommand.Action.PRIMARY, false)
-	command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+	command.add_edge(DemoActorInput.wire(&"input_primary"))
+	command.add_edge(DemoActorInput.wire(&"input_primary"), false)
+	command.add_edge(DemoActorInput.wire(&"input_primary"))
 	var data := command.encode()
 	assert_int(data.size()).is_equal(31)
-	var copy := CogitoPlayerCommand.decode(data)
+	var copy := ActorCommand.decode(data, DemoActorInput.layout())
 	assert_vector(copy.move).is_equal_approx(Vector2(0.6, -0.8), Vector2.ONE * 0.00001)
 	assert_float(copy.yaw).is_equal(command.yaw)
 	assert_float(copy.pitch).is_equal(command.pitch)
@@ -29,20 +30,20 @@ func test_codec_preserves_aim_held_and_ordered_edges() -> void:
 
 
 func test_codec_rejects_invalid_input() -> void:
-	assert_object(CogitoPlayerCommand.decode(PackedByteArray())).is_null()
-	var data := CogitoPlayerCommand.new().encode()
+	assert_object(ActorCommand.decode(PackedByteArray(), DemoActorInput.layout())).is_null()
+	var data := ActorCommand.new().encode()
 	data.append(127)
-	assert_object(CogitoPlayerCommand.decode(data)).is_null()
-	data.resize(CogitoPlayerCommand.HEADER_SIZE)
+	assert_object(ActorCommand.decode(data, DemoActorInput.layout())).is_null()
+	data.resize(ActorCommand.HEADER_SIZE)
 	data.encode_float(4, NAN)
-	assert_object(CogitoPlayerCommand.decode(data)).is_null()
+	assert_object(ActorCommand.decode(data, DemoActorInput.layout())).is_null()
 
 
 func test_suppressed_frame_retains_look_without_buttons() -> void:
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	command.has_control = false
 	command.yaw = -2.5
-	var decoded := CogitoPlayerCommand.decode(command.encode())
+	var decoded := ActorCommand.decode(command.encode(), DemoActorInput.layout())
 	assert_bool(decoded.has_control).is_false()
 	assert_float(decoded.yaw).is_equal(command.yaw)
 	assert_vector(decoded.move).is_equal(Vector2.ZERO)

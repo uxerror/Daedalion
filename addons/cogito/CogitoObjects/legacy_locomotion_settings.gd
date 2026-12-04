@@ -1,5 +1,6 @@
-class_name CogitoMovementProfile
-extends RefCounted
+@tool
+class_name LegacyLocomotionSettings
+extends MotorSettings
 ## Captured from one configured prefab. The controller owns the editable defaults.
 
 var ladder_speed: float
@@ -12,14 +13,9 @@ var water_gravity: float
 var auto_stand_after_swim: bool
 var min_speed: float
 var max_speed: float
-var walking_speed: float
 var sprinting_speed: float
 var crouching_speed: float
-var lerp_speed: float
-var air_lerp_speed: float
 var crouching_depth: float
-var platform_on_leave: int
-var jump_velocity: float
 var crouch_jump_velocity: float
 var can_crouch_jump: bool
 var can_bunnyhop: bool
@@ -36,7 +32,6 @@ var fall_damage: int
 var disable_roll_anim: bool
 var roll_duration_ticks: int
 var climb_speed: float
-var standing_height: float
 var crouching_height: float
 var crouching_center: Vector3
 var head_clearance: float

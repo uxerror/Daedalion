@@ -9,11 +9,11 @@ var _scene: Node3D
 
 
 class DriveInput:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var axes := Vector2.ZERO
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var cmd := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var cmd := super.sample(node, sequence)
 		cmd.move = axes
 		return cmd
 

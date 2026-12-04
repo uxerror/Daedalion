@@ -8,16 +8,22 @@ Instance [cogito_player_advanced.tscn](../addons/cogito/PackedScenes/cogito_play
 
 Godot State Charts runs three parallel branches in the packed scene. Moving handles locomotion, BodyPosture handles standing and crouching, and PushingObjects handles pushing. The controller can sprint, slide, climb stairs and ladders, sit, swim and pull itself onto a ledge. A shape cast checks clearance above and ahead before a ledge climb. The player can crouch partway up to enter a low opening. For a swimmable volume, use [water_area.gd](../addons/cogito/Scripts/water_area.gd) on an area with a collision shape and the Water physics layer. Use jump to rise and crouch to dive.
 
-Use `no_pause_menu_states` to restrict the pause menu in specific states. Entering a state in `no_interaction_states` (Rolling and FreeFall by default) clears `is_in_interaction_state`, and the interaction component rejects input interactions and direct actions while it is false. A custom controller can expose the same `is_in_interaction_state` property to get this behaviour. The camera's InteractionRaycast sets the player's reach. Carry and wieldable placement are assigned on the player interaction component. See [Interactions](interactions.md) for the child nodes and public API.
+Use `no_pause_menu_states` to restrict the pause menu in specific states. Entering a state in `no_interaction_states` (Rolling and FreeFall by default) clears `is_in_interaction_state`, and the interaction component rejects input interactions and direct actions while it is false. A custom controller can expose the same `is_in_interaction_state` property to get this behaviour. The simulation eye's InteractionRaycast sets the player's reach. Carry and wieldable placement are assigned on the player interaction component. See [Interactions](interactions.md) for the child nodes and public API.
 
 ## Movement step
 
-`CogitoMovementStep` computes ground acceleration and speed, air control and gravity, jumps and
-landing thresholds, crouch clearance and head height, static stair candidates, slides, ladder direction and speed, swim velocity and movement
-stamina costs. Offline and with the network switch off, Advanced calls these phases from its chart callbacks. It accelerates using
-the stored direction, saves the requested velocity, queries stairs, then carries the adjusted
-momentum into the next tick. The controller owns the sweeps, shape changes and `move_and_slide()`.
-The chart, Timers and stamina attribute still advance on their respective clocks and commit effects.
+The demo lends its CharacterBody3D and authored standing hull to one `CharacterMotor`.
+Each physics sample calls `motor.tick(command, delta)`. The motor shares the ground and air
+velocity calculation, gravity and platform takeoff rules with the server and owner.
+Its simulation eye is an animated marker with a separate child camera. Headless actors retain
+the marker and their gameplay queries.
+
+`LegacyLocomotion` reads the existing chart, timers and volume probes. For ordinary on-foot
+movement it supplies speed, direction and prior momentum, then resolves the motor's requested
+velocity against the authored stairs. A successful stair can damp momentum for the next tick.
+The extension also integrates seated, ladder, swim and ledge movement. Only the motor submits
+the accepted slide or resolved pose to the body. The chart continues to publish transitions,
+posture, sounds and animation at the original points in the tick.
 
 For a simulation starting at a physics boundary, call `capture_movement_state()` and
 `capture_movement_profile()` on the configured actor. Both return independent values. Slide, jump and
@@ -84,7 +90,7 @@ The offline controller continues to take platform velocity from CharacterBody3D.
 
 ## Per-actor input and presentation
 
-Advanced samples one `CogitoPlayerInputSource` at the start of each physics tick, before its child
+Advanced samples one `ActorCommandSource` at the start of each physics tick, before its child
 state chart runs. The default local source reads the Input Map through the player's existing
 `InputRouter` callback. Mouse look updates on the routed motion event. The stick uses the configured
 deadzone, sensitivity and per-physics-tick rotation. Each actor owns its own source and frame.
@@ -97,7 +103,7 @@ and chart. Its default source emits stationary commands. An injected source can 
 Use `get_aim_transform()` to aim from the acting player. Use `CogitoSceneManager.get_player()` to find
 the local presentation owner.
 
-`CogitoPlayerCommand` contains a sequence, movement inside the unit disc, body yaw, head pitch and
+`ActorCommand` contains a sequence, movement inside the unit disc, body yaw, head pitch and
 neck yaw in radians. These absolute local angles allow a later receiver to recover aim from a single
 frame after a lost update. Neck yaw preserves the difference between looking and walking during
 free look. The held mask supplies continuous actions such as jump, sprint and swim descent.
@@ -108,17 +114,17 @@ cannot replay an edge.
 `encode()` and `decode()` use a 28-byte header plus one byte per edge. The header contains a uint32
 sequence, five float32 values and a uint32 button word. Bits 30 and 31 encode the actor’s crouch
 preference and suppressed input respectively.
-Edge IDs follow `CogitoPlayerCommand.Action`, with bit 7 set for a release. Simulation uses full
-precision locally. The codec and sequence are available for MP1b. They are independent of save slots.
+Edge IDs come from `ResolvedProfile.action_wires`. Bit 7 marks release. Protocol 29 pins the
+shipped 25 IDs in the input manifest. Remapping a control leaves these bytes unchanged.
 
 A scripted source can use the same controller as the demo. For example, this source walks forward
 along the actor's current facing.
 
 ```gdscript
-extends CogitoPlayerInputSource
+extends ActorCommandSource
 
 
-func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
+func sample(actor: Node, sequence: int) -> ActorCommand:
 	var command := super.sample(actor, sequence)
 	command.move = Vector2.UP
 	return command
@@ -127,8 +133,9 @@ func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 Custom offline controllers may keep their existing input handling. To adopt this contract, keep a
 source per instance, sample it before movement, apply the frame's aim and held state, then dispatch
 its edges once per accepted sequence. Override `neutral_command()` for rig-specific look axes and
-`get_aim_transform()` for the actor's eye origin. The bundled local sampler uses Advanced's first-person
-rig. A different rig can provide its own device sampler.
+`get_aim_transform()` for the actor's eye origin. The shared `ActorCommandSampler` collects routed events, samples the selected profile and
+emits mouse motion immediately. `DemoActorControls` applies look to the demo rig and forwards
+local view events to its HUD.
 
 ## What other scripts can rely on
 

@@ -114,7 +114,7 @@ var discontinuities: int
 var disposition := Disposition.NEUTRAL
 var rate := 60
 ## Null denotes a legacy tick. Geometry and constant tuning come from the matched prefab.
-var state: CogitoMovementState
+var state: MotorState
 var teleported := false
 var input_blocked := false
 var dynamic_support := false
@@ -352,7 +352,7 @@ static func _read_records(
 		offset += length
 	if not found_avatar:
 		value.state = null
-	var seated := found_avatar and value.state.mode == CogitoMovementState.Mode.SITTING
+	var seated := found_avatar and value.state.mode == MotorState.Mode.SITTING
 	return (
 		found_avatar == eligible
 		and offset == data.size()
@@ -383,7 +383,7 @@ func _valid_alignment() -> bool:
 
 
 static func _read_state(stream: StreamPeerBuffer, value: NetOwnerState) -> bool:
-	var s := value.state if value.state else CogitoMovementState.new()
+	var s := value.state if value.state else MotorState.new()
 	var mode_value := stream.get_u8()
 	var posture_value := stream.get_u8()
 	var bits := stream.get_u32()
@@ -391,22 +391,22 @@ static func _read_state(stream: StreamPeerBuffer, value: NetOwnerState) -> bool:
 	s.ladder_ticks = stream.get_u32()
 	s.roll_ticks = stream.get_u32()
 	var stage := stream.get_u8()
-	s.ledge_stage = stage as CogitoMovementState.LedgeStage
+	s.ledge_stage = stage as MotorState.LedgeStage
 	s.ledge_key = stream.get_u32()
 	s.ledge_target = _get_vector(stream)
 	s.support_key = stream.get_u32()
 	var adapter := stream.get_u8()
 	if (
-		mode_value >= CogitoMovementState.Mode.size()
-		or stage >= CogitoMovementState.LedgeStage.size()
+		mode_value >= MotorState.Mode.size()
+		or stage >= MotorState.LedgeStage.size()
 		or not s.ledge_target.is_finite()
-		or posture_value >= CogitoMovementState.Posture.size()
+		or posture_value >= MotorState.Posture.size()
 	):
 		return false
 	if bits >> FLAGS.size() or adapter > 31 or adapter & 1:
 		return false
-	s.mode = mode_value as CogitoMovementState.Mode
-	s.posture = posture_value as CogitoMovementState.Posture
+	s.mode = mode_value as MotorState.Mode
+	s.posture = posture_value as MotorState.Posture
 	for i in FLAGS.size():
 		s.set(FLAGS[i], (bits & (1 << i)) != 0)
 	value.teleported = (adapter & 2) != 0

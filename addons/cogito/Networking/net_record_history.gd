@@ -61,7 +61,7 @@ func matches(block: NetOwnerState) -> bool:
 	return count == current.size()
 
 
-func advance(command: CogitoPlayerCommand, tick: int) -> void:
+func advance(command: ActorCommand, tick: int) -> void:
 	for key in current:
 		var payload: PackedByteArray = current[key].payload.duplicate()
 		var post := payload

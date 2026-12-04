@@ -2,13 +2,12 @@ extends RefCounted
 ## Per-incarnation live adapter. The chart still receives its public transitions.
 ## Its physics callbacks sleep through a kernel commit, including transitions to legacy.
 
-const Tick := preload("../CogitoObjects/cogito_movement_tick.gd")
 const Collision := preload("../CogitoObjects/cogito_movement_collision.gd")
 const MovementAudio := preload("net_movement_audio.gd")
 const Snapshot := preload("net_snapshot.gd")
-const MODE := CogitoMovementState.Mode
-const STAGE := CogitoMovementState.LedgeStage
-const POSTURE := CogitoMovementState.Posture
+const MODE := MotorState.Mode
+const STAGE := MotorState.LedgeStage
+const POSTURE := MotorState.Posture
 const Solver := preload("net_prediction_step.gd")
 const EVENTS := {
 	MODE.IDLE: &"idle",
@@ -26,7 +25,7 @@ const EVENTS := {
 }
 
 var room: Collision
-var profile: CogitoMovementProfile
+var profile: LegacyLocomotionSettings
 var contacts: Collision.Contact
 var scripted_displacement := PackedByteArray()
 var impulses := NetOwnerState.Impulses.new()
@@ -44,8 +43,8 @@ var _modifier_bits := -1
 var _modifier_speed := 1.0
 var _committed_clearance := false
 var _chart_root: Node
-var _state := CogitoMovementState.new()
-var _tick := Tick.new()
+var _state := MotorState.new()
+var _tick := LegacyLocomotion.new()
 var _volume := Collision.Volumes.new()
 var _next_contact := Collision.Contact.new()
 var _excluded: Array[RID] = []
@@ -53,7 +52,7 @@ var _fixed := false
 var _teleported := false
 
 
-func _init(actor: CogitoPlayerAdvanced, tuning: CogitoMovementProfile) -> void:
+func _init(actor: CogitoPlayerAdvanced, tuning: LegacyLocomotionSettings) -> void:
 	profile = tuning
 	room = Collision.new(actor, -1, true)
 	_chart_root = actor.state_chart.get_node("Root")
@@ -139,8 +138,9 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 	actor.current_lerp_speed = profile.lerp_speed
 	actor.head_offset = Vector3.ZERO
 	actor.head.position.y = 0
-	actor.standing_collision_shape.disabled = false
-	actor.crouching_collision_shape.disabled = true
+	actor.motor.select_hulls(
+		actor.standing_collision_shape, true, actor.crouching_collision_shape, false
+	)
 	actor.crouch_shapecast.enabled = false
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
 	if stamina:
@@ -235,7 +235,7 @@ func capture_checkpoint(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> vo
 			block.set(key, 0.0)
 
 
-func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
+func integrate_authority(actor: CogitoPlayerAdvanced, dt: float) -> void:
 	if room:
 		room.boundary_collider_id = 0
 	dynamic_support = false
@@ -314,7 +314,7 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 		if s.support_key:
 			handoff_support = true
 			handoff_velocity = s.support_velocity
-			actor.global_position += hit.carried
+			actor.motor.carry_origin(hit.carried)
 		_clock(actor, false)
 		return
 	_clock(actor, true)
@@ -340,7 +340,7 @@ func advance(actor: CogitoPlayerAdvanced, dt: float) -> void:
 	contacts = hit
 	solves += 1
 	actor.authority_solve_count += 1
-	actor.transform = s.transform
+	actor.motor.commit_local_pose(s.transform)
 	actor.ladder_direction = volume.outward
 	if volume.ledge:
 		actor.ledge_collider = volume.ledge.collider
@@ -356,7 +356,7 @@ func _timer(timer: Timer, remaining: float, duration: float) -> void:
 		timer.wait_time = duration
 
 
-func _publish(actor: CogitoPlayerAdvanced, s: CogitoMovementState, tick: Tick) -> void:
+func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyLocomotion) -> void:
 	# Enter/exit volume chart states before publishing their integrated values.
 	# Their authored entry callbacks initialize velocity and posture for offline play.
 	var volume_mode := s.mode in [MODE.LADDER_CLIMBING, MODE.SWIMMING]
@@ -417,7 +417,7 @@ func _publish(actor: CogitoPlayerAdvanced, s: CogitoMovementState, tick: Tick) -
 	actor.try_crouch = s.try_crouch
 	actor.state_chart.set_expression_property("is_crouch_shapecast_colliding", s.cast_blocked)
 	if tick.finished_roll:
-		actor.state_chart.send_event(CogitoMovementStep.Roll.exit_event(s.was_standing))
+		actor.state_chart.send_event(LandingRollRule.exit_event(s.was_standing))
 	if s.posture != int(actor.current_body_posture_state):
 		actor.state_chart.send_event("crouch" if s.posture == POSTURE.CROUCHING else "stand_up")
 	if tick.landed:
@@ -433,15 +433,19 @@ func _publish(actor: CogitoPlayerAdvanced, s: CogitoMovementState, tick: Tick) -
 	actor.slide_vector = s.slide_vector
 	_timer(actor.jump_timer, s.jump_remaining, profile.jump_cooldown)
 	_timer(actor.sliding_timer, s.slide_remaining, profile.slide_duration)
-	actor.standing_collision_shape.disabled = not s.standing_shape
-	actor.crouching_collision_shape.disabled = not s.crouching_shape
+	actor.motor.select_hulls(
+		actor.standing_collision_shape,
+		s.standing_shape,
+		actor.crouching_collision_shape,
+		s.crouching_shape
+	)
 	if _step_eye(s.mode, tick):
 		actor.eyes.position.y = s.eye_position.y
 	actor.head.position = s.head_position
 	actor.swimming_head_shapecast.global_position = actor.head.global_position
 
 
-func _step_eye(mode: int, tick: Tick) -> bool:
+func _step_eye(mode: int, tick: LegacyLocomotion) -> bool:
 	return (
 		mode in [MODE.LADDER_CLIMBING, MODE.SWIMMING, MODE.LEDGE_CLIMBING, MODE.ROLLING]
 		or tick.finished_roll
@@ -449,7 +453,7 @@ func _step_eye(mode: int, tick: Tick) -> bool:
 	)
 
 
-func _effects(actor: CogitoPlayerAdvanced, tick: Tick, dt: float) -> void:
+func _effects(actor: CogitoPlayerAdvanced, tick: LegacyLocomotion, dt: float) -> void:
 	if tick.jump:
 		if actor.stamina_attribute:
 			actor.decrease_attribute("stamina", profile.jump_cost)
@@ -460,7 +464,7 @@ func _effects(actor: CogitoPlayerAdvanced, tick: Tick, dt: float) -> void:
 		actor.decrease_attribute("health", actor.player_attributes.health.value_max)
 	elif tick.damage > 0:
 		actor.decrease_attribute("health", tick.damage)
-	if tick.landing == CogitoMovementStep.Landing.LAND:
+	if tick.landing == MotorStepRule.Landing.LAND:
 		actor.animation_player.play("landing")
 	if tick.ground_effects:
 		actor._ground_eye(dt)

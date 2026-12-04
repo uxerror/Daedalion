@@ -11,6 +11,7 @@ script = ExtResource("settings")
 [sub_resource type="Resource" id="Move"]
 script = ExtResource("action")
 id = "movement_walk"
+input_map = &"forward"
 context = "actor"
 kind = "axis"
 default_bindings = PackedStringArray("W", "S")

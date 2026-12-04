@@ -1,7 +1,7 @@
 extends "memory_session_suite.gd"
 
 const Config := preload("res://addons/cogito/Networking/net_config.gd")
-const MODE := CogitoMovementState.Mode
+const MODE := MotorState.Mode
 
 var _root: Node3D
 var _previous: Node
@@ -358,8 +358,8 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	_owner.player_world.inventory.dispatch(req)
 	_pump()
 	assert_array(outcomes).is_empty()
-	var command := CogitoPlayerCommand.new()
-	command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+	var command := ActorCommand.new()
+	command.held = 1 << DemoActorInput.wire(&"input_primary")
 	var channel := _owner.player_world.command_channel
 	var packet := PackedByteArray()
 	for seq in [0xffffffff, 0x100000000]:
@@ -370,7 +370,7 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	assert_int(outcomes.size()).is_equal(1)
 	assert_int(outcomes[0].sequence).is_equal(0x100000000)
 	(
-		assert_bool(authority.actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY))
+		assert_bool(authority.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
 		. is_true()
 	)
 	var old_life := client.lifetime
@@ -383,7 +383,10 @@ func test_request_at_u32_wrap_and_reconnect_with_trigger_down() -> void:
 	_pump()
 	var fresh := _server.player_world.avatar_for(_id)
 	assert_int(fresh.source.last_fresh_sequence).is_equal(-1)
-	assert_bool(fresh.actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	(
+		assert_bool(fresh.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		. is_false()
+	)
 	assert_dict(next.feedback.pending).is_empty()
 
 
@@ -394,9 +397,9 @@ func test_first_weapon_claim_after_idle_and_loss_of_all_redundant_copies() -> vo
 	replica.actor.set_physics_process(false)
 	var outcomes := []
 	replica.feedback.resolved.connect(outcomes.append)
-	var cmd := CogitoPlayerCommand.new()
+	var cmd := ActorCommand.new()
 	cmd.sequence = 64
-	cmd.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+	cmd.add_edge(DemoActorInput.wire(&"input_primary"))
 	endpoint.actions.claim_command(replica, cmd)
 	_pump()
 	assert_array(outcomes).is_empty()

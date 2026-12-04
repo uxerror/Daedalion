@@ -16,5 +16,7 @@ extends Resource
 @export var online_policy: OnlinePolicy
 @export var content_revision: String
 @export var collision_rules: Dictionary[String, String]
+## Self-contained catalogs can omit the installed module roots. Inherited by derived profiles.
+@export var standalone_catalog := false
 ## Extra roots for a self-contained game or test package.
 @export var module_roots: PackedStringArray

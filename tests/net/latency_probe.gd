@@ -7,7 +7,7 @@ signal physics_finished
 const Snapshot := preload("res://addons/cogito/Networking/net_snapshot.gd")
 const Avatar := preload("res://addons/cogito/Networking/net_avatar.gd")
 const Facade := preload("res://addons/cogito/Networking/cogito_net.gd")
-const ACTION := CogitoPlayerCommand.Action
+
 const EPSILON := 0.0001
 
 var facade: Facade
@@ -21,14 +21,14 @@ var _pre_render_position := 0.0
 
 
 class Driver:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	signal sampled(sequence: int)
 	var action := ""
 	var remaining := 0
 	var fresh := false
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var command := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var command := super.sample(node, sequence)
 		if remaining == 0:
 			return command
 		remaining -= 1
@@ -37,9 +37,9 @@ class Driver:
 				command.move = Vector2.UP
 				command.yaw = 0.0
 			"jump":
-				command.held = 1 << ACTION.JUMP
+				command.held = 1 << DemoActorInput.wire(&"movement_jump")
 			"crouch":
-				command.held = 1 << ACTION.CROUCH
+				command.held = 1 << DemoActorInput.wire(&"movement_crouch")
 		command.toggle_crouch = false
 		if fresh:
 			fresh = false
@@ -123,9 +123,13 @@ func _physics_process(delta: float) -> void:
 		return
 	if avatar.source and not action.is_empty() and not stamps.has("capture_tick"):
 		var cmd := avatar.actor.current_command
-		var pressed := cmd.move.y < 0 if action == "walk" else cmd.is_held(ACTION.JUMP)
+		var pressed := (
+			cmd.move.y < 0
+			if action == "walk"
+			else cmd.is_held(DemoActorInput.wire(&"movement_jump"))
+		)
 		if action == "crouch":
-			pressed = cmd.is_held(ACTION.CROUCH)
+			pressed = cmd.is_held(DemoActorInput.wire(&"movement_crouch"))
 		if pressed and not stamps.has("consume_tick"):
 			stamps.seq = avatar.actor.last_consumed_sequence
 			stamps.consume_tick = facade.player_world._tick

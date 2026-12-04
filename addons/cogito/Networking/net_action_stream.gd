@@ -5,7 +5,6 @@ const Avatar := preload("net_avatar.gd")
 const Source := preload("net_input_source.gd")
 const Wield := preload("net_wield.gd")
 const Channel := preload("net_command_channel.gd")
-const ACTION := CogitoPlayerCommand.Action
 
 var _waiting: Dictionary[int, Array] = {}
 var _future := {}
@@ -77,18 +76,25 @@ func drain(peer: int, avatar: Avatar) -> void:
 
 ## A reliable claim cannot execute a weapon edge. It obtains an explicit superseded
 ## result if every redundant command copy was lost or the actor stopped sampling.
-func claim_command(avatar: Avatar, command: CogitoPlayerCommand) -> void:
+func claim_command(avatar: Avatar, command: ActorCommand) -> void:
 	if command.sequence <= _claimed:
 		return
 	_claimed = command.sequence
 	var edges := PackedByteArray()
 	for edge in command.edges:
-		if edge in [ACTION.PRIMARY, ACTION.RELOAD, ACTION.CHANGE_AMMO]:
+		if (
+			edge
+			in [
+				DemoActorInput.wire(&"input_primary"),
+				DemoActorInput.wire(&"equipment_reload"),
+				DemoActorInput.wire(&"equipment_cycle_ammo")
+			]
+		):
 			edges.append(edge)
 			if edges.size() == Channel.MAX_EDGES:
 				break
-	if command.fire_intent and ACTION.PRIMARY not in edges:
-		edges.append(128 | ACTION.PRIMARY)
+	if command.fire_intent and DemoActorInput.wire(&"input_primary") not in edges:
+		edges.append(128 | DemoActorInput.wire(&"input_primary"))
 	if not edges.is_empty():
 		_claim.rpc_id(
 			1,
@@ -105,7 +111,15 @@ func _claim(binding: int, life: int, revision: int, sequence: int, edges: Packed
 	if not multiplayer.is_server() or edges.size() > Channel.MAX_EDGES + 1:
 		return
 	for edge in edges:
-		if edge not in [ACTION.PRIMARY, ACTION.RELOAD, ACTION.CHANGE_AMMO, 128 | ACTION.PRIMARY]:
+		if (
+			edge
+			not in [
+				DemoActorInput.wire(&"input_primary"),
+				DemoActorInput.wire(&"equipment_reload"),
+				DemoActorInput.wire(&"equipment_cycle_ammo"),
+				128 | DemoActorInput.wire(&"input_primary")
+			]
+		):
 			return
 	var req := {
 		"binding": binding,

@@ -1,4 +1,4 @@
-class_name CogitoMovementState
+class_name MotorState
 extends Resource
 ## Value-only checkpoint of the Advanced on-foot rules. duplicate() copies every stored field.
 
@@ -113,7 +113,7 @@ enum Posture { UNDEFINED, CROUCHING, STANDING, SITTING }
 var swim_depth: float
 
 
-func copy_from(source: CogitoMovementState) -> void:
+func copy_from(source: MotorState) -> void:
 	transform = source.transform
 	body_basis = source.body_basis
 	body_yaw = source.body_yaw

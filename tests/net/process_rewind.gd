@@ -7,7 +7,7 @@ var lane_ticks := 0
 var pvp_fire := false
 
 
-func aim(actor: CogitoPlayer, command: CogitoPlayerCommand) -> void:
+func aim(actor: CogitoPlayer, command: ActorCommand) -> void:
 	if not is_instance_valid(opponent):
 		return
 	var dir := actor.get_aim_transform().origin.direction_to(
@@ -19,7 +19,7 @@ func aim(actor: CogitoPlayer, command: CogitoPlayerCommand) -> void:
 	command.move.x = 0.35 if lane_ticks % 6 < 3 else -0.35
 	lane_ticks += 1
 	if pvp_fire:
-		command.add_edge(CogitoPlayerCommand.Action.PRIMARY)
+		command.add_edge(DemoActorInput.wire(&"input_primary"))
 		pvp_fire = false
 
 

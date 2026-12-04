@@ -19,16 +19,16 @@ func test_slide_jump_live_audio_and_replay() -> void:
 	_ear = AudioTest.Recorder.new(_owner)
 	_network[2].configure(1, 1, {"delay_ms": 65})
 	_driver.walking = true
-	_driver.held = 1 << ACTION.SPRINT
+	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
 	await _ticks(35)
-	_driver.held |= 1 << ACTION.CROUCH
+	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
 	await _ticks(3)
 	var state := _owner.prediction.state
-	assert_int(state.mode).is_equal(CogitoMovementState.Mode.SLIDING)
+	assert_int(state.mode).is_equal(MotorState.Mode.SLIDING)
 	assert_float(state.slide_remaining).is_greater(1.0)
 	assert_vector(state.slide_vector).is_equal(Vector2.UP)
 	await _replay_after_spend()
-	_driver.held |= 1 << ACTION.JUMP
+	_driver.held |= 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	_driver.held = 0
 	_driver.walking = false
@@ -184,14 +184,14 @@ func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
 	stamina.use_floor_slope_for_run_exhaustion = false
 	await _ticks(12)
 	_driver.walking = true
-	_driver.held = 1 << ACTION.SPRINT
+	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
 	await _ticks(10)
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.SPRINTING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SPRINTING)
 	await _replay_after_spend()
 	await _ticks(36)
-	var tired := _owner.prediction.state.duplicate() as CogitoMovementState
+	var tired := _owner.prediction.state.duplicate() as MotorState
 	assert_float(tired.stamina).is_less(_owner.prediction.baseline.jump_cost)
-	assert_int(tired.mode).is_equal(CogitoMovementState.Mode.WALKING)
+	assert_int(tired.mode).is_equal(MotorState.Mode.WALKING)
 	_driver.tap = true
 	await _ticks(1)
 	assert_bool(_owner.prediction.state.on_floor).is_true()
@@ -205,9 +205,9 @@ func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
 func test_death_during_slide_jump_and_reused_node_respawn() -> void:
 	await _ticks(45)
 	_driver.walking = true
-	_driver.held = 1 << ACTION.SPRINT
+	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
 	await _ticks(25)
-	_driver.held |= 1 << ACTION.CROUCH
+	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
 	await _ticks(5)
 	_driver.tap = true
 	await _ticks(4)
@@ -266,16 +266,16 @@ func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
 	_network[2].configure(1, 1, {"loss": 1.0})
 	_driver.walking = true
 	await _ticks(17)
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	for i in 22:
 		await _ticks(1)
 		if (
 			_owner.prediction.state
-			and _owner.prediction.state.mode == CogitoMovementState.Mode.LEDGE_CLIMBING
+			and _owner.prediction.state.mode == MotorState.Mode.LEDGE_CLIMBING
 		):
 			break
 	assert_bool(_owner.prediction.active).is_true()
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.LEDGE_CLIMBING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.LEDGE_CLIMBING)
 	_driver.held = 0
 	_driver.reverse = true
 	_network[2].configure(1, 1, {"loss": 0.0})
@@ -297,16 +297,16 @@ func test_slide_expiry_replays_across_last_timer_tick() -> void:
 	await _ticks(45)
 	_ear = AudioTest.Recorder.new(_owner)
 	_network[2].configure(1, 1, {"delay_ms": 80})
-	_driver.held = 1 << ACTION.SPRINT
+	_driver.held = 1 << DemoActorInput.wire(&"movement_sprint")
 	_driver.walking = true
 	await _ticks(20)
-	_driver.held |= 1 << ACTION.CROUCH
+	_driver.held |= 1 << DemoActorInput.wire(&"movement_crouch")
 	await _ticks(87)
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.SLIDING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SLIDING)
 	await _replay_after_spend()
 	var state := _owner.prediction.state
 	assert_bool(state.slide_stopped).is_true()
-	assert_int(state.mode).is_equal(CogitoMovementState.Mode.SNEAKING)
+	assert_int(state.mode).is_equal(MotorState.Mode.SNEAKING)
 	assert_array(_ear.slides).contains_exactly([true, false])
 
 
@@ -315,7 +315,7 @@ func test_same_tick_climb_jump_off_and_restore() -> void:
 	_ear = AudioTest.Recorder.new(_owner)
 	await _stage_volume(Vector3(-10, 4, 0.2))
 	var s := _owner.prediction.state
-	assert_int(s.mode).is_equal(CogitoMovementState.Mode.LADDER_CLIMBING)
+	assert_int(s.mode).is_equal(MotorState.Mode.LADDER_CLIMBING)
 	assert_int(s.ladder_ticks).is_greater(0)
 	_network[2].configure(1, 1, {"delay_ms": 65})
 	var start := _owner.actor.position.y
@@ -323,7 +323,7 @@ func test_same_tick_climb_jump_off_and_restore() -> void:
 	await _ticks(1)
 	assert_float(_owner.actor.position.y - start).is_equal_approx(2.0 / 60, 0.00001)
 	await _ticks(5)
-	await _push_in_volume(CogitoMovementState.Mode.LADDER_CLIMBING)
+	await _push_in_volume(MotorState.Mode.LADDER_CLIMBING)
 	_driver.reverse = true
 	start = _owner.actor.position.y
 	await _ticks(1)
@@ -331,22 +331,22 @@ func test_same_tick_climb_jump_off_and_restore() -> void:
 	var push_tick := _server.player_world._tick
 	_authority.actor.position.x += 0.30
 	await _ticks(3)
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	var departure := _owner.actor.last_consumed_sequence
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.JUMPING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.JUMPING)
 	assert_int(_ear.jumps).is_equal(1)
 	_driver.held = 0
 	var crossed := false
 	for i in 10:
 		var block := _owner.prediction.queued
 		if block and block.state and block.tick > push_tick and block.ack < departure:
-			assert_int(block.state.mode).is_equal(CogitoMovementState.Mode.LADDER_CLIMBING)
+			assert_int(block.state.mode).is_equal(MotorState.Mode.LADDER_CLIMBING)
 			assert_int(block.state.ladder_ticks).is_greater(0)
 			_verify_replay(block)
 			assert_bool(departure in _owner.prediction.last_replay).is_true()
 			var post := _owner.prediction.post_at(departure)
-			assert_int(post.mode).is_equal(CogitoMovementState.Mode.JUMPING)
+			assert_int(post.mode).is_equal(MotorState.Mode.JUMPING)
 			assert_bool(post.on_ladder).is_false()
 			print("PR6 REPLAY jump-off sequence=", departure, " from ladder ack=", block.ack)
 			crossed = true
@@ -369,17 +369,17 @@ func test_same_tick_dive_and_restore_rise_to_surface() -> void:
 	var weight := dt * profile.lerp_speed
 	var speed := lerpf(initial.current_speed, profile.swimming_speed, weight)
 	var expected := lerpf(initial.main_velocity.y, -speed * initial.speed_multiplier, weight) * dt
-	_driver.held = 1 << ACTION.CROUCH
+	_driver.held = 1 << DemoActorInput.wire(&"movement_crouch")
 	await _ticks(1)
 	var dive_delta := _owner.actor.position.y - start
 	assert_float(dive_delta).is_less(0)
 	assert_float(dive_delta).is_equal_approx(expected, 0.000001)
 	print("PR6 INPUT dive dy=", dive_delta, " expected=", expected)
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.SWIMMING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SWIMMING)
 	assert_bool(_owner.prediction.state.submerged).is_true()
 	await _ticks(8)
-	await _push_in_volume(CogitoMovementState.Mode.SWIMMING)
-	_driver.held = 1 << ACTION.JUMP
+	await _push_in_volume(MotorState.Mode.SWIMMING)
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(125)
 	assert_float(_owner.actor.position.y).is_greater(start)
 	assert_bool(_owner.prediction.state.submerged).is_false()
@@ -398,11 +398,7 @@ func test_climb_and_swim_rubber_banding(_timeout := 45000) -> void:
 			_driver.walking = false
 			await _stage_volume(Vector3(10, 8, 0) if swimming else Vector3(-10, 4, 0.2))
 			await _ticks(35)
-			var mode := (
-				CogitoMovementState.Mode.SWIMMING
-				if swimming
-				else CogitoMovementState.Mode.LADDER_CLIMBING
-			)
+			var mode := MotorState.Mode.SWIMMING if swimming else MotorState.Mode.LADDER_CLIMBING
 			assert_int(_owner.prediction.state.mode).is_equal(mode)
 			var samples: Array[float] = []
 			var depth := 0
@@ -412,7 +408,18 @@ func test_climb_and_swim_rubber_banding(_timeout := 45000) -> void:
 			for i in 90:
 				_driver.walking = not swimming
 				_driver.reverse = i >= 45
-				_driver.held = (1 << (ACTION.CROUCH if i < 45 else ACTION.JUMP)) if swimming else 0
+				_driver.held = (
+					(
+						1
+						<< (
+							DemoActorInput.wire(&"movement_crouch")
+							if i < 45
+							else DemoActorInput.wire(&"movement_jump")
+						)
+					)
+					if swimming
+					else 0
+				)
 				await _ticks(1)
 				var prediction := _owner.prediction
 				resets += int(not prediction.active)
@@ -460,7 +467,7 @@ func test_swim_ledge_capture_stays_predicted() -> void:
 	await _ticks(40)
 	await _stage_volume(Vector3(10, 11.3, 0))
 	_network[2].configure(1, 1, {"delay_ms": 50})
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	_driver.walking = true
 	var captured := false
 	var predicted := false
@@ -468,14 +475,11 @@ func test_swim_ledge_capture_stays_predicted() -> void:
 	for i in 180:
 		await _ticks(1)
 		captured = (
-			captured
-			or _authority.actor.current_moving_state == CogitoMovementState.Mode.LEDGE_CLIMBING
+			captured or _authority.actor.current_moving_state == MotorState.Mode.LEDGE_CLIMBING
 		)
 		assert_bool(_owner.prediction.active).is_true()
-		predicted = (
-			predicted or _owner.prediction.state.mode == CogitoMovementState.Mode.LEDGE_CLIMBING
-		)
-		if captured and predicted and _owner.prediction.state.mode == CogitoMovementState.Mode.IDLE:
+		predicted = (predicted or _owner.prediction.state.mode == MotorState.Mode.LEDGE_CLIMBING)
+		if captured and predicted and _owner.prediction.state.mode == MotorState.Mode.IDLE:
 			break
 	assert_dict(_owner.prediction.reasons).is_equal(reasons)
 	assert_bool(captured and predicted).is_true()
@@ -493,7 +497,7 @@ func test_live_volume_audio_edges_and_vertical_steps() -> void:
 		var space: RefCounted = branch.player_world.world.contact_space
 		space.place(space.proxies[pool], pool.global_transform)
 	await _ticks(3)
-	assert_int(_owner.prediction.state.mode).is_equal(CogitoMovementState.Mode.SWIMMING)
+	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SWIMMING)
 	assert_int(_ear.strokes).is_equal(1)
 	for branch in [_server, _client]:
 		var pool: Area3D = branch.player_world.active_level().get_node("Pool")

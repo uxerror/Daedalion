@@ -35,12 +35,12 @@ func write(data: PackedByteArray, at: int) -> void:
 	data.encode_float(at + 13, rotation.y)
 
 
-static func clear(command: CogitoPlayerCommand) -> void:
+static func clear(command: ActorCommand) -> void:
 	if command.has_meta(META):
 		command.remove_meta(META)
 
 
-func apply_to(command: CogitoPlayerCommand) -> void:
+func apply_to(command: ActorCommand) -> void:
 	command.set_meta(META, self)
 
 

@@ -170,14 +170,14 @@ func test_ride_reverse_and_jump_from_rising_and_falling_lift() -> void:
 	var replica := _door(_client, "Lift")
 	assert_vector(replica.net_support.pose(tick).origin).is_equal(lift.position)
 	_equip_rifle()
-	await _push_in_volume(CogitoMovementState.Mode.IDLE)
-	_driver.held = 1 << ACTION.JUMP
+	await _push_in_volume(MotorState.Mode.IDLE)
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	var jump := _owner.prediction.state
 	assert_int(jump.support_key).is_zero()
 	assert_float(jump.main_velocity.y).is_greater(_authority.actor.jump_velocity)
 	await _ticks(4)
-	await _push_in_volume(CogitoMovementState.Mode.JUMPING)
+	await _push_in_volume(MotorState.Mode.JUMPING)
 	_driver.held = 0
 	await _ticks(80)
 	var generation := _owner.prediction.baseline.generation
@@ -193,7 +193,7 @@ func test_ride_reverse_and_jump_from_rising_and_falling_lift() -> void:
 	assert_float(probe.worst).is_less(0.00001)
 	print("PR8 RID samples=", probe.samples, " max_error=", probe.worst)
 	assert_float(_owner.prediction.state.support_velocity.y).is_less(0)
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(1)
 	assert_float(_owner.prediction.state.main_velocity.y).is_less(_authority.actor.jump_velocity)
 	assert_int(_owner.prediction.state.support_key).is_zero()
@@ -273,15 +273,15 @@ func test_rotating_door_sweep_and_ledge_checkpoint() -> void:
 	_driver.walking = true
 	_driver.held = 0
 	await _ticks(17)
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	_ear = AudioTest.Recorder.new(_owner)
 	for i in 65:
 		await _ticks(1)
 		var state := _owner.prediction.state
-		if state and state.mode == CogitoMovementState.Mode.LEDGE_CLIMBING:
+		if state and state.mode == MotorState.Mode.LEDGE_CLIMBING:
 			assert_int(state.support_key).is_equal(bank.net_support.key)
 			await _ticks(3)
-			await _push_in_volume(CogitoMovementState.Mode.LEDGE_CLIMBING)
+			await _push_in_volume(MotorState.Mode.LEDGE_CLIMBING)
 			return
 	fail("The moving ledge was never captured")
 

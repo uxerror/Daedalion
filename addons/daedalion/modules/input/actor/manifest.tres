@@ -1,0 +1,235 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/action_schema.gd" id="action"]
+
+[sub_resource type="Resource" id="movement_left"]
+script = ExtResource("action")
+id = "movement_left"
+input_map = &"left"
+wire_id = 0
+kind = "axis"
+context = "actor"
+default_bindings = PackedStringArray("A", "Stick axis 0")
+
+[sub_resource type="Resource" id="movement_right"]
+script = ExtResource("action")
+id = "movement_right"
+input_map = &"right"
+wire_id = 1
+kind = "axis"
+context = "actor"
+default_bindings = PackedStringArray("D", "Stick axis 0")
+
+[sub_resource type="Resource" id="movement_forward"]
+script = ExtResource("action")
+id = "movement_forward"
+input_map = &"forward"
+wire_id = 2
+kind = "axis"
+context = "actor"
+default_bindings = PackedStringArray("W", "Stick axis 1")
+
+[sub_resource type="Resource" id="movement_backward"]
+script = ExtResource("action")
+id = "movement_backward"
+input_map = &"back"
+wire_id = 3
+kind = "axis"
+context = "actor"
+default_bindings = PackedStringArray("S", "Stick axis 1")
+
+[sub_resource type="Resource" id="movement_jump"]
+script = ExtResource("action")
+id = "movement_jump"
+input_map = &"jump"
+wire_id = 4
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("Space", "Gamepad 0")
+
+[sub_resource type="Resource" id="movement_crouch"]
+script = ExtResource("action")
+id = "movement_crouch"
+input_map = &"crouch"
+wire_id = 5
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("C", "Gamepad 1")
+
+[sub_resource type="Resource" id="movement_sprint"]
+script = ExtResource("action")
+id = "movement_sprint"
+input_map = &"sprint"
+wire_id = 6
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("Shift", "Gamepad 7")
+
+[sub_resource type="Resource" id="view_free_look"]
+script = ExtResource("action")
+id = "view_free_look"
+input_map = &"free_look"
+wire_id = 7
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("Key 4194329", "Gamepad 10")
+
+[sub_resource type="Resource" id="interaction_use"]
+script = ExtResource("action")
+id = "interaction_use"
+input_map = &"interact"
+wire_id = 8
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("F", "Gamepad 2")
+
+[sub_resource type="Resource" id="interaction_use_alternate"]
+script = ExtResource("action")
+id = "interaction_use_alternate"
+input_map = &"interact2"
+wire_id = 9
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("E", "Gamepad 3")
+
+[sub_resource type="Resource" id="input_primary"]
+script = ExtResource("action")
+id = "input_primary"
+input_map = &"action_primary"
+wire_id = 10
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("Mouse 5", "Stick axis 5")
+
+[sub_resource type="Resource" id="input_secondary"]
+script = ExtResource("action")
+id = "input_secondary"
+input_map = &"action_secondary"
+wire_id = 11
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("Mouse 5", "Stick axis 4")
+
+[sub_resource type="Resource" id="equipment_cycle_ammo"]
+script = ExtResource("action")
+id = "equipment_cycle_ammo"
+input_map = &"change_ammo_type"
+wire_id = 12
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("T", "Gamepad 15")
+
+[sub_resource type="Resource" id="equipment_reload"]
+script = ExtResource("action")
+id = "equipment_reload"
+input_map = &"reload"
+wire_id = 13
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("R", "Gamepad 2")
+
+[sub_resource type="Resource" id="menu_toggle"]
+script = ExtResource("action")
+id = "menu_toggle"
+input_map = &"menu"
+wire_id = 14
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("Esc", "Gamepad 6")
+
+[sub_resource type="Resource" id="inventory_open"]
+script = ExtResource("action")
+id = "inventory_open"
+input_map = &"inventory"
+wire_id = 15
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("Tab", "Gamepad 4")
+
+[sub_resource type="Resource" id="inventory_drop_item"]
+script = ExtResource("action")
+id = "inventory_drop_item"
+input_map = &"inventory_drop_item"
+wire_id = 16
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("G", "Gamepad 1")
+
+[sub_resource type="Resource" id="quickslot_select_1"]
+script = ExtResource("action")
+id = "quickslot_select_1"
+input_map = &"quickslot_1"
+wire_id = 17
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("1", "Gamepad 13")
+
+[sub_resource type="Resource" id="quickslot_select_2"]
+script = ExtResource("action")
+id = "quickslot_select_2"
+input_map = &"quickslot_2"
+wire_id = 18
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("2", "Gamepad 11")
+
+[sub_resource type="Resource" id="quickslot_select_3"]
+script = ExtResource("action")
+id = "quickslot_select_3"
+input_map = &"quickslot_3"
+wire_id = 19
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("3", "Gamepad 14")
+
+[sub_resource type="Resource" id="quickslot_select_4"]
+script = ExtResource("action")
+id = "quickslot_select_4"
+input_map = &"quickslot_4"
+wire_id = 20
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("4", "Gamepad 12")
+
+[sub_resource type="Resource" id="quickslot_previous_equipment"]
+script = ExtResource("action")
+id = "quickslot_previous_equipment"
+input_map = &"quickslot_prev_wieldable"
+wire_id = 21
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("Mouse 5")
+
+[sub_resource type="Resource" id="quickslot_next_equipment"]
+script = ExtResource("action")
+id = "quickslot_next_equipment"
+input_map = &"quickslot_next_wieldable"
+wire_id = 22
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("Mouse 5")
+
+[sub_resource type="Resource" id="quickslot_open_wheel"]
+script = ExtResource("action")
+id = "quickslot_open_wheel"
+input_map = &"quickslot_wheel"
+wire_id = 23
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("X", "Gamepad 9")
+
+[sub_resource type="Resource" id="menu_confirm"]
+script = ExtResource("action")
+id = "menu_confirm"
+input_map = &"ui_accept"
+wire_id = 24
+kind = "edge"
+context = "actor"
+default_bindings = PackedStringArray("Godot ui_accept")
+
+[resource]
+script = ExtResource("main")
+id = "input.actor"
+roles = PackedStringArray("offline_authority", "predicting_owner", "server", "local_presentation")
+actions = [SubResource("movement_left"), SubResource("movement_right"), SubResource("movement_forward"), SubResource("movement_backward"), SubResource("movement_jump"), SubResource("movement_crouch"), SubResource("movement_sprint"), SubResource("view_free_look"), SubResource("interaction_use"), SubResource("interaction_use_alternate"), SubResource("input_primary"), SubResource("input_secondary"), SubResource("equipment_cycle_ammo"), SubResource("equipment_reload"), SubResource("menu_toggle"), SubResource("inventory_open"), SubResource("inventory_drop_item"), SubResource("quickslot_select_1"), SubResource("quickslot_select_2"), SubResource("quickslot_select_3"), SubResource("quickslot_select_4"), SubResource("quickslot_previous_equipment"), SubResource("quickslot_next_equipment"), SubResource("quickslot_open_wheel"), SubResource("menu_confirm")]

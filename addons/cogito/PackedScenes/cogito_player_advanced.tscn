@@ -17832,7 +17832,9 @@ reset_on_save = false
 root_node = NodePath("../..")
 libraries/ = ExtResource("10_tp6cj")
 
-[node name="Camera" type="Camera3D" parent="Body/Neck/Head/Eyes" unique_id=411352205]
+[node name="Camera" type="Marker3D" parent="Body/Neck/Head/Eyes" unique_id=411352205]
+
+[node name="ViewCamera" type="Camera3D" parent="Body/Neck/Head/Eyes/Camera"]
 current = true
 near = 0.01
 
@@ -18821,7 +18823,6 @@ skeleton = NodePath("..")
 [connection signal="interactable_unseen" from="Body/Neck/Head/Eyes/Camera/InteractionRaycast" to="PlayerInteractionComponent" method="_on_interaction_raycast_interactable_unseen"]
 [connection signal="timeout" from="SlidingTimer" to="." method="_on_sliding_timer_timeout"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Grounded" to="." method="_on_grounded_state_entered"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/Grounded" to="." method="_on_grounded_state_physics_processing"]
 [connection signal="taken" from="StateChart/Root/Moving/Grounded/On Pause" to="." method="_on_grounded_on_pause_taken"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Grounded/Idle" to="." method="_on_idle_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Grounded/Idle" to="." method="_on_idle_state_exited"]
@@ -18840,14 +18841,12 @@ skeleton = NodePath("..")
 [connection signal="state_physics_processing" from="StateChart/Root/Moving/Grounded/Sneaking" to="." method="_on_sneaking_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Grounded/Sitting" to="." method="_on_sitting_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Grounded/Sitting" to="." method="_on_sitting_state_exited"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/Grounded/Sitting" to="." method="_on_sitting_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Grounded/Rolling" to="." method="_on_rolling_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Grounded/Rolling" to="." method="_on_rolling_state_exited"]
 [connection signal="state_physics_processing" from="StateChart/Root/Moving/Grounded/Rolling" to="." method="_on_rolling_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Airborne" to="." method="_on_airborne_state_entered"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Airborne" to="PlayerAnimationTree" method="go_airborne"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Airborne" to="PlayerAnimationTree" method="standing_up"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/Airborne" to="." method="_on_airborne_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Airborne/AirControl" to="." method="_on_air_control_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Airborne/AirControl" to="." method="_on_air_control_state_exited"]
 [connection signal="state_physics_processing" from="StateChart/Root/Moving/Airborne/AirControl" to="." method="_on_air_control_state_physics_processing"]
@@ -18860,13 +18859,10 @@ skeleton = NodePath("..")
 [connection signal="state_physics_processing" from="StateChart/Root/Moving/PauseAirborne" to="." method="_on_pause_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/LadderClimb/IsActive/LadderClimbing" to="." method="_on_ladder_climbing_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/LadderClimb/IsActive/LadderClimbing" to="." method="_on_ladder_climbing_state_exited"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/LadderClimb/IsActive/LadderClimbing" to="." method="_on_ladder_climbing_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/Swim/IsActive/Swimming" to="." method="_on_swimming_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/Swim/IsActive/Swimming" to="." method="_on_swimming_state_exited"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/Swim/IsActive/Swimming" to="." method="_on_swimming_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/Moving/LedgeClimb/IsActive/LedgeClimbing" to="." method="_on_ledge_climbing_state_entered"]
 [connection signal="state_exited" from="StateChart/Root/Moving/LedgeClimb/IsActive/LedgeClimbing" to="." method="_on_ledge_climbing_state_exited"]
-[connection signal="state_physics_processing" from="StateChart/Root/Moving/LedgeClimb/IsActive/LedgeClimbing" to="." method="_on_ledge_climbing_state_physics_processing"]
 [connection signal="state_entered" from="StateChart/Root/BodyPosture/Crouching" to="." method="_on_crouching_state_entered"]
 [connection signal="state_entered" from="StateChart/Root/BodyPosture/Crouching" to="PlayerAnimationTree" method="crouch_down"]
 [connection signal="state_exited" from="StateChart/Root/BodyPosture/Crouching" to="." method="_on_crouching_state_exited"]

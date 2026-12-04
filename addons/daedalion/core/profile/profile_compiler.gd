@@ -4,6 +4,7 @@ extends RefCounted
 
 var _result := ResolvedProfile.new()
 var _catalog: Dictionary[String, ModuleManifest]
+var _standalone_catalog := false
 var _roots: PackedStringArray
 var _entries: Dictionary[String, ModuleEntry]
 var _entry_sources: Dictionary[String, String]
@@ -18,7 +19,9 @@ var _request_role: String
 static func compile(profile: GameProfile, role := "offline_authority") -> ResolvedProfile:
 	var compiler := ProfileCompiler.new()
 	compiler._inherit(profile, role)
-	compiler._catalog = ModuleCatalog.discover(compiler._roots, compiler._result)
+	compiler._catalog = ModuleCatalog.discover(
+		compiler._roots, compiler._result, compiler._standalone_catalog
+	)
 	return compiler._resolve()
 
 
@@ -76,6 +79,7 @@ func _resolve() -> ResolvedProfile:
 			digest_settings[id] = [manifest.version, relevant]
 			_result.simulation_settings[id] = relevant
 		services.collect(manifest)
+	services.compile_actions()
 	services.bind(_catalog, _overrides, _request_role)
 	schedule.compile_phases()
 	_validate_archetypes()
@@ -193,6 +197,7 @@ func _merge(layer: GameProfile) -> void:
 		_result.content_revision = layer.content_revision
 	if layer.online_policy != null:
 		_policy = layer.online_policy
+	_standalone_catalog = _standalone_catalog or layer.standalone_catalog
 	_roots.append_array(layer.module_roots)
 
 

@@ -49,21 +49,21 @@ func advance_movement_tick(delta: float) -> void:
 
 func _process(delta):
 	if is_regenerating:
-		add(CogitoMovementStep.Stamina.amount(stamina_regen_speed, delta))
+		add(SprintStaminaRule.amount(stamina_regen_speed, delta))
 		if value_current >= value_max:
 			is_regenerating = false
 
 	# Decreases stamina during sprinting
 	if (
 		player.is_in_sprinting_state()
-		and CogitoMovementStep.Stamina.spends_on_run(
+		and SprintStaminaRule.spends_on_run(
 			player.current_speed, player.walking_speed, player.velocity
 		)
 	):
 		regen_timer.stop()
 		is_regenerating = false
 		var exhaustion: float = _run_exhaustion()
-		subtract(CogitoMovementStep.Stamina.amount(exhaustion, delta))
+		subtract(SprintStaminaRule.amount(exhaustion, delta))
 	last_y = player.global_position.y
 
 	if (
@@ -86,7 +86,7 @@ func _run_exhaustion() -> float:
 	if !use_floor_slope_for_run_exhaustion:
 		return run_exhaustion_speed
 
-	return CogitoMovementStep.Stamina.run_rate(
+	return SprintStaminaRule.run_rate(
 		player.movement_floor_normal(),
 		player.main_velocity,
 		player.global_position.y,

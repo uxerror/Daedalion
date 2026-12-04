@@ -10,6 +10,7 @@ const STOCK := "inventory.stock"
 func _profile(ids: Array[String]) -> GameProfile:
 	var profile := GameProfile.new()
 	profile.id = "test"
+	profile.standalone_catalog = true
 	profile.module_roots = [ROOT + "modules/"]
 	for id in ids:
 		var entry := ModuleEntry.new()
@@ -64,7 +65,7 @@ func test_base_profile_cycle_reports_path() -> void:
 
 func test_module_cycle_reports_path() -> void:
 	var profile := _profile([SWIM])
-	var catalog := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new())
+	var catalog := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new(), true)
 	catalog[MOTOR] = catalog[MOTOR].duplicate(true)
 	catalog[MOTOR].depends[SWIM] = "*"
 	var issue := _issue(ProfileCompiler.compile_catalog(profile, catalog), "module_cycle")
@@ -104,7 +105,7 @@ func test_dependency_version_and_disabled_dependency_are_errors() -> void:
 	profile.modules[1].enabled = true
 	profile.modules[1].version_constraint = ">=2.0.0"
 	assert_str(_issue(Framework.compile(profile), "version_mismatch").message).contains(">=2.0.0")
-	var catalog := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new())
+	var catalog := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new(), true)
 	catalog[SWIM] = catalog[SWIM].duplicate(true)
 	catalog[SWIM].depends[MOTOR] = "<1.0.0"
 	profile.modules[1].version_constraint = "*"

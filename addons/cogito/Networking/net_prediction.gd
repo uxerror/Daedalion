@@ -86,7 +86,7 @@ var active := false
 var following_authority := false
 var queued: NetOwnerState
 var baseline: NetOwnerState
-var state: CogitoMovementState
+var state: MotorState
 var solver: Solver
 var newest := -1
 var last_replay: Array[int] = []
@@ -122,14 +122,12 @@ var reasons := {}
 var render_offset := Vector3.ZERO
 var reason := ""
 var _observed_ticks := PackedFloat64Array()
-var _commands: Array[CogitoPlayerCommand] = []
-var _posts: Array[CogitoMovementState] = []
+var _commands: Array[ActorCommand] = []
+var _posts: Array[MotorState] = []
 var _post_valid := PackedByteArray()
-var _working := CogitoMovementState.new()
+var _working := MotorState.new()
 var _wire := PackedByteArray()
-var _sample_pool: Array[CogitoPlayerCommand] = [
-	CogitoPlayerCommand.new(), CogitoPlayerCommand.new()
-]
+var _sample_pool: Array[ActorCommand] = [ActorCommand.new(), ActorCommand.new()]
 var _floor_sequence := -1
 var _last_valid_ack := -1
 var _boundary_sequence := -1
@@ -146,7 +144,9 @@ var _eye_staged := false
 var _debug := OS.get_environment("COGITO_PREDICTION_DEBUG") == "1"
 
 
-func _init(actor: CogitoPlayerAdvanced, p: CogitoMovementProfile, mask: int, audio: Audio) -> void:
+func _init(
+	actor: CogitoPlayerAdvanced, p: LegacyLocomotionSettings, mask: int, audio: Audio
+) -> void:
 	_actor = actor
 	record_history.steps[SeatMotion.KEY.y] = advance_seat
 	_rig = actor.get_node("Rig")
@@ -165,13 +165,13 @@ func _init(actor: CogitoPlayerAdvanced, p: CogitoMovementProfile, mask: int, aud
 	_posts.resize(CAPACITY)
 	_post_valid.resize(CAPACITY)
 	for slot in CAPACITY:
-		_commands[slot] = CogitoPlayerCommand.new()
-		_posts[slot] = CogitoMovementState.new()
+		_commands[slot] = ActorCommand.new()
+		_posts[slot] = MotorState.new()
 	reset()
 
 
 ## A sampler or custom gameplay consumer can retain a command beyond its physics tick.
-func sample_command(sequence: int) -> CogitoPlayerCommand:
+func sample_command(sequence: int) -> ActorCommand:
 	for cmd in _sample_pool:
 		# The pool and this loop variable own the two references.
 		if cmd.get_reference_count() == 2:
@@ -186,7 +186,7 @@ func sample_command(sequence: int) -> CogitoPlayerCommand:
 			cmd.fire_view_tick = -1
 			Channel.Intent.clear(cmd)
 			return cmd
-	var fresh := CogitoPlayerCommand.new()
+	var fresh := ActorCommand.new()
 	fresh.sequence = sequence
 	return fresh
 
@@ -231,7 +231,7 @@ func _present_predicted(enabled: bool) -> void:
 	if active != enabled:
 		active = enabled
 		for node in _queries:
-			node.reparent(_simulation_eye if enabled else _actor.camera, false)
+			node.reparent(_simulation_eye if enabled else _actor._aim, false)
 		var socket := _actor.player_interaction_component.wieldable_container
 		socket.reparent(_actor.camera if enabled else _actor.head, false)
 		_audio.reset()
@@ -288,12 +288,12 @@ func transfer(loading: bool, revision := 0) -> void:
 		_boundary_sequence = newest
 
 
-func command_at(sequence: int) -> CogitoPlayerCommand:
+func command_at(sequence: int) -> ActorCommand:
 	var command := _commands[posmod(sequence, CAPACITY)]
 	return command if command.sequence == sequence else null
 
 
-func post_at(sequence: int) -> CogitoMovementState:
+func post_at(sequence: int) -> MotorState:
 	var slot := posmod(sequence, CAPACITY)
 	var command := _commands[slot]
 	return _posts[slot] if _post_valid[slot] and command.sequence == sequence else null
@@ -332,7 +332,7 @@ func _seated(block: NetOwnerState) -> bool:
 	return block.state.is_sitting and block.records.has(SeatMotion.KEY) and _actor.current_seat
 
 
-func advance_seat(data: PackedByteArray, cmd: CogitoPlayerCommand, _at: int) -> PackedByteArray:
+func advance_seat(data: PackedByteArray, cmd: ActorCommand, _at: int) -> PackedByteArray:
 	var seat := SeatMotion.new()
 	seat.read(data)
 	if seat.driving:
@@ -357,9 +357,9 @@ func driven_pose(target: Node3D) -> Variant:
 	return null
 
 
-func _advance(cmd: CogitoPlayerCommand, tick: float) -> bool:
+func _advance(cmd: ActorCommand, tick: float) -> bool:
 	var at := baseline.tick + cmd.sequence - baseline.ack
-	if state.mode == CogitoMovementState.Mode.SITTING and _actor.current_seat:
+	if state.mode == MotorState.Mode.SITTING and _actor.current_seat:
 		record_history.advance(cmd, at)
 		var seat := SeatMotion.new()
 		seat.read(record_history.current[SeatMotion.KEY].payload)
@@ -405,13 +405,13 @@ func _difference(a: Variant, b: Variant) -> float:
 
 
 func _stamina_gate(value: float, block: NetOwnerState) -> int:
-	var gates := int(CogitoMovementStep.Stamina.sprint(true, value))
-	gates |= int(CogitoMovementStep.Stamina.can_start_sprint(false, true, true, value)) << 2
-	gates |= int(CogitoMovementStep.Stamina.jump_affordable(true, value, block.jump_cost)) << 3
+	var gates := int(SprintStaminaRule.sprint(true, value))
+	gates |= int(SprintStaminaRule.can_start_sprint(false, true, true, value)) << 2
+	gates |= int(SprintStaminaRule.jump_affordable(true, value, block.jump_cost)) << 3
 	return gates | (int(value >= block.value_max) << 4)
 
 
-func _matches(block: NetOwnerState, previous: NetOwnerState, post: CogitoMovementState) -> bool:
+func _matches(block: NetOwnerState, previous: NetOwnerState, post: MotorState) -> bool:
 	if support_changed:
 		return _miss("support_changed")
 	if previous:
@@ -434,7 +434,7 @@ func _matches(block: NetOwnerState, previous: NetOwnerState, post: CogitoMovemen
 	return _state_matches(block, post)
 
 
-func _state_matches(block: NetOwnerState, post: CogitoMovementState) -> bool:
+func _state_matches(block: NetOwnerState, post: MotorState) -> bool:
 	var s := block.state
 	if last_position_error > 0.02:
 		return _miss("position", last_position_error)
@@ -457,7 +457,7 @@ func _state_matches(block: NetOwnerState, post: CogitoMovementState) -> bool:
 	return _continuous_matches(post, s, block.rate)
 
 
-func _continuous_matches(post: CogitoMovementState, s: CogitoMovementState, rate: int) -> bool:
+func _continuous_matches(post: MotorState, s: MotorState, rate: int) -> bool:
 	for key: String in ANGLES:
 		var difference := absf(angle_difference(post.get(key), s.get(key)))
 		if difference > ANGLE_EPSILON:
@@ -698,7 +698,7 @@ func _retire(ack: int) -> void:
 
 
 ## The ordinary send path calls this once even if its packet policy drops the datagram.
-func live(raw: CogitoPlayerCommand) -> void:
+func live(raw: ActorCommand) -> void:
 	if raw.sequence <= newest:
 		return
 	var contiguous := raw.sequence == newest + 1

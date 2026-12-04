@@ -1,63 +1,7 @@
-class_name CogitoPlayerCommand
+class_name ActorCommand
 extends RefCounted
 ## One actor's intent for one physics tick. Angles are absolute local rotations in radians.
 
-## Stable byte IDs in the codec. The high bit of an edge denotes release.
-enum Action {
-	LEFT,
-	RIGHT,
-	FORWARD,
-	BACK,
-	JUMP,
-	CROUCH,
-	SPRINT,
-	FREE_LOOK,
-	INTERACT,
-	INTERACT2,
-	PRIMARY,
-	SECONDARY,
-	CHANGE_AMMO,
-	RELOAD,
-	MENU,
-	INVENTORY,
-	DROP,
-	SLOT1,
-	SLOT2,
-	SLOT3,
-	SLOT4,
-	PREVIOUS,
-	NEXT,
-	WHEEL,
-	CONFIRM,
-}
-
-const ACTIONS: Array[StringName] = [
-	&"left",
-	&"right",
-	&"forward",
-	&"back",
-	&"jump",
-	&"crouch",
-	&"sprint",
-	&"free_look",
-	&"interact",
-	&"interact2",
-	&"action_primary",
-	&"action_secondary",
-	&"change_ammo_type",
-	&"reload",
-	&"menu",
-	&"inventory",
-	&"inventory_drop_item",
-	&"quickslot_1",
-	&"quickslot_2",
-	&"quickslot_3",
-	&"quickslot_4",
-	&"quickslot_prev_wieldable",
-	&"quickslot_next_wieldable",
-	&"quickslot_wheel",
-	&"ui_accept",
-]
 const RELEASE := 0x80
 const HEADER_SIZE := 28
 const TOGGLE_CROUCH := 1 << 30
@@ -87,19 +31,19 @@ var wield_generation: int
 var fire_intent := false
 ## Fractional room observation tick displayed when sampling this occurrence.
 var fire_view_tick := -1.0
-## Down state at the sampling boundary, one bit per Action.
+## Down state at the sampling boundary, one bit per wire ID.
 var held: int
 ## Ordered presses and releases preserve two taps or a press/release within one tick.
 var edges := PackedByteArray()
 
 
 ## Whether the action is down at the sampling boundary.
-func is_held(action: Action) -> bool:
+func is_held(action: int) -> bool:
 	return (held & (1 << action)) != 0
 
 
 ## Append one transition in routed event order.
-func add_edge(action: Action, pressed: bool = true) -> void:
+func add_edge(action: int, pressed: bool = true) -> void:
 	edges.append(action if pressed else action | RELEASE)
 
 
@@ -120,14 +64,14 @@ func encode() -> PackedByteArray:
 
 
 ## Returns null for a truncated header, unknown action or non-finite input.
-static func decode(data: PackedByteArray) -> CogitoPlayerCommand:
+static func decode(data: PackedByteArray, profile: ResolvedProfile) -> ActorCommand:
 	if data.size() < HEADER_SIZE:
 		return null
 	var axes := Vector2(data.decode_float(4), data.decode_float(8))
 	var angles := Vector3(data.decode_float(12), data.decode_float(16), data.decode_float(20))
 	if not axes.is_finite() or not angles.is_finite():
 		return null
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	command.sequence = data.decode_u32(0)
 	command.move = axes
 	command.yaw = angles.x
@@ -140,9 +84,9 @@ static func decode(data: PackedByteArray) -> CogitoPlayerCommand:
 	command.edges = data.slice(HEADER_SIZE)
 	if not command.has_control and (command.held or command.move or not command.edges.is_empty()):
 		return null
-	if command.held >> ACTIONS.size():
+	if command.held & ~profile.action_mask:
 		return null
 	for edge in command.edges:
-		if (edge & ~RELEASE) >= ACTIONS.size():
+		if not profile.input_by_wire.has(edge & ~RELEASE):
 			return null
 	return command

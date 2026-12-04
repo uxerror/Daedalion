@@ -12,20 +12,20 @@ var _scene: Node3D
 
 
 class ThrowInput:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var pressed := false
 	var held := false
 	var issued := -1
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var cmd := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var cmd := super.sample(node, sequence)
 		if held:
-			cmd.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+			cmd.held = 1 << DemoActorInput.wire(&"input_primary")
 		if pressed:
 			pressed = false
 			issued = sequence
-			cmd.add_edge(CogitoPlayerCommand.Action.PRIMARY)
-			cmd.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+			cmd.add_edge(DemoActorInput.wire(&"input_primary"))
+			cmd.held = 1 << DemoActorInput.wire(&"input_primary")
 		return cmd
 
 
@@ -95,7 +95,7 @@ func test_grab_race_bounded_rotation_and_single_charged_throw() -> void:
 	var stamina := pic.stamina_attribute.value_current
 	var impulses: Array[Vector3] = []
 	component.thrown.connect(func(impulse: Vector3): impulses.append(impulse))
-	var cmd := CogitoPlayerCommand.new()
+	var cmd := ActorCommand.new()
 	cmd.sequence = _actor(_a).last_consumed_sequence + 1
 	var intent := GripIntent.new()
 	intent.token = token
@@ -165,7 +165,7 @@ func test_seat_race_swap_drive_exit_and_disconnect() -> void:
 	_use(_a, "Vehicle/BasicInteraction")
 	assert_bool(seat.is_occupied).is_false()
 	assert_str(vehicle.occupant_id).is_equal(_a.local_player_id())
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	var channel := CHANNEL.new()
 	var forged := channel.packet(command)
 	forged.encode_float(5, 2.0)
@@ -333,9 +333,9 @@ func test_live_throw_under_duplicated_inputs_and_lost_poses() -> void:
 	_network[2].configure(1, 1, {"loss": 1.0})
 	driver.pressed = true
 	await _ticks(1)
-	assert_bool(actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
 	assert_int(driver.issued).is_greater_equal(0)
-	assert_bool(CogitoPlayerCommand.Action.PRIMARY in actor.current_command.edges).is_false()
+	assert_bool(DemoActorInput.wire(&"input_primary") in actor.current_command.edges).is_false()
 	await _ticks(8)
 	_network[2].configure(1, 1, {"loss": 0.0, "dup": 1.0})
 	await _ticks(16)
@@ -418,13 +418,16 @@ func test_expired_release_and_held_primary_after_grant_loss() -> void:
 	carry.release(2)
 	_pump()
 	await _ticks(3)
-	assert_bool(actor.current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
-	assert_bool(_actor(_a).current_command.is_held(CogitoPlayerCommand.Action.PRIMARY)).is_false()
+	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
+	(
+		assert_bool(_actor(_a).current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		. is_false()
+	)
 	await _stage("carry")
 	_grab(_a)
 	var new_token := _a.player_world.carry._local_token
 	assert_int(new_token).is_greater(old_token)
-	var stale := CogitoPlayerCommand.new()
+	var stale := ActorCommand.new()
 	stale.sequence = actor.last_consumed_sequence
 	var intent := GripIntent.new()
 	intent.operation = GripIntent.Operation.THROW

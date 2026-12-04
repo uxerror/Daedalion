@@ -13,16 +13,16 @@ var _level_root: Node3D
 
 
 class RifleInput:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var pitch := 0.0
 	var firing := false
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var command := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var command := super.sample(node, sequence)
 		command.pitch = pitch
 		command.yaw = 0.0
 		if firing:
-			command.held = 1 << CogitoPlayerCommand.Action.PRIMARY
+			command.held = 1 << DemoActorInput.wire(&"input_primary")
 		return command
 
 

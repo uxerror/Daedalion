@@ -17,6 +17,7 @@ admitted_authority_only_capabilities = PackedStringArray("inventory.stock.holdin
 [resource]
 script = ExtResource("main")
 id = "base_stub"
+standalone_catalog = true
 module_roots = PackedStringArray("res://tests/profile/fixtures/modules/")
 modules = [SubResource("Entry0")]
 online_policy = SubResource("Policy")

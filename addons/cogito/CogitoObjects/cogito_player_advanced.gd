@@ -10,35 +10,33 @@ extends CogitoPlayer
 signal mouse_movement(relative_mouse_movement: Vector2)
 
 enum MovingState {
-	UNDEFINED = CogitoMovementState.Mode.UNDEFINED,
-	GROUNDED = CogitoMovementState.Mode.GROUNDED,
-	IDLE = CogitoMovementState.Mode.IDLE,
-	WALKING = CogitoMovementState.Mode.WALKING,
-	SPRINTING = CogitoMovementState.Mode.SPRINTING,
-	SLIDING = CogitoMovementState.Mode.SLIDING,
-	SNEAKING = CogitoMovementState.Mode.SNEAKING,
-	SITTING = CogitoMovementState.Mode.SITTING,
-	LADDER_CLIMBING = CogitoMovementState.Mode.LADDER_CLIMBING,
-	ROLLING = CogitoMovementState.Mode.ROLLING,
-	LEDGE_CLIMBING = CogitoMovementState.Mode.LEDGE_CLIMBING,
-	AIRBORNE = CogitoMovementState.Mode.AIRBORNE,
-	AIR_CONTROL = CogitoMovementState.Mode.AIR_CONTROL,
-	JUMPING = CogitoMovementState.Mode.JUMPING,
-	FREE_FALL = CogitoMovementState.Mode.FREE_FALL,
-	SWIMMING = CogitoMovementState.Mode.SWIMMING
+	UNDEFINED = MotorState.Mode.UNDEFINED,
+	GROUNDED = MotorState.Mode.GROUNDED,
+	IDLE = MotorState.Mode.IDLE,
+	WALKING = MotorState.Mode.WALKING,
+	SPRINTING = MotorState.Mode.SPRINTING,
+	SLIDING = MotorState.Mode.SLIDING,
+	SNEAKING = MotorState.Mode.SNEAKING,
+	SITTING = MotorState.Mode.SITTING,
+	LADDER_CLIMBING = MotorState.Mode.LADDER_CLIMBING,
+	ROLLING = MotorState.Mode.ROLLING,
+	LEDGE_CLIMBING = MotorState.Mode.LEDGE_CLIMBING,
+	AIRBORNE = MotorState.Mode.AIRBORNE,
+	AIR_CONTROL = MotorState.Mode.AIR_CONTROL,
+	JUMPING = MotorState.Mode.JUMPING,
+	FREE_FALL = MotorState.Mode.FREE_FALL,
+	SWIMMING = MotorState.Mode.SWIMMING
 }
 
 enum BodyPostureState {
-	UNDEFINED = CogitoMovementState.Posture.UNDEFINED,
-	CROUCHING = CogitoMovementState.Posture.CROUCHING,
-	STANDING = CogitoMovementState.Posture.STANDING,
-	SITTING = CogitoMovementState.Posture.SITTING
+	UNDEFINED = MotorState.Posture.UNDEFINED,
+	CROUCHING = MotorState.Posture.CROUCHING,
+	STANDING = MotorState.Posture.STANDING,
+	SITTING = MotorState.Posture.SITTING
 }
 
-const Movement := preload("cogito_movement_step.gd")
 const Prediction := preload("../Networking/net_prediction.gd")
 const AuthorityMovement := preload("../Networking/net_authority_movement.gd")
-const ACTION := CogitoPlayerCommand.Action
 
 #region Variables
 const LADDER_JUMP_SCALE: float = 0.5
@@ -200,9 +198,9 @@ var is_in_air: bool = false
 var input_direction: Vector2 = Vector2.ZERO
 
 ## Assign an independent source before adding this actor to the tree.
-var input_source: CogitoPlayerInputSource
+var input_source: ActorCommandSource
 ## Intent sampled before this tick's state chart callbacks.
-var current_command := CogitoPlayerCommand.new()
+var current_command := ActorCommand.new()
 ## Acknowledgement hook for the last accepted sequence.
 var last_consumed_sequence: int = -1
 ## Origin of a discrete request while dispatching a live owner edge.
@@ -291,11 +289,14 @@ var ladder_direction: Vector3
 
 var can_play_swim_movement: bool = true
 
+var motor: CharacterMotor
+
 var _input_suspended := false
 
 # Scratch storage for math with several inputs/outputs; refreshed at the callback that uses it.
-var _motion := CogitoMovementState.new()
-var _speed_profile := CogitoMovementProfile.new()
+var _motion := MotorState.new()
+var _stair_offset := Vector3.ZERO
+var _speed_profile := LegacyLocomotionSettings.new()
 
 var _slide_floor: CogitoDoor
 var _slide_eye_offset := Vector3.ZERO
@@ -304,7 +305,7 @@ var _slide_eye_offset := Vector3.ZERO
 @onready var neck: Node3D = $Body/Neck
 @onready var eyes: Node3D = $Body/Neck/Head/Eyes
 
-@onready var camera: Camera3D = $Body/Neck/Head/Eyes/Camera as Camera3D
+@onready var camera: Camera3D = get_node_or_null("Body/Neck/Head/Eyes/Camera/ViewCamera")
 @onready var animation_player: AnimationPlayer = $Body/Neck/Head/Eyes/AnimationPlayer
 @onready var swimming_head_shapecast: ShapeCast3D = get_node(
 	^"Body/Neck/Head/Eyes/Camera/SwimmingHeadShapeCast"
@@ -351,14 +352,8 @@ func _enter_tree() -> void:
 	if has_node("GUI"):
 		player_hud = null
 		$GUI.free()
-	var view := get_node("Body/Neck/Head/Eyes/Camera") as Camera3D
+	var view := get_node_or_null("Body/Neck/Head/Eyes/Camera/ViewCamera")
 	if view:
-		# A viewport automatically selects its first Camera3D even with current = false.
-		# Retain the animated aim transform, its casts and the legacy save path.
-		var aim := Node3D.new()
-		aim.transform = view.transform
-		view.replace_by(aim)
-		aim.name = "Camera"
 		view.free()
 	# Dedicated roll completion follows physics time even without rendering.
 	$Body/Neck/Head/Eyes/AnimationPlayer.callback_mode_process = (
@@ -383,9 +378,9 @@ func _ready():
 			CogitoGlobals.cogito_settings.is_state_chart_debugger_enabled
 		)
 		if not input_source:
-			input_source = CogitoLocalInputSource.new()
-	elif not input_source or input_source is CogitoLocalInputSource:
-		input_source = CogitoPlayerInputSource.new()
+			input_source = DemoActorControls.new()
+	elif not input_source or input_source is ActorCommandSampler:
+		input_source = ActorCommandSource.new()
 	player_interaction_component.interaction_raycast = $Body/Neck/Head/Eyes/Camera/InteractionRaycast
 	player_interaction_component.exclude_player(get_rid())
 
@@ -429,6 +424,20 @@ func _ready():
 	if actor_elements:
 		actor_elements.stunned.connect(_on_element_stunned)
 
+	# Sample environment casts at the pre-movement pose, as the chart did.
+	crouch_shapecast.process_physics_priority = process_physics_priority - 1
+	swimming_head_shapecast.process_physics_priority = process_physics_priority - 1
+	motor = CharacterMotor.new()
+	motor.state = _motion
+	motor.name = "CharacterMotor"
+	add_child(motor)
+	motor.bind_body(
+		self, standing_collision_shape, capture_movement_profile(), DemoActorInput.layout()
+	)
+	motor.eye_anchor = _aim
+	var locomotion := LegacyLocomotion.new()
+	locomotion.bind_rig(self)
+	motor.extension = locomotion
 	_initialize_state_chart()
 	if is_local_presentation:
 		_reload_options()
@@ -458,8 +467,8 @@ func _exit_tree() -> void:
 		InputRouter.remove(on_input)
 
 
-func neutral_command(sequence: int) -> CogitoPlayerCommand:
-	var command: CogitoPlayerCommand
+func neutral_command(sequence: int) -> ActorCommand:
+	var command: ActorCommand
 	if owner_prediction:
 		command = owner_prediction.sample_command(sequence)
 		command.yaw = body.rotation.y
@@ -480,15 +489,15 @@ func get_aim_transform() -> Transform3D:
 		and current_moving_state in [MovingState.ROLLING, MovingState.LEDGE_CLIMBING]
 	):
 		return head.global_transform
-	return _aim.global_transform
+	return motor.simulation_eye
 
 
-func _on_input_owner_changed() -> void:
-	_input_suspended = not InputRouter.is_input_active(self)
+func _on_input_owner_changed(active_owner: Object) -> void:
+	_input_suspended = active_owner != self
+	if input_source is ActorCommandSampler:
+		input_source.set_active(not _input_suspended)
 	if not _input_suspended or not is_node_ready():
 		return
-	if input_source is CogitoLocalInputSource:
-		input_source.clear()
 	current_command = neutral_command(last_consumed_sequence)
 	current_command.has_control = false
 	player_interaction_component.release_held_actions()
@@ -498,9 +507,9 @@ func _on_input_owner_changed() -> void:
 
 
 ## Capture on demand at a tick boundary. The live chart remains the owner of its state.
-func capture_movement_state(state: CogitoMovementState = null) -> CogitoMovementState:
+func capture_movement_state(state: MotorState = null) -> MotorState:
 	if not state:
-		state = CogitoMovementState.new()
+		state = MotorState.new()
 	else:
 		state.support_key = 0
 		state.support_velocity = Vector3.ZERO
@@ -508,7 +517,7 @@ func capture_movement_state(state: CogitoMovementState = null) -> CogitoMovement
 		state.roll_ticks = 0
 		state.ledge_key = 0
 		state.ledge_target = Vector3.ZERO
-		state.ledge_stage = CogitoMovementState.LedgeStage.RISE
+		state.ledge_stage = MotorState.LedgeStage.RISE
 		state.regen_remaining = 0.0
 	var stamina := stamina_attribute as CogitoStaminaAttribute
 	state.transform = transform
@@ -546,8 +555,8 @@ func capture_movement_state(state: CogitoMovementState = null) -> CogitoMovement
 		state.support_velocity = _motion.support_velocity
 	state.head_offset = head_offset
 	state.air_steps_enabled = is_enabled_stair_stepping_in_air
-	state.mode = current_moving_state as CogitoMovementState.Mode
-	state.posture = current_body_posture_state as CogitoMovementState.Posture
+	state.mode = current_moving_state as MotorState.Mode
+	state.posture = current_body_posture_state as MotorState.Posture
 	state.standing_shape = not standing_collision_shape.disabled
 	state.crouching_shape = not crouching_collision_shape.disabled
 	state.cast_enabled = crouch_shapecast.enabled
@@ -630,7 +639,7 @@ func movement_floor_normal() -> Vector3:
 
 
 ## An inherited or custom prefab opts in by overriding this method with its matched tuning.
-func authority_movement_profile() -> CogitoMovementProfile:
+func authority_movement_profile() -> LegacyLocomotionSettings:
 	if get_script().resource_path != "res://addons/cogito/CogitoObjects/cogito_player_advanced.gd":
 		return null
 	if scene_file_path != "res://addons/cogito/PackedScenes/cogito_player_advanced.tscn":
@@ -638,8 +647,8 @@ func authority_movement_profile() -> CogitoMovementProfile:
 	return capture_movement_profile()
 
 
-func capture_movement_profile() -> CogitoMovementProfile:
-	var profile := CogitoMovementProfile.new()
+func capture_movement_profile() -> LegacyLocomotionSettings:
+	var profile := LegacyLocomotionSettings.new()
 	profile.min_speed = min_speed
 	profile.max_speed = max_speed
 	profile.walking_speed = walking_speed
@@ -781,8 +790,10 @@ func resume() -> void:
 
 ## Compatibility entry point for InputRouter and custom local input callers.
 func on_input(event: InputEvent) -> void:
-	if is_local_presentation and input_source is CogitoLocalInputSource:
+	if is_local_presentation and input_source is DemoActorControls:
 		input_source.on_input(self, event)
+	elif is_local_presentation and input_source is ActorCommandSampler:
+		input_source.collect(event)
 
 
 func _handle_menu() -> void:
@@ -859,9 +870,9 @@ func test_motion(transform3d: Transform3D, motion: Vector3) -> bool:
 
 
 ## The local sampler uses the same free-look rule as the animation.
-func free_look_requested(command: CogitoPlayerCommand) -> bool:
+func free_look_requested(command: ActorCommand) -> bool:
 	return (
-		command.is_held(ACTION.FREE_LOOK)
+		command.is_held(DemoActorInput.wire(&"view_free_look"))
 		or !sliding_timer.is_stopped()
 		or current_moving_state == MovingState.ROLLING
 	)
@@ -886,7 +897,7 @@ func _stair_handling(delta):
 	else:
 		is_in_air = true
 
-	var step_result: StepResult = StepResult.new()
+	var step_result: MotorStepResult = MotorStepResult.new()
 
 	var is_step: bool = step_check(delta, is_jumping_started, step_result)
 
@@ -896,7 +907,7 @@ func _stair_handling(delta):
 			is_enabled_stair_stepping = false
 
 		if is_enabled_stair_stepping:
-			global_transform.origin += step_result.diff_position
+			_stair_offset = step_result.diff_position
 			head_offset = step_result.diff_position
 			head.position -= head_offset
 			head.position.y = lerp(head.position.y, 0.0, delta * step_height_camera_lerp)  #TODO * 10
@@ -906,7 +917,7 @@ func _stair_handling(delta):
 
 	if (
 		is_step
-		and Movement.Stairs.damp_momentum(
+		and StairStepRule.damp_momentum(
 			step_result.is_step_up,
 			is_enabled_stair_stepping_in_air,
 			is_in_air,
@@ -925,19 +936,19 @@ func _stair_handling(delta):
 # move_and_slide carries the rider through this displacement. Probe for stairs
 # from the carried position so the floor itself never lowers or raises the head.
 func _stair_origin() -> Transform3D:
-	var origin := global_transform
+	var origin := motor.sweep_origin()
 	if is_instance_valid(_slide_floor) and _slide_floor.solo_slide and is_on_floor():
 		origin.origin += _slide_floor.slide_displacement
 	return origin
 
 
-func step_check(delta: float, jump_started: bool, step_result: StepResult):
+func step_check(delta: float, jump_started: bool, step_result: MotorStepResult):
 	var is_step: bool = false
 	var hull := (
 		crouching_collision_shape if standing_collision_shape.disabled else standing_collision_shape
 	)
 
-	var step_height_main := Movement.Stairs.search_height(
+	var step_height_main := StairStepRule.search_height(
 		is_in_air, is_enabled_stair_stepping_in_air, step_height_default, step_height_in_air_default
 	)
 
@@ -945,7 +956,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 		for i in range(STEP_CHECK_COUNT):
 			var step_motion_result: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
 
-			var step_height: Vector3 = Movement.Stairs.candidate(
+			var step_height: Vector3 = StairStepRule.candidate(
 				step_height_main, i, STEP_CHECK_COUNT
 			)
 			var transform3d: Transform3D = _stair_origin()
@@ -983,7 +994,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 				)
 
 				if is_player_collided:
-					var rise := CogitoMovementStep.Stairs.contact_rise(
+					var rise := MotorCollisionSolver.contact_rise(
 						step_motion_result,
 						hull,
 						transform3d.origin.y - step_height.y,
@@ -1000,7 +1011,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 			else:
 				var wall_collision_normal: Vector3 = step_motion_result.get_collision_normal()
 				transform3d.origin += wall_collision_normal * WALL_MARGIN
-				motion = Movement.Stairs.along_wall(main_velocity, delta, wall_collision_normal)
+				motion = StairStepRule.along_wall(main_velocity, delta, wall_collision_normal)
 				test_motion_params.from = transform3d
 				test_motion_params.motion = motion
 
@@ -1019,7 +1030,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 					)
 
 					if is_player_collided:
-						var rise := CogitoMovementStep.Stairs.contact_rise(
+						var rise := MotorCollisionSolver.contact_rise(
 							step_motion_result,
 							hull,
 							transform3d.origin.y - step_height.y,
@@ -1059,7 +1070,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 			)
 
 			if is_player_collided:
-				var descent := Movement.Stairs.descent(
+				var descent := StairStepRule.descent(
 					step_motion_result.get_collision_normal(),
 					step_motion_result.get_travel(),
 					STEP_DOWN_MARGIN,
@@ -1072,7 +1083,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 		elif is_zero_approx(step_motion_result.get_collision_normal().y):
 			var wall_collision_normal: Vector3 = step_motion_result.get_collision_normal()
 			transform3d.origin += wall_collision_normal * WALL_MARGIN
-			motion = Movement.Stairs.along_wall(main_velocity, delta, wall_collision_normal)
+			motion = StairStepRule.along_wall(main_velocity, delta, wall_collision_normal)
 			test_motion_params.from = transform3d
 			test_motion_params.motion = motion
 
@@ -1091,7 +1102,7 @@ func step_check(delta: float, jump_started: bool, step_result: StepResult):
 				)
 
 				if is_player_collided:
-					var descent := Movement.Stairs.descent(
+					var descent := StairStepRule.descent(
 						step_motion_result.get_collision_normal(),
 						step_motion_result.get_travel(),
 						STEP_DOWN_MARGIN,
@@ -1112,7 +1123,7 @@ func _on_sliding_timer_timeout():
 func present_roll_ticks(ticks: int, duration: int) -> void:
 	if animation_player.current_animation != &"roll":
 		animation_player.play(&"roll", -1.0, 0.0)
-	var phase := Movement.Roll.phase(ticks, duration)
+	var phase := LandingRollRule.phase(ticks, duration)
 	animation_player.seek(phase * animation_player.get_animation(&"roll").length, true)
 
 
@@ -1129,6 +1140,8 @@ func _on_animation_player_animation_finished(anim_name):
 
 
 func _move_body() -> void:
+	var offset := _stair_offset
+	_stair_offset = Vector3.ZERO
 	if network_movement_only:
 		authority_solve_count += 1
 		if authority_movement:
@@ -1138,12 +1151,12 @@ func _move_body() -> void:
 				var walls := platform_wall_layers
 				platform_floor_layers = 0
 				platform_wall_layers = 0
-				move_and_slide()
+				motor.commit_slide(offset)
 				platform_floor_layers = floors
 				platform_wall_layers = walls
 				authority_movement.handoff_support = false
 				return
-	move_and_slide()
+	motor.commit_slide(offset)
 	if not network_movement_only:
 		_track_slide_floor()
 
@@ -1201,15 +1214,14 @@ func override_gravity(_external_gravity_force: float, _external_gravity_vector: 
 	gravity = _external_gravity_force
 	gravity_vector = _external_gravity_vector
 
-#	Forcing a move and slide with new gravity
 	gravity_vec = gravity_vector * gravity
 	if authority_movement:
-		gravity_vec = Movement.gravity_delta(
+		gravity_vec = MotorStepRule.gravity_delta(
 			gravity_vector, gravity, get_physics_process_delta_time()
 		)
 		return
 	velocity += gravity_vec
-	_move_body()
+	motor.queue_motion(velocity * get_physics_process_delta_time())
 
 
 func _on_player_state_loaded():
@@ -1224,15 +1236,19 @@ func _physics_process(delta):
 	if owner_prediction and not is_dead:
 		owner_prediction.begin_tick()
 	var next_sequence := last_consumed_sequence + 1
-	var command: CogitoPlayerCommand
+	var command: ActorCommand
 	if _input_suspended:
 		command = neutral_command(next_sequence)
 		command.has_control = false
 	else:
 		command = input_source.sample(self, next_sequence)
 	if network_movement_only and is_dead:
-		if is_local_presentation and command and ACTION.MENU in command.edges:
-			_handle_command_edge(ACTION.MENU, 0)
+		if (
+			is_local_presentation
+			and command
+			and DemoActorInput.wire(&"menu_toggle") in command.edges
+		):
+			_handle_command_edge(DemoActorInput.wire(&"menu_toggle"), 0)
 		return
 	if network_input_blocked and command:
 		command = neutral_command(command.sequence)
@@ -1259,57 +1275,76 @@ func _physics_process(delta):
 		if network_movement_only and is_local_presentation:
 			network_action_sequence = -1
 	_free_look(delta)
-	if authority_movement:
-		authority_movement.advance(self, delta)
+	if state_chart.can_process() or authority_movement:
+		motor.tick(current_command, delta)
 
 
 func _handle_command_edge(edge: int, index: int) -> void:
-	var action := edge & ~CogitoPlayerCommand.RELEASE
-	var pressed := (edge & CogitoPlayerCommand.RELEASE) == 0
+	var action := edge & ~ActorCommand.RELEASE
+	var pressed := (edge & ActorCommand.RELEASE) == 0
 	if network_movement_only and is_dead:
-		if is_local_presentation and pressed and action == ACTION.MENU:
+		if is_local_presentation and pressed and action == DemoActorInput.wire(&"menu_toggle"):
 			_handle_menu()
 		return
-	if action <= ACTION.BACK and pressed and actor_elements and actor_elements.is_frozen():
+	if (
+		action <= DemoActorInput.wire(&"movement_backward")
+		and pressed
+		and actor_elements
+		and actor_elements.is_frozen()
+	):
 		actor_elements.struggle()
 	if (
-		action == ACTION.CROUCH
+		action == DemoActorInput.wire(&"movement_crouch")
 		and pressed
 		and current_command.toggle_crouch
 		and not is_movement_locked_by_elements()
 	):
 		if current_moving_state not in [MovingState.SWIMMING, MovingState.LEDGE_CLIMBING]:
-			try_crouch = Movement.Posture.latch(try_crouch, true, false, true)
+			try_crouch = MotorPostureRule.latch(try_crouch, true, false, true)
 	if network_movement_only:
-		if is_local_presentation and action in [ACTION.INTERACT, ACTION.INTERACT2]:
+		if (
+			is_local_presentation
+			and (
+				action
+				in [
+					DemoActorInput.wire(&"interaction_use"),
+					DemoActorInput.wire(&"interaction_use_alternate")
+				]
+			)
+		):
 			var intent := InputEventAction.new()
-			intent.action = CogitoPlayerCommand.ACTIONS[action]
+			intent.action = DemoActorInput.layout().input_by_wire[action]
 			intent.pressed = pressed
 			player_interaction_component.on_action_input(intent)
-		if is_local_presentation and pressed and action == ACTION.INVENTORY and not is_dead:
+		if (
+			is_local_presentation
+			and pressed
+			and action == DemoActorInput.wire(&"inventory_open")
+			and not is_dead
+		):
 			player_hud.set_inventory_visibility(true)
-		elif is_local_presentation and pressed and action == ACTION.MENU:
+		elif is_local_presentation and pressed and action == DemoActorInput.wire(&"menu_toggle"):
 			_handle_menu()
-		elif is_local_presentation and input_source is CogitoLocalInputSource:
-			var local_event := (input_source as CogitoLocalInputSource).view_event(index)
+		elif is_local_presentation and input_source is ActorCommandSampler:
+			var local_event := (input_source as ActorCommandSampler).view_event(index)
 			if local_event:
 				handle_quickslot_input(local_event)
-		if action == ACTION.JUMP and pressed:
-			current_command.held |= 1 << ACTION.JUMP
+		if action == DemoActorInput.wire(&"movement_jump") and pressed:
+			current_command.held |= 1 << DemoActorInput.wire(&"movement_jump")
 		return
 	var event := InputEventAction.new()
-	event.action = CogitoPlayerCommand.ACTIONS[action]
+	event.action = DemoActorInput.layout().input_by_wire[action]
 	event.pressed = pressed
 	if can_act() or not pressed:
 		player_interaction_component.on_action_input(event)
 	if not is_local_presentation:
 		return
-	if pressed and action == ACTION.MENU:
+	if pressed and action == DemoActorInput.wire(&"menu_toggle"):
 		_handle_menu()
-	elif pressed and action == ACTION.INVENTORY and not is_dead:
+	elif pressed and action == DemoActorInput.wire(&"inventory_open") and not is_dead:
 		player_hud.set_inventory_visibility(true)
 	var view_event := event as InputEvent
-	if input_source is CogitoLocalInputSource:
+	if input_source is ActorCommandSampler:
 		view_event = input_source.view_event(index)
 	if view_event:
 		handle_quickslot_input(view_event)
@@ -1378,7 +1413,7 @@ func probe_ledge(
 	forward: Vector3,
 	swimming: bool,
 	commit: bool,
-	observation: Movement.Ledge.Observation = null
+	observation: LedgeClimbObservation = null
 ) -> bool:
 	probe.position = rest_position
 
@@ -1495,34 +1530,34 @@ func _can_jump() -> bool:
 	var permitted := not is_sitting and (not actor_elements or actor_elements.can_jump())
 	if not permitted:
 		return false
-	var affordable := Movement.Stamina.jump_affordable(
+	var affordable := SprintStaminaRule.jump_affordable(
 		stamina_attribute != null,
 		stamina_attribute.value_current if stamina_attribute else 0.0,
 		stamina_attribute.jump_exhaustion if stamina_attribute else 0.0
 	)
-	var eligibility := Movement.Jump.eligibility(
+	var eligibility := JumpRule.eligibility(
 		is_sitting,
 		permitted,
 		affordable,
 		current_body_posture_state == BodyPostureState.CROUCHING,
 		can_crouch_jump
 	)
-	if eligibility == Movement.Jump.Eligibility.EXHAUSTED:
+	if eligibility == JumpRule.Eligibility.EXHAUSTED:
 		CogitoGlobals.debug_log(is_logging, "cogito_player.gd", "Not enough stamina to jump.")
-	return eligibility == Movement.Jump.Eligibility.READY
+	return eligibility == JumpRule.Eligibility.READY
 
 
 func _handle_jump_on_platform():
 	var platform_velocity := get_platform_velocity()
 	if authority_movement and authority_movement.handoff_support:
 		platform_velocity = authority_movement.handoff_velocity
-	main_velocity += Movement.platform_takeoff(platform_velocity, platform_on_leave)
+	main_velocity += MotorStepRule.platform_takeoff(platform_velocity, platform_on_leave)
 
 
 func _jump(_jump_target_speed) -> void:
 	jump_target_speed = _jump_target_speed
 
-	if current_command.is_held(ACTION.SPRINT):
+	if current_command.is_held(DemoActorInput.wire(&"movement_sprint")):
 		was_sprinting = true
 	else:
 		was_sprinting = false
@@ -1532,7 +1567,7 @@ func _jump(_jump_target_speed) -> void:
 	is_in_air = false
 	jumped_from_crouch = current_body_posture_state == BodyPostureState.CROUCHING
 
-	var jump_vel := Movement.Jump.velocity(jumped_from_crouch, jump_velocity, crouch_jump_velocity)
+	var jump_vel := JumpRule.velocity(jumped_from_crouch, jump_velocity, crouch_jump_velocity)
 
 	# If Stamina Component is used, this checks if there's enough stamina to jump and denies it if not.
 	if stamina_attribute:
@@ -1571,7 +1606,7 @@ func _sliding_jump(_jump_target_speed) -> void:
 	if is_local_presentation:
 		CogitoAudio.play_sound(jump_sound)
 
-	main_velocity.y = Movement.Jump.slide_velocity(jump_velocity, slide_jump_mod)
+	main_velocity.y = JumpRule.slide_velocity(jump_velocity, slide_jump_mod)
 
 	was_jumping = true
 	jumped_from_slide = true
@@ -1583,30 +1618,6 @@ func _sliding_jump(_jump_target_speed) -> void:
 	try_crouch = false
 	state_chart.send_event("stand_up")
 	state_chart.send_event("jump")
-
-
-func _input_handling_and_movement(delta):
-	input_direction = current_command.move
-	current_speed = clamp(current_speed, min_speed, max_speed)
-	_motion.current_speed = current_speed
-	_motion.speed_multiplier = get_element_speed_multiplier()
-	_motion.direction = direction
-	_motion.main_velocity = main_velocity
-	_motion.current_lerp_speed = current_lerp_speed
-	_motion.gravity_vec = gravity_vec
-	Movement.request_motion(_motion, current_command.has_control, delta, _motion)
-	main_velocity = _motion.main_velocity
-	last_velocity = _motion.last_velocity
-	var main_velocity_before_stair_stepping := _motion.requested_velocity
-
-	_stair_handling(delta)
-
-	# Velocity for next frame. Stair steppting can modify main_velocity and gravity_vec.
-	main_velocity = Movement.with_gravity(main_velocity, gravity_vec)
-
-	velocity = main_velocity_before_stair_stepping
-
-	_move_body()
 
 
 func _show_underwater_effect(show_effect: bool) -> void:
@@ -1635,9 +1646,7 @@ func _set_underwater_audio(submerged: bool) -> void:
 
 # To reduce artifacts when the camera moves in and out of the water
 func _handle_eyes_position_in_water(delta):
-	eyes.position.y = Movement.Swim.eye_height(
-		eyes.position.y, is_head_in_water(), delta * lerp_speed
-	)
+	eyes.position.y = SwimRule.eye_height(eyes.position.y, is_head_in_water(), delta * lerp_speed)
 
 
 #region Grounded State
@@ -1671,11 +1680,9 @@ func _on_grounded_state_entered() -> void:
 	was_in_air = false  # Reset airborne state
 
 
-func _on_grounded_state_physics_processing(delta: float) -> void:
+func finish_ground(delta: float) -> void:
 	if is_sitting:
 		return
-
-	_input_handling_and_movement(delta)
 
 	if not is_head_in_water():
 		_show_underwater_effect(false)
@@ -1706,16 +1713,16 @@ func _on_grounded_state_physics_processing(delta: float) -> void:
 		var damage_ratio: float = last_velocity.y / fall_damage_threshold
 		decrease_attribute("health", int(fall_damage * damage_ratio))
 
-	var landing := Movement.landing(
+	var landing := MotorStepRule.landing(
 		last_velocity.y, landing_min_roll_velocity, landing_min_velocity
 	)
-	if landing == Movement.Landing.HARD:
-		if Movement.Roll.starts(landing, disable_roll_anim):
+	if landing == MotorStepRule.Landing.HARD:
+		if LandingRollRule.starts(landing, disable_roll_anim):
 			was_standing = current_body_posture_state == BodyPostureState.STANDING
 			is_sprinting_in_airborne = false
 			state_chart.send_event("roll")
 			return
-	elif landing == Movement.Landing.LAND:
+	elif landing == MotorStepRule.Landing.LAND:
 		animation_player.play("landing")
 
 	if was_sliding and is_on_floor():
@@ -1723,13 +1730,13 @@ func _on_grounded_state_physics_processing(delta: float) -> void:
 		return
 
 	_ground_eye(delta)
-	direction = Movement.heading(body.global_transform.basis, input_direction)
+	direction = MotorStepRule.heading(body.global_transform.basis, input_direction)
 	_footstep_sounds_system()
 
-	if Movement.Slide.from_jump(
+	if SlideRule.from_jump(
 		was_jumping,
 		jumped_from_slide,
-		current_command.is_held(ACTION.SPRINT),
+		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
 		is_sprinting_in_airborne,
 		current_body_posture_state == BodyPostureState.CROUCHING,
 		jumped_from_crouch
@@ -1818,7 +1825,7 @@ func _on_idle_state_physics_processing(_delta: float) -> void:
 		state_chart.send_event("walk")
 		return
 
-	if current_command.is_held(ACTION.JUMP) and jump_timer.is_stopped():
+	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -1848,9 +1855,9 @@ func _read_speed_inputs() -> void:
 	_speed_profile.can_bunnyhop = can_bunnyhop
 
 
-func _speed_for(mode: CogitoMovementState.Mode, delta: float) -> float:
+func _speed_for(mode: MotorState.Mode, delta: float) -> float:
 	_read_speed_inputs()
-	return Movement.Ground.speed(mode, _motion, _speed_profile, delta)
+	return LegacyGroundRule.speed(mode, _motion, _speed_profile, delta)
 
 
 func _on_walking_state_physics_processing(delta: float) -> void:
@@ -1858,23 +1865,23 @@ func _on_walking_state_physics_processing(delta: float) -> void:
 		state_chart.send_event("sneak")
 		return
 
-	if Movement.Stamina.can_start_sprint(
+	if SprintStaminaRule.can_start_sprint(
 		on_ladder,
-		current_command.is_held(ACTION.SPRINT),
+		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
 		stamina_attribute != null,
 		stamina_attribute.value_current if stamina_attribute else 0.0
 	):
 		state_chart.send_event("sprint")
 		return
 
-	current_speed = _speed_for(CogitoMovementState.Mode.WALKING, delta)
+	current_speed = _speed_for(MotorState.Mode.WALKING, delta)
 	wiggle_current_intensity = wiggle_on_walking_intensity * headbobble
 	wiggle_index += wiggle_on_walking_speed * delta
 
 	if main_velocity.is_equal_approx(Vector3.ZERO):
 		state_chart.send_event("idle")
 
-	if current_command.is_held(ACTION.JUMP) and jump_timer.is_stopped():
+	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -1895,29 +1902,32 @@ func _on_sprinting_state_exited() -> void:
 
 
 func _on_sprinting_state_physics_processing(delta: float) -> void:
-	if current_command.is_held(ACTION.SPRINT):
-		var eligibility := Movement.Stamina.sprint(
+	if current_command.is_held(DemoActorInput.wire(&"movement_sprint")):
+		var eligibility := SprintStaminaRule.sprint(
 			stamina_attribute != null, stamina_attribute.value_current if stamina_attribute else 0.0
 		)
-		if eligibility != Movement.Stamina.Sprint.EMPTY:
-			if eligibility == Movement.Stamina.Sprint.LOW:
+		if eligibility != SprintStaminaRule.Sprint.EMPTY:
+			if eligibility == SprintStaminaRule.Sprint.LOW:
 				bunny_hop_speed = sprinting_speed
 				state_chart.send_event("walk")
 				return
 
-			if !current_command.is_held(ACTION.JUMP):
+			if !current_command.is_held(DemoActorInput.wire(&"movement_jump")):
 				if can_bunnyhop:
 					bunny_hop_speed = sprinting_speed
-				current_speed = _speed_for(CogitoMovementState.Mode.SPRINTING, delta)
+				current_speed = _speed_for(MotorState.Mode.SPRINTING, delta)
 
 			wiggle_current_intensity = wiggle_on_sprinting_intensity * headbobble
 			wiggle_index += wiggle_on_sprinting_speed * delta
 
-		if current_command.is_held(ACTION.JUMP) and jump_timer.is_stopped():
+		if (
+			current_command.is_held(DemoActorInput.wire(&"movement_jump"))
+			and jump_timer.is_stopped()
+		):
 			_read_speed_inputs()
 			_speed_profile.bunny_hop_acceleration = bunny_hop_acceleration
 			_speed_profile.max_speed = max_speed
-			Movement.Ground.sprint_takeoff(_motion, _speed_profile, delta, _motion)
+			LegacyGroundRule.sprint_takeoff(_motion, _speed_profile, delta, _motion)
 			bunny_hop_speed = _motion.bunny_hop_speed
 			current_speed = _motion.current_speed
 
@@ -1941,7 +1951,7 @@ func _on_sliding_state_entered() -> void:
 	_motion.was_sliding = was_sliding
 	_motion.slide_vector = slide_vector
 	_motion.slide_remaining = sliding_timer.time_left
-	Movement.Slide.enter(_motion, input_direction, sliding_timer.wait_time, _motion)
+	SlideRule.enter(_motion, input_direction, sliding_timer.wait_time, _motion)
 	if not was_sliding:
 		sliding_timer.start()
 	slide_vector = _motion.slide_vector
@@ -1956,31 +1966,29 @@ func _on_sliding_state_exited() -> void:
 
 
 func _on_sliding_state_physics_processing(_delta: float) -> void:
-	var sprint := current_command.is_held(ACTION.SPRINT)
-	var action := Movement.Slide.action(
+	var sprint := current_command.is_held(DemoActorInput.wire(&"movement_sprint"))
+	var action := SlideRule.action(
 		input_direction,
 		sprint,
 		sliding_timer.is_stopped(),
 		current_body_posture_state == BodyPostureState.STANDING
 	)
-	if action != Movement.Slide.Action.CONTINUE:
+	if action != SlideRule.Action.CONTINUE:
 		if input_direction == Vector2.ZERO or not sprint:
 			sliding_timer.stop()
 		match action:
-			Movement.Slide.Action.IDLE:
+			SlideRule.Action.IDLE:
 				state_chart.send_event("idle")
-			Movement.Slide.Action.WALK:
+			SlideRule.Action.WALK:
 				state_chart.send_event("walk")
-			Movement.Slide.Action.SNEAK:
+			SlideRule.Action.SNEAK:
 				state_chart.send_event("sneak")
 		return
 
-	direction = Movement.heading(body.global_transform.basis, slide_vector)
-	current_speed = Movement.Slide.speed(
-		sliding_timer.time_left, sliding_timer.wait_time, sliding_speed
-	)
+	direction = MotorStepRule.heading(body.global_transform.basis, slide_vector)
+	current_speed = SlideRule.speed(sliding_timer.time_left, sliding_timer.wait_time, sliding_speed)
 
-	if current_command.is_held(ACTION.JUMP) and jump_timer.is_stopped():
+	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 		_sliding_jump(current_speed)
@@ -2003,12 +2011,12 @@ func _on_sneaking_state_physics_processing(delta: float) -> void:
 	eyes.position.y = lerp(eyes.position.y, 0.0, delta * lerp_speed)
 	eyes.position.x = lerp(eyes.position.x, 0.0, delta * lerp_speed)
 
-	current_speed = _speed_for(CogitoMovementState.Mode.SNEAKING, delta)
+	current_speed = _speed_for(MotorState.Mode.SNEAKING, delta)
 
 	if main_velocity.is_equal_approx(Vector3.ZERO):
 		state_chart.send_event("idle")
 
-	if current_command.is_held(ACTION.JUMP) and jump_timer.is_stopped():
+	if current_command.is_held(DemoActorInput.wire(&"movement_jump")) and jump_timer.is_stopped():
 		if not _can_jump():
 			return
 
@@ -2028,31 +2036,6 @@ func _on_sitting_state_entered() -> void:
 func _on_sitting_state_exited() -> void:
 	state_chart.set_expression_property("is_sitting", is_sitting)
 	current_moving_state = MovingState.UNDEFINED
-
-
-func _on_sitting_state_physics_processing(delta: float) -> void:
-	if is_sitting:
-		_process_on_sittable(delta)
-
-
-func _process_on_sittable(_delta):
-	if network_movement_only and not current_seat:
-		return
-	var sittable = current_seat
-	#avoids instantly moving to seat before tween is finished
-	if not currently_tweening:
-		self.global_transform = sittable.sit_position_node.global_transform
-	#Check if the player should be ejected, is_ejected is flag to prevent multiple calls
-	if sittable.eject_on_fall == true and not is_ejected:
-		var chair_up_vector = sittable.global_transform.basis.y
-		var global_up_vector = Vector3(0, 1, 0)
-		# Calculate angle between chair's up vector and the global up vector
-		var angle_to_up = rad_to_deg(chair_up_vector.angle_to(global_up_vector))
-		# If the angle is greater than a threshold of 45 degrees, the chair has fallen over
-		if angle_to_up > sittable.eject_angle:
-			is_ejected = true  # Set the flag to avoid repeated ejections
-			# Interact with sittable to reset state and eject
-			current_seat.interact(player_interaction_component)
 
 
 func toggle_sitting():
@@ -2078,7 +2061,7 @@ func _on_seat_move_requested(_sittable: Node):
 
 
 func handle_sitting_look(event: InputEventMouseMotion) -> void:
-	if is_local_presentation and input_source is CogitoLocalInputSource:
+	if is_local_presentation and input_source is DemoActorControls:
 		input_source.apply_seated_look(self, event.relative)
 
 
@@ -2201,14 +2184,14 @@ func _on_rolling_state_exited() -> void:
 func _on_rolling_state_physics_processing(_delta: float) -> void:
 	var finished := is_roll_animation_finished
 	if authority_movement:
-		_motion.roll_ticks = Movement.Roll.remaining(_motion.roll_ticks)
+		_motion.roll_ticks = LandingRollRule.remaining(_motion.roll_ticks)
 		present_roll_ticks(_motion.roll_ticks, authority_movement.profile.roll_duration_ticks)
 		finished = _motion.roll_ticks == 0
 	if finished:
 		is_roll_animation_finished = false
 		if was_standing:
 			try_crouch = false
-		state_chart.send_event(Movement.Roll.exit_event(was_standing))
+		state_chart.send_event(LandingRollRule.exit_event(was_standing))
 
 
 #endregion
@@ -2221,9 +2204,7 @@ func _on_airborne_state_entered() -> void:
 	current_lerp_speed = air_lerp_speed
 
 
-func _on_airborne_state_physics_processing(delta: float) -> void:
-	_input_handling_and_movement(delta)
-
+func finish_air(delta: float) -> void:
 	if is_head_in_water():
 		state_chart.send_event("swim")
 		return
@@ -2233,10 +2214,10 @@ func _on_airborne_state_physics_processing(delta: float) -> void:
 	_motion.gravity = gravity
 	_motion.was_sprinting = was_sprinting
 	_motion.bunny_hop_speed = bunny_hop_speed
-	Movement.finish_air(
+	MotorStepRule.finish_air(
 		_motion,
 		is_on_ceiling(),
-		current_command.is_held(ACTION.SPRINT),
+		current_command.is_held(DemoActorInput.wire(&"movement_sprint")),
 		sprinting_speed,
 		delta,
 		_motion
@@ -2267,7 +2248,7 @@ func _on_air_control_state_exited() -> void:
 
 
 func _on_air_control_state_physics_processing(_delta: float) -> void:
-	direction = Movement.air_heading(direction, body.global_transform.basis, input_direction)
+	direction = MotorStepRule.air_heading(direction, body.global_transform.basis, input_direction)
 
 	if main_velocity.y <= free_fall_min_velocity:
 		state_chart.send_event("fall")
@@ -2286,12 +2267,12 @@ func _on_jumping_state_exited() -> void:
 
 
 func _on_jumping_state_physics_processing(delta: float) -> void:
-	direction = Movement.air_heading(direction, body.global_transform.basis, input_direction)
+	direction = MotorStepRule.air_heading(direction, body.global_transform.basis, input_direction)
 
-	current_speed = _speed_for(CogitoMovementState.Mode.JUMPING, delta)
+	current_speed = _speed_for(MotorState.Mode.JUMPING, delta)
 
 	if is_on_wall():
-		if Movement.Jump.hits_wall(direction, get_wall_normal(), bunny_hop_wall_slide_angle):
+		if JumpRule.hits_wall(direction, get_wall_normal(), bunny_hop_wall_slide_angle):
 			bunny_hop_speed = sprinting_speed
 
 	if current_body_posture_state != BodyPostureState.CROUCHING:
@@ -2340,58 +2321,6 @@ func _on_ladder_climbing_state_exited() -> void:
 	current_moving_state = MovingState.UNDEFINED
 
 
-func _on_ladder_climbing_state_physics_processing(delta: float) -> void:
-	if not is_head_in_water():
-		_show_underwater_effect(false)
-
-		if was_in_swimming_state:
-			was_in_swimming_state = false
-			if (
-				(auto_stand_after_swim or not was_in_crouching_state_before_swim)
-				and is_in_crouching_state()
-			):
-				try_crouch = false
-				state_chart.send_event("stand_up")
-	else:
-		_show_underwater_effect(true)
-
-	_process_on_ladder(delta)
-
-
-func _process_on_ladder(_delta):
-	var input_dir = current_command.move
-
-	_handle_swim_under_water_sounds()
-
-	var climb_speed := Movement.Climb.speed(
-		input_dir,
-		can_sprint_on_ladder and current_command.is_held(ACTION.SPRINT),
-		stamina_attribute.value_current if stamina_attribute else 0.0,
-		ladder_speed,
-		ladder_sprint_speed
-	)
-	direction = Movement.Climb.heading(body.global_basis, get_aim_transform().basis, input_dir)
-	main_velocity = direction * climb_speed * get_element_speed_multiplier()
-
-	if current_command.is_held(ACTION.JUMP):
-		if Movement.Climb.jumping(body.global_basis, input_dir, ladder_direction):
-			if not _can_jump():
-				return
-
-			_jump(walking_speed)
-			if authority_movement and current_moving_state == MovingState.JUMPING:
-				authority_movement.advance(self, _delta)
-			return
-
-	velocity = main_velocity
-	_move_body()
-
-	#Step off ladder when on ground
-	if is_on_floor() and not ladder_on_cooldown:
-		on_ladder = false
-		state_chart.send_event("grounded")
-
-
 func ladder_buffer_finished():
 	ladder_on_cooldown = false
 
@@ -2400,7 +2329,7 @@ func enter_ladder(_ladder: CollisionShape3D, ladder_dir: Vector3):
 	# called by ladder_area.gd
 	ladder_direction = ladder_dir
 	# try and capture player's intent based on where they're looking
-	if Movement.Climb.accepts(get_aim_transform().basis, ladder_dir):
+	if LadderClimbRule.accepts(get_aim_transform().basis, ladder_dir):
 		var ladder_timer = get_tree().create_timer(ladder_cooldown)
 		ladder_timer.timeout.connect(ladder_buffer_finished)
 		ladder_on_cooldown = true
@@ -2462,39 +2391,6 @@ func is_head_in_water() -> bool:
 	return true
 
 
-func _handle_water_physics(delta) -> void:
-	input_direction = current_command.move
-
-	var rise := current_command.is_held(ACTION.JUMP)
-	var dive := current_command.is_held(ACTION.CROUCH)
-	var grounded := movement_grounded()
-	var heading := Movement.Swim.heading(
-		get_aim_transform().basis, input_direction, rise, dive, grounded, is_head_in_water()
-	)
-	current_speed = Movement.approach(current_speed, swimming_speed, delta, lerp_speed)
-	var is_moving := input_direction != Vector2.ZERO or rise or dive
-	var sink := 0.0
-	if not is_moving and not grounded:
-		sink = gravity * water_gravity_coefficient * delta
-	var speed := current_speed * get_element_speed_multiplier() if is_moving else 0.0
-	main_velocity = Movement.Swim.velocity(main_velocity, heading, speed, delta * lerp_speed, sink)
-
-	_handle_swim_under_water_sounds()
-
-	if is_moving and main_velocity.length() >= 0.2:
-		if can_play_swim_movement && wiggle_vector.y > 0.9:
-			if not network_movement_only or is_local_presentation:
-				CogitoAudio.play_sound_3d_attached(swim_movement_sound, self)
-			can_play_swim_movement = false
-
-		if !can_play_swim_movement && wiggle_vector.y < 0.9:
-			can_play_swim_movement = true
-
-	velocity = main_velocity
-
-	_move_body()
-
-
 func _on_swimming_state_entered() -> void:
 	current_moving_state = MovingState.SWIMMING
 
@@ -2511,33 +2407,6 @@ func _on_swimming_state_entered() -> void:
 
 func _on_swimming_state_exited() -> void:
 	current_moving_state = MovingState.UNDEFINED
-
-
-func _on_swimming_state_physics_processing(delta: float) -> void:
-	wiggle_index += wiggle_on_swimming_speed * delta
-	wiggle_vector.y = sin(wiggle_index)
-	wiggle_vector.x = sin(wiggle_index / 2) + 0.5
-
-	if not is_head_in_water():
-		_show_underwater_effect(false)
-		if movement_grounded():
-			state_chart.send_event("grounded")
-
-			if (
-				(auto_stand_after_swim or not was_in_crouching_state_before_swim)
-				and is_in_crouching_state()
-			):
-				try_crouch = false
-				state_chart.send_event("stand_up")
-
-			return
-	else:
-		_show_underwater_effect(true)
-
-	_handle_water_physics(delta)
-
-	if current_command.is_held(ACTION.JUMP) and _is_ledge_climbable():
-		state_chart.send_event("ledge_climb")
 
 
 #endregion
@@ -2565,79 +2434,13 @@ func _on_ledge_climbing_state_exited() -> void:
 	is_in_ledge_climbing_middle_stage = false
 
 
-func _on_ledge_climbing_state_physics_processing(delta: float) -> void:
-	if not is_head_in_water():
-		_show_underwater_effect(false)
-	else:
-		_show_underwater_effect(true)
-
-	_handle_swim_under_water_sounds()
-
-	if not current_command.is_held(ACTION.JUMP) and not is_in_ledge_climbing_middle_stage:
-		state_chart.send_event("idle")
-		try_crouch = false
-		state_chart.send_event("stand_up")
-		if authority_movement:
-			authority_movement.advance(self, delta)
-		return
-
-	var platfrom_linear_velocity: Vector3 = Vector3.ZERO
-
-	if ledge_collider:
-		platfrom_linear_velocity = PhysicsServer3D.body_get_state(
-			ledge_collider.get_rid(), PhysicsServer3D.BODY_STATE_LINEAR_VELOCITY
-		)
-		ledge_position += platfrom_linear_velocity * delta
-
-	var move_direction = Vector3.UP
-	velocity = move_direction * climbing_speed + platfrom_linear_velocity
-
-	var center := crouching_collision_shape.global_position
-	if Movement.Ledge.rising(center.y, ledge_position.y, standing_height, crouching_height):
-		_move_body()
-		return
-
-	if current_body_posture_state != BodyPostureState.CROUCHING:
-		is_in_ledge_climbing_middle_stage = true
-		try_crouch = true
-		state_chart.send_event("crouch")
-		return
-
-	is_in_ledge_climbing_middle_stage = true
-
-	if (
-		not is_in_ledge_climbing_final_stage
-		and Movement.Ledge.below_lip(
-			center.y, ledge_position.y, crouching_height, min_free_space_above_head
-		)
-	):
-		_move_body()
-		return
-
-	is_in_ledge_climbing_final_stage = true
-
-	var target := Movement.Ledge.destination(ledge_position, crouching_height)
-	move_direction = center.direction_to(target)
-
-	velocity = move_direction * climbing_speed + platfrom_linear_velocity
-
-	_move_body()
-
-	if Movement.Ledge.reached(crouching_collision_shape.global_position, target):
-		state_chart.send_event("idle")
-		if auto_stand_after_climb:
-			try_crouch = false
-			state_chart.send_event("stand_up")
-
-
 #endregion
 
 
 #region Crouching State
 func _on_crouching_state_entered() -> void:
 	current_body_posture_state = BodyPostureState.CROUCHING
-	standing_collision_shape.disabled = true
-	crouching_collision_shape.disabled = false
+	motor.select_hulls(standing_collision_shape, false, crouching_collision_shape, true)
 	wiggle_current_intensity = wiggle_on_crouching_intensity
 
 
@@ -2646,7 +2449,7 @@ func _on_crouching_state_exited() -> void:
 
 
 func _on_crouching_state_physics_processing(delta: float) -> void:
-	head.position.y = Movement.Posture.head_height(
+	head.position.y = MotorPostureRule.head_height(
 		head.position.y, true, crouching_depth, delta, lerp_speed
 	)
 
@@ -2664,11 +2467,13 @@ func _on_crouching_state_physics_processing(delta: float) -> void:
 		and current_moving_state != MovingState.LEDGE_CLIMBING
 		and !is_movement_locked_by_elements()
 	):
-		try_crouch = Movement.Posture.latch(
-			try_crouch, current_command.toggle_crouch, current_command.is_held(ACTION.CROUCH)
+		try_crouch = MotorPostureRule.latch(
+			try_crouch,
+			current_command.toggle_crouch,
+			current_command.is_held(DemoActorInput.wire(&"movement_crouch"))
 		)
 
-		if not Movement.Posture.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
+		if not MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
 			state_chart.send_event("stand_up")
 
 
@@ -2693,15 +2498,15 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 		and not is_movement_locked_by_elements()
 		and current_moving_state != MovingState.ROLLING
 	):
-		try_crouch = Movement.Posture.latch(
-			try_crouch, false, current_command.is_held(ACTION.CROUCH)
+		try_crouch = MotorPostureRule.latch(
+			try_crouch, false, current_command.is_held(DemoActorInput.wire(&"movement_crouch"))
 		)
 	if current_moving_state != MovingState.LEDGE_CLIMBING:
-		if Movement.Posture.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
+		if MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
 			state_chart.send_event("crouch")
 			return
 
-	head.position.y = Movement.Posture.head_height(
+	head.position.y = MotorPostureRule.head_height(
 		head.position.y, false, crouching_depth, delta, lerp_speed
 	)
 
@@ -2709,11 +2514,10 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 
 	swimming_head_shapecast.global_position = head.global_position
 
-	if Movement.Posture.tall_shape_ready(head.position.y, crouching_depth):
+	if MotorPostureRule.tall_shape_ready(head.position.y, crouching_depth):
 		if is_sitting:
 			return
-		standing_collision_shape.disabled = false
-		crouching_collision_shape.disabled = true
+		motor.select_hulls(standing_collision_shape, true, crouching_collision_shape, false)
 
 
 #endregion
@@ -2741,12 +2545,5 @@ func _on_pushing_objects_state_physics_processing(_delta: float) -> void:
 				continue
 			col.get_collider().apply_central_impulse(-col.get_normal() * player_push_force)
 
-
 #endregion
 #endregion
-
-
-class StepResult:
-	var diff_position: Vector3 = Vector3.ZERO
-	var normal: Vector3 = Vector3.ZERO
-	var is_step_up: bool = false

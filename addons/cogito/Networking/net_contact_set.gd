@@ -275,7 +275,7 @@ func sample_actor(actor: CogitoPlayerAdvanced, tick: int) -> void:
 ## Record the next Jolt drive after capturing this boundary's completed pose.
 func drive_grip(
 	actor: CogitoPlayerAdvanced,
-	cmd: CogitoPlayerCommand,
+	cmd: ActorCommand,
 	root: Transform3D,
 	head: Vector3,
 	mode: int,

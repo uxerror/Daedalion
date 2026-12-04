@@ -30,9 +30,9 @@ func test_ascending_jump_keeps_its_height_at_the_side_of_a_rigid_prop() -> void:
 	_client.player_world.world.entities.register_runtime("runtime:121", crate)
 	await _ticks(1)
 	var solver := _owner.prediction.solver
-	var state := CogitoMovementState.new()
+	var state := MotorState.new()
 	state.copy_from(_owner.prediction.state)
-	state.mode = CogitoMovementState.Mode.JUMPING
+	state.mode = MotorState.Mode.JUMPING
 	state.on_floor = false
 	state.air_steps_enabled = true
 	state.main_velocity = Vector3(4, 1.8, 0)

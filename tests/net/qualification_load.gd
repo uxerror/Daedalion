@@ -1,4 +1,4 @@
-extends CogitoPlayerInputSource
+extends ActorCommandSource
 ## Sustained inputs and evidence for the NS9 workload windows.
 
 const PropRoute := preload("res://tests/player/prop_route.gd")
@@ -83,7 +83,8 @@ func _touching_barrel(actor: CogitoPlayerAdvanced) -> bool:
 	return false
 
 
-func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+func sample(node: Node, seq: int) -> ActorCommand:
+	var actor := node as CogitoPlayer
 	var cmd := super.sample(actor, seq)
 	cmd.yaw = -PI / 2
 	if route in ["grip", "contested"]:

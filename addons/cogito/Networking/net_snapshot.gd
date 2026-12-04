@@ -22,7 +22,7 @@ static func roll_phase(actor: CogitoPlayerAdvanced) -> float:
 	):
 		return -1.0
 	var duration := actor.authority_movement.profile.roll_duration_ticks
-	return CogitoMovementStep.Roll.phase(actor._motion.roll_ticks, duration)
+	return LandingRollRule.phase(actor._motion.roll_ticks, duration)
 
 
 ## Captures the simulated pose after movement. Revision changes force even a small teleport.

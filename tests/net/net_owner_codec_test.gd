@@ -35,7 +35,7 @@ func test_legacy_alignment_and_framing() -> void:
 	assert_object(Codec.decode(wire)).is_null()
 
 
-func _fill(s: CogitoMovementState, invert: bool) -> Array[String]:
+func _fill(s: MotorState, invert: bool) -> Array[String]:
 	var fields: Array[String] = []
 	for prop: Dictionary in s.get_property_list():
 		if not (
@@ -68,7 +68,7 @@ func _fill(s: CogitoMovementState, invert: bool) -> Array[String]:
 func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 	for invert: bool in [false, true]:
 		var block := _block()
-		block.state = CogitoMovementState.new()
+		block.state = MotorState.new()
 		var fields := _fill(block.state, invert)
 		block.modifier_generation = 0xffff0012
 		block.teleported = invert
@@ -98,7 +98,7 @@ func test_every_stored_field_and_adapter_latch_round_trips() -> void:
 		assert_object(Codec.decode(wire.slice(0, -1))).is_null()
 		assert_object(Codec.decode(wire + PackedByteArray([0]))).is_null()
 		var bad_stage := wire.duplicate()
-		bad_stage[130] = CogitoMovementState.LedgeStage.size()
+		bad_stage[130] = MotorState.LedgeStage.size()
 		assert_object(Codec.decode(bad_stage)).is_null()
 		var bad_target := wire.duplicate()
 		bad_target.encode_float(135, INF)
@@ -111,7 +111,7 @@ func test_codec_reuse_preserves_retained_state_and_wire_bytes() -> void:
 	var reader := Codec.Reader.new()
 	var writer := StreamPeerBuffer.new()
 	var block := _block()
-	block.state = CogitoMovementState.new()
+	block.state = MotorState.new()
 	var original := Codec.encode(block, writer)
 	var held := reader.read(original).state
 	var position := Vector3(3, 2, 1)
@@ -128,9 +128,7 @@ func test_codec_reuse_preserves_retained_state_and_wire_bytes() -> void:
 	assert_vector(next.state.transform.origin).is_equal(position)
 
 
-func _advance_counter(
-	payload: PackedByteArray, cmd: CogitoPlayerCommand, tick: int
-) -> PackedByteArray:
+func _advance_counter(payload: PackedByteArray, cmd: ActorCommand, tick: int) -> PackedByteArray:
 	payload.encode_s64(0, payload.decode_s64(0) + int(cmd.move.x) * tick)
 	return payload
 
@@ -138,7 +136,7 @@ func _advance_counter(
 func test_mixed_set_replays_records_from_one_tick_and_replaces_membership() -> void:
 	var history := preload("res://addons/cogito/Networking/net_record_history.gd").new()
 	var block := _block()
-	block.state = CogitoMovementState.new()
+	block.state = MotorState.new()
 	var counter := PackedByteArray()
 	counter.resize(8)
 	var key := Vector2i(29, 2)
@@ -149,7 +147,7 @@ func test_mixed_set_replays_records_from_one_tick_and_replaces_membership() -> v
 	assert_object(Codec.decode(wire.slice(0, -1))).is_null()
 	history.steps[key.y] = _advance_counter
 	history.restore(received)
-	var cmd := CogitoPlayerCommand.new()
+	var cmd := ActorCommand.new()
 	cmd.move = Vector2.RIGHT
 	for i in range(1, 5):
 		cmd.sequence = block.ack + i
@@ -169,8 +167,8 @@ func test_mixed_set_replays_records_from_one_tick_and_replaces_membership() -> v
 
 func test_seat_record_requires_avatar_and_bound_grant() -> void:
 	var block := _block()
-	block.state = CogitoMovementState.new()
-	block.state.mode = CogitoMovementState.Mode.SITTING
+	block.state = MotorState.new()
+	block.state.mode = MotorState.Mode.SITTING
 	block.state.is_sitting = true
 	var seat := Codec.SeatMotion.new()
 	seat.driver_generation = 31

@@ -226,7 +226,7 @@ func attachment_token(actor: CogitoPlayerAdvanced) -> int:
 
 
 ## Freeze the carry decision before movement history, wield prediction and transport.
-func sample(command: CogitoPlayerCommand) -> void:
+func sample(command: ActorCommand) -> void:
 	if command.sequence <= _sampled:
 		return
 	_sampled = command.sequence
@@ -242,9 +242,9 @@ func sample(command: CogitoPlayerCommand) -> void:
 		# A physical break may outlast private flight while the acknowledgement travels.
 		_release_sequence = command.sequence
 	if attached or preview:
-		if command.is_held(CogitoPlayerCommand.Action.PRIMARY):
+		if command.is_held(DemoActorInput.wire(&"input_primary")):
 			_throw_held = true
-		if CogitoPlayerCommand.Action.PRIMARY in command.edges:
+		if DemoActorInput.wire(&"input_primary") in command.edges:
 			primary_pressed(command.sequence)
 	filter_trigger(command)
 	if attached and command.has_control and (_release >= 0 or _motion != Vector2.ZERO):
@@ -278,15 +278,15 @@ func primary_pressed(sequence: int) -> void:
 
 
 ## Remove the consumed trigger before owner prediction, weapon simulation or command encoding.
-func filter_trigger(command: CogitoPlayerCommand) -> void:
+func filter_trigger(command: ActorCommand) -> void:
 	if not _throw_held and command.sequence != _throw_sequence:
 		return
-	var primary := CogitoPlayerCommand.Action.PRIMARY
+	var primary := DemoActorInput.wire(&"input_primary")
 	_throw_held = command.is_held(primary)
 	command.held &= ~(1 << primary)
 	var filtered := PackedByteArray()
 	for edge in command.edges:
-		if (edge & ~CogitoPlayerCommand.RELEASE) != primary:
+		if (edge & ~ActorCommand.RELEASE) != primary:
 			filtered.append(edge)
 	command.edges = filtered
 
@@ -323,7 +323,7 @@ func drop_input() -> void:
 
 
 ## Commit at the accepted command boundary. Repeated held commands share one outcome.
-func consume(peer: int, command: CogitoPlayerCommand) -> void:
+func consume(peer: int, command: ActorCommand) -> void:
 	if not command.has_meta(Intent.META):
 		return
 	var intent: Intent = command.get_meta(Intent.META)

@@ -31,14 +31,6 @@ func _customize_scene(scene: Node, path: String) -> Node:
 		scene.set_meta(&"multiple_quickslot_binds", bar.allow_multiple_quickslot_binds)
 		_discard(scene.get_node("GUI"))
 		scene.set("player_hud", null)
-		var view := scene.get_node("Body/Neck/Head/Eyes/Camera") as Camera3D
-		if view:
-			var aim := Node3D.new()
-			aim.transform = view.transform
-			view.replace_by(aim)
-			aim.name = "Camera"
-			aim.owner = scene
-			view.queue_free()
 		changed = true
 	elif WieldProfile.derives_from(authored, Wieldable):
 		var profile := WieldProfile.new()

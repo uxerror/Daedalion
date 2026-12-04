@@ -5,7 +5,7 @@ const Avatar := preload("res://addons/cogito/Networking/net_avatar.gd")
 const Stone := preload(
 	"res://addons/cogito/DynamicFootstepSystem/FootstepProfiles/stone_footstep_profile.tres"
 )
-const MODE := CogitoMovementState.Mode
+const MODE := MotorState.Mode
 
 var _server: Facade
 var _owner: Facade
@@ -16,12 +16,12 @@ var _ears: Array[Recorder] = []
 
 
 class Driver:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var move := Vector2.ZERO
 	var held := 0
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-		var cmd := super.sample(actor, sequence)
+	func sample(node: Node, sequence: int) -> ActorCommand:
+		var cmd := super.sample(node, sequence)
 		cmd.move = move
 		cmd.held = held
 		return cmd
@@ -147,7 +147,7 @@ func _walk_and_jump(listen: bool) -> void:
 		assert_object(ear.feet.stream).is_same(ear.feet.generic_fallback_footstep_profile)
 		assert_int(ear.jumps).is_zero()
 	driver.move = Vector2.ZERO
-	driver.held = 1 << CogitoPlayerCommand.Action.JUMP
+	driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	await _ticks(6)
 	driver.held = 0
 	await _ticks(120)

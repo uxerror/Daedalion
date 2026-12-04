@@ -244,7 +244,7 @@ func test_concurrent_entries_grace_restore_and_old_packets() -> void:
 	assert_int(replica.avatar_for(saved_id).lifetime).is_equal(life)
 	var binding: Variant = restored.avatar_for(saved_id)
 	var packets: int = binding.source._packets
-	var cmd := CogitoPlayerCommand.new()
+	var cmd := ActorCommand.new()
 	cmd.sequence = 100
 	var data: PackedByteArray = replica.command_channel.packet(cmd)
 	replica._commands.rpc_id(1, old_life, binding.revision, data)

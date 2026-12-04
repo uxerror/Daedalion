@@ -86,6 +86,8 @@ func collect(manifest: ModuleManifest) -> void:
 			)
 		_action_origins[action.id] = manifest.id
 		_result.action_schema[action.id] = {
+			"wire_id": action.wire_id,
+			"input_map": StringName(action.id) if action.input_map.is_empty() else action.input_map,
 			"kind": action.kind,
 			"context": action.context,
 			"default_bindings": Array(action.default_bindings)
@@ -221,6 +223,45 @@ func bind(
 			_result.action_schema[id].default_bindings = Array(action.default_bindings)
 
 
+## Reserve published slots first. Sort unpinned action IDs independently of module order.
+func compile_actions() -> void:
+	var ids := ProfileFormat.sorted_keys(_result.action_schema)
+	var occupied := {}
+	for id: String in ids:
+		var action := _result.action_schema[id]
+		var wire: int = action.wire_id
+		if wire == -1:
+			continue
+		if wire < 0 or wire >= 30 or occupied.has(wire):
+			_result.reject("invalid_action_wire", _action_origins[id], "actions", id)
+			return
+		occupied[wire] = id
+	var free := 0
+	for id: String in ids:
+		var action := _result.action_schema[id]
+		if not InputMap.has_action(action.input_map):
+			_result.reject(
+				"missing_input_action", _action_origins[id], "actions", str(action.input_map)
+			)
+		var wire: int = action.wire_id
+		if wire == -1:
+			while occupied.has(free):
+				free += 1
+			if free >= 30:
+				_result.reject("invalid_action_wire", _action_origins[id], "actions", id)
+				return
+			wire = free
+			action.wire_id = wire
+			free += 1
+		var context := StringName(action.context)
+		var mask: int = _result.action_context_masks.get(context, 0)
+		_result.action_context_masks[context] = mask | (1 << wire)
+		_result.action_mask |= 1 << wire
+		_result.action_wires[StringName(id)] = wire
+		_result.input_by_wire[wire] = action.input_map
+	_result.input_by_wire.sort()
+
+
 func _require(id: String, cap: ModuleCapability) -> void:
 	var key := cap.scope + "/" + cap.id
 	for role in cap.roles:
@@ -254,7 +295,8 @@ func digest(settings: Dictionary) -> String:
 			actions[id] = [
 				_action_origins[id],
 				_result.action_schema[id].kind,
-				_result.action_schema[id].context
+				_result.action_schema[id].context,
+				_result.action_schema[id].wire_id
 			]
 	var wire := {}
 	for id in _result.wire_schemas:

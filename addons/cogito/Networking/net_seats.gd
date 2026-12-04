@@ -44,7 +44,7 @@ func use(seat: CogitoSittable, pic: PlayerInteractionComponent, key := "") -> Di
 		actor.authority_movement
 		and (
 			actor.current_moving_state
-			in [CogitoMovementState.Mode.LADDER_CLIMBING, CogitoMovementState.Mode.SWIMMING]
+			in [MotorState.Mode.LADDER_CLIMBING, MotorState.Mode.SWIMMING]
 		)
 	):
 		# The authored sit transition starts in Grounded.
@@ -167,7 +167,7 @@ func capture(actor: CogitoPlayerAdvanced, block: NetOwnerState) -> bool:
 	block.records[SeatMotion.KEY] = {
 		"life": seat.grant_generation, "payload": SeatMotion.new().capture(seat)
 	}
-	block.state.mode = CogitoMovementState.Mode.SITTING
+	block.state.mode = MotorState.Mode.SITTING
 	block.state.support_key = 0
 	block.teleported = false
 	return true

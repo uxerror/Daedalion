@@ -50,6 +50,7 @@ func _schema_digest() -> String:
 		. stringify(
 			[
 				game_profile.simulation_digest,
+				DemoActorInput.layout().simulation_digest,
 				NetOwnerState.VERSION,
 				NetOwnerState.Profile.SCHEMA,
 				NetOwnerState.Profile.WIRE_IDS

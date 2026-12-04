@@ -2,15 +2,14 @@ extends RefCounted
 ## Shadow a live authority from one packet. Only the next commands, the static room
 ## and matched prefab tuning cross from the reference run after K.
 
-const Tick := preload("res://addons/cogito/CogitoObjects/cogito_movement_tick.gd")
 const Collision := preload("res://addons/cogito/CogitoObjects/cogito_movement_collision.gd")
 const DT := 1.0 / 60
 const LANES := {
 	"ground": [158], "slide": [64, 78], "crouch": [90], "tired": [35, 132], "stairs": [55]
 }
 
-var state: CogitoMovementState
-var profile: CogitoMovementProfile
+var state: MotorState
+var profile: LegacyLocomotionSettings
 var room: Collision
 var body: StaminaBody
 var stamina: CogitoStaminaAttribute
@@ -29,7 +28,7 @@ var start_clearance: bool
 
 class StaminaBody:
 	extends Node3D
-	var state: CogitoMovementState
+	var state: MotorState
 	var walking_speed: float
 	var current_speed: float
 	var velocity: Vector3
@@ -41,7 +40,7 @@ class StaminaBody:
 		return null
 
 	func is_in_sprinting_state() -> bool:
-		return state.mode == CogitoMovementState.Mode.SPRINTING
+		return state.mode == MotorState.Mode.SPRINTING
 
 	func movement_floor_normal() -> Vector3:
 		return state.floor_normal
@@ -87,24 +86,22 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: NetOwnerState = null
 	start_clearance = state.cast_blocked
 
 
-func advance(cmd: CogitoPlayerCommand) -> void:
+func advance(cmd: ActorCommand) -> void:
 	next_tick += 1
 	room.prepare_support(state, next_tick)
-	var step := Tick.new()
+	var step := LegacyLocomotion.new()
 	state.has_control = cmd.has_control
 	state.neck_yaw = cmd.neck_yaw
 	state.head_pitch = cmd.pitch
 	state.body_yaw = cmd.yaw
 	var origin := world_from_room * state.transform
 	state.body_basis = origin.basis * Basis(Vector3.UP, cmd.yaw)
-	var fixed := (
-		state.mode in [CogitoMovementState.Mode.SWIMMING, CogitoMovementState.Mode.LEDGE_CLIMBING]
-	)
+	var fixed := state.mode in [MotorState.Mode.SWIMMING, MotorState.Mode.LEDGE_CLIMBING]
 	if (
 		cmd.toggle_crouch
 		and not fixed
 		and not state.posture_locked
-		and CogitoPlayerCommand.Action.CROUCH in cmd.edges
+		and DemoActorInput.wire(&"movement_crouch") in cmd.edges
 	):
 		state.try_crouch = not state.try_crouch
 	state.cast_blocked = ((state.cast_enabled or not state.standing_shape) and room.blocked(origin))
@@ -125,7 +122,7 @@ func advance(cmd: CogitoPlayerCommand) -> void:
 	state.previous_y = stamina.last_y
 
 
-func compare_to(actual: CogitoMovementState) -> void:
+func compare_to(actual: MotorState) -> void:
 	compared += 1
 	pos_error = maxf(pos_error, state.transform.origin.distance_to(actual.transform.origin))
 	vel_error = maxf(vel_error, state.velocity.distance_to(actual.velocity))

@@ -1,3 +1,4 @@
+class_name ActorCommandChannel
 extends RefCounted
 ## Four length-prefixed MP1a commands, oldest first. No actor ID or position on this channel.
 
@@ -7,16 +8,13 @@ const MAX_EDGES := 32
 const GENERATION_BYTES := 4
 const VIEW_BYTES := 8
 const MAX_FRAME := (
-	CogitoPlayerCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES + VIEW_BYTES
+	ActorCommand.HEADER_SIZE + MAX_EDGES + GENERATION_BYTES + Intent.BYTES + VIEW_BYTES
 )
-const ACTION := CogitoPlayerCommand.Action
-# Protocol 28 receivers ignore local-only button slots. CONFIRM is never a wire action.
-const GRIP_MOUSE_LOOK := 1 << ACTION.CONFIRM
+# Protocol 29 reserves these button positions for the admitted movement and wield channels.
+const GRIP_MOUSE_LOOK := 1 << 24
 const FIRE_INTENT := 1 << 29
-const MOVEMENT_MASK := (1 << (ACTION.FREE_LOOK + 1)) - 1
-const TRIGGER_MASK := (1 << ACTION.PRIMARY) | (1 << ACTION.SECONDARY)
-const WIELD_MASK := TRIGGER_MASK | (1 << ACTION.RELOAD) | (1 << ACTION.CHANGE_AMMO)
-const WIRE_MASK := MOVEMENT_MASK | WIELD_MASK
+const WIELD_MASK := 0x3c00
+const WIRE_MASK := 0xff | WIELD_MASK
 
 var _history: Array[PackedByteArray] = []
 
@@ -27,7 +25,7 @@ func clear() -> void:
 
 
 ## Remembers this tick even when the caller drops the resulting datagram.
-func packet(command: CogitoPlayerCommand) -> PackedByteArray:
+func packet(command: ActorCommand) -> PackedByteArray:
 	var frame: PackedByteArray = (
 		_history.pop_front() if _history.size() == REDUNDANCY else PackedByteArray()
 	)
@@ -42,21 +40,21 @@ func packet(command: CogitoPlayerCommand) -> PackedByteArray:
 
 ## Freeze a private movement command with precisely the same wire representation.
 static func freeze(
-	command: CogitoPlayerCommand, target: CogitoPlayerCommand = null, frame := PackedByteArray()
-) -> CogitoPlayerCommand:
+	command: ActorCommand, target: ActorCommand = null, frame := PackedByteArray()
+) -> ActorCommand:
 	_encode_frame(command, frame)
 	if not target:
-		target = CogitoPlayerCommand.new()
+		target = ActorCommand.new()
 	if not _read_frame(frame, 0, frame.size(), target):
 		return null
 	target.sequence = command.sequence
 	return target
 
 
-static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) -> void:
+static func _encode_frame(command: ActorCommand, frame: PackedByteArray) -> void:
 	var count := 0
 	for edge in command.edges:
-		if WIRE_MASK & (1 << (edge & ~CogitoPlayerCommand.RELEASE)):
+		if WIRE_MASK & (1 << (edge & ~ActorCommand.RELEASE)):
 			count += 1
 			if count == MAX_EDGES:
 				break
@@ -64,14 +62,14 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	var trailer := Intent.BYTES if intent else 0
 	if command.fire_intent:
 		trailer += VIEW_BYTES
-	frame.resize(CogitoPlayerCommand.HEADER_SIZE + count + GENERATION_BYTES + trailer)
+	frame.resize(ActorCommand.HEADER_SIZE + count + GENERATION_BYTES + trailer)
 	frame.encode_u32(0, command.sequence)
 	frame.encode_float(4, command.move.x)
 	frame.encode_float(8, command.move.y)
 	frame.encode_float(12, wrapf(command.yaw, -PI, PI))
 	frame.encode_float(16, command.pitch)
 	frame.encode_float(20, command.neck_yaw)
-	var flags := CogitoPlayerCommand.TOGGLE_CROUCH | CogitoPlayerCommand.SUPPRESSED
+	var flags := ActorCommand.TOGGLE_CROUCH | ActorCommand.SUPPRESSED
 	var buttons := command.held & (WIRE_MASK | flags)
 	if command.has_control and command.grip_mouse_look:
 		buttons |= GRIP_MOUSE_LOOK
@@ -80,13 +78,13 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 	if command.fire_intent:
 		buttons |= FIRE_INTENT
 	if command.toggle_crouch:
-		buttons |= CogitoPlayerCommand.TOGGLE_CROUCH
+		buttons |= ActorCommand.TOGGLE_CROUCH
 	if not command.has_control:
-		buttons |= CogitoPlayerCommand.SUPPRESSED
+		buttons |= ActorCommand.SUPPRESSED
 	frame.encode_u32(24, buttons)
-	var pos := CogitoPlayerCommand.HEADER_SIZE
+	var pos := ActorCommand.HEADER_SIZE
 	for edge in command.edges:
-		if WIRE_MASK & (1 << (edge & ~CogitoPlayerCommand.RELEASE)):
+		if WIRE_MASK & (1 << (edge & ~ActorCommand.RELEASE)):
 			frame[pos] = edge
 			pos += 1
 			if pos == frame.size() - GENERATION_BYTES - trailer:
@@ -99,8 +97,8 @@ static func _encode_frame(command: CogitoPlayerCommand, frame: PackedByteArray) 
 
 
 ## Rejects malformed packets atomically and limits wire input to movement and wield actions.
-static func decode(data: PackedByteArray, driving := false) -> Array[CogitoPlayerCommand]:
-	var result: Array[CogitoPlayerCommand] = []
+static func decode(data: PackedByteArray, driving := false) -> Array[ActorCommand]:
+	var result: Array[ActorCommand] = []
 	if not decode_into(data, driving, result, []):
 		result.clear()
 	return result
@@ -108,10 +106,7 @@ static func decode(data: PackedByteArray, driving := false) -> Array[CogitoPlaye
 
 ## The receiver publishes the scratch array only after the entire datagram validates.
 static func decode_into(
-	data: PackedByteArray,
-	driving: bool,
-	result: Array[CogitoPlayerCommand],
-	pool: Array[CogitoPlayerCommand]
+	data: PackedByteArray, driving: bool, result: Array[ActorCommand], pool: Array[ActorCommand]
 ) -> bool:
 	result.clear()
 	if data.size() > REDUNDANCY * (MAX_FRAME + 1):
@@ -120,7 +115,7 @@ static func decode_into(
 	while offset < data.size():
 		var size := int(data[offset])
 		offset += 1
-		if size < CogitoPlayerCommand.HEADER_SIZE + GENERATION_BYTES or size > MAX_FRAME:
+		if size < ActorCommand.HEADER_SIZE + GENERATION_BYTES or size > MAX_FRAME:
 			return false
 		if offset + size > data.size() or result.size() == REDUNDANCY:
 			return false
@@ -136,17 +131,15 @@ static func decode_into(
 	return true
 
 
-static func _available_command(pool: Array[CogitoPlayerCommand]) -> CogitoPlayerCommand:
+static func _available_command(pool: Array[ActorCommand]) -> ActorCommand:
 	for candidate in pool:
 		# Queued, consumed or externally retained commands have an additional reference.
 		if candidate.get_reference_count() == 2:
 			return candidate
-	return CogitoPlayerCommand.new()
+	return ActorCommand.new()
 
 
-static func _read_frame(
-	data: PackedByteArray, pos: int, size: int, command: CogitoPlayerCommand
-) -> bool:
+static func _read_frame(data: PackedByteArray, pos: int, size: int, command: ActorCommand) -> bool:
 	var axes := Vector2(data.decode_float(pos + 4), data.decode_float(pos + 8))
 	var angles := Vector3(
 		data.decode_float(pos + 12), data.decode_float(pos + 16), data.decode_float(pos + 20)
@@ -154,50 +147,42 @@ static func _read_frame(
 	if not axes.is_finite() or not angles.is_finite():
 		return false
 	var buttons := data.decode_u32(pos + 24)
-	command.has_control = (buttons & CogitoPlayerCommand.SUPPRESSED) == 0
-	command.toggle_crouch = (buttons & CogitoPlayerCommand.TOGGLE_CROUCH) != 0
+	command.has_control = (buttons & ActorCommand.SUPPRESSED) == 0
+	command.toggle_crouch = (buttons & ActorCommand.TOGGLE_CROUCH) != 0
 	command.grip_mouse_look = command.has_control and (buttons & GRIP_MOUSE_LOOK) != 0
 	command.fire_intent = (buttons & FIRE_INTENT) != 0
 	command.held = (
 		buttons
-		& ~(
-			Intent.FLAG
-			| FIRE_INTENT
-			| CogitoPlayerCommand.SUPPRESSED
-			| CogitoPlayerCommand.TOGGLE_CROUCH
-		)
+		& ~(Intent.FLAG | FIRE_INTENT | ActorCommand.SUPPRESSED | ActorCommand.TOGGLE_CROUCH)
 	)
 	Intent.clear(command)
 	var end := pos + size - GENERATION_BYTES
 	command.fire_view_tick = -1.0
 	if command.fire_intent:
 		end -= VIEW_BYTES
-		if not command.has_control or end < pos + CogitoPlayerCommand.HEADER_SIZE:
+		if not command.has_control or end < pos + ActorCommand.HEADER_SIZE:
 			return false
 		command.fire_view_tick = data.decode_double(end + GENERATION_BYTES)
 		if not is_finite(command.fire_view_tick) or command.fire_view_tick < -1:
 			return false
 	if buttons & Intent.FLAG:
 		end -= Intent.BYTES
-		if not command.has_control or end < pos + CogitoPlayerCommand.HEADER_SIZE:
+		if not command.has_control or end < pos + ActorCommand.HEADER_SIZE:
 			return false
 		var intent: Intent = Intent.read(data, end + GENERATION_BYTES)
 		if not intent:
 			return false
 		intent.apply_to(command)
-	if end - pos - CogitoPlayerCommand.HEADER_SIZE > MAX_EDGES:
+	if end - pos - ActorCommand.HEADER_SIZE > MAX_EDGES:
 		return false
-	if (
-		not command.has_control
-		and (command.held or axes or end != pos + CogitoPlayerCommand.HEADER_SIZE)
-	):
+	if not command.has_control and (command.held or axes or end != pos + ActorCommand.HEADER_SIZE):
 		return false
-	if command.held >> CogitoPlayerCommand.ACTIONS.size():
+	if command.held & ~DemoActorInput.layout().action_mask:
 		return false
 	command.edges = PackedByteArray()
-	for i in range(pos + CogitoPlayerCommand.HEADER_SIZE, end):
-		var action := data[i] & ~CogitoPlayerCommand.RELEASE
-		if action >= CogitoPlayerCommand.ACTIONS.size():
+	for i in range(pos + ActorCommand.HEADER_SIZE, end):
+		var action := data[i] & ~ActorCommand.RELEASE
+		if not DemoActorInput.layout().input_by_wire.has(action):
 			return false
 		if WIRE_MASK & (1 << action):
 			command.edges.append(data[i])
@@ -216,7 +201,7 @@ static func _read_frame(
 	return true
 
 
-static func _invalid_wield_aim(command: CogitoPlayerCommand) -> bool:
+static func _invalid_wield_aim(command: ActorCommand) -> bool:
 	# Allow for the nearest float32 representation of pi at the wire boundary.
 	if absf(command.yaw) <= PI + 1e-6 and absf(command.pitch) <= PI / 2 + 1e-6:
 		if absf(command.neck_yaw) <= PI + 1e-6:
@@ -224,6 +209,6 @@ static func _invalid_wield_aim(command: CogitoPlayerCommand) -> bool:
 	if command.held & WIELD_MASK:
 		return true
 	for edge in command.edges:
-		if WIELD_MASK & (1 << (edge & ~CogitoPlayerCommand.RELEASE)):
+		if WIELD_MASK & (1 << (edge & ~ActorCommand.RELEASE)):
 			return true
 	return false

@@ -2,7 +2,6 @@ extends RefCounted
 ## Read-only measurements taken after the authority tick or the client's presentation pass.
 ## Cross-process joins use the same host's wall clock. Both wire streams use authority room ticks.
 
-const ACTION := CogitoPlayerCommand.Action
 var clock := []
 var grip := []
 var observations := {}
@@ -49,7 +48,7 @@ func authority(room: Node, grip_route: bool) -> void:
 
 
 func _reload(avatar: RefCounted, id: String) -> void:
-	var cmd: CogitoPlayerCommand = avatar.actor.current_command
+	var cmd: ActorCommand = avatar.actor.current_command
 	var left: float = avatar.wield.reload_left
 	var previous: float = _reload_left.get(id, 0.0)
 	var outcomes: Dictionary = reloads.get_or_add(id, {"confirmed": 0, "rejected": 0})
@@ -57,7 +56,7 @@ func _reload(avatar: RefCounted, id: String) -> void:
 	if started:
 		outcomes.confirmed += 1
 	if cmd and cmd.sequence != _last_command.get(id, -1):
-		if ACTION.RELOAD in cmd.edges and not started:
+		if DemoActorInput.wire(&"equipment_reload") in cmd.edges and not started:
 			outcomes.rejected += 1
 		_last_command[id] = cmd.sequence
 	_reload_left[id] = left

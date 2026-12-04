@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="GameProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/game_profile.gd" id="profile"]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_entry.gd" id="entry"]
+
+[sub_resource type="Resource" id="Input"]
+script = ExtResource("entry")
+module_id = "input.actor"
+
+[resource]
+script = ExtResource("profile")
+id = "demo_actor"
+modules = [SubResource("Input")]

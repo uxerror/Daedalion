@@ -59,7 +59,7 @@ func _play_pressed() -> void:
 # Empty Input Event to take over inputs.
 func on_input(event: InputEvent) -> void:
 	if _actor and (event.is_action_pressed("menu") or event.is_action_pressed("ui_cancel")):
-		_actor._handle_command_edge(CogitoPlayerCommand.Action.MENU, 0)
+		_actor._handle_command_edge(DemoActorInput.wire(&"menu_toggle"), 0)
 
 
 ## Open for one network owner. The countdown is a display estimate of the server deadline.

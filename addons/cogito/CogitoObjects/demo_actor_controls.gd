@@ -1,86 +1,48 @@
-class_name CogitoLocalInputSource
-extends CogitoPlayerInputSource
-## Reads the shared devices only for the player at the top of the local router.
-
-const ACTION := CogitoPlayerCommand.Action
-
-var _pending := PackedByteArray()
-var _mouse_look_pending := false
-var _stick := Vector2.ZERO
-# Local views can bind several actions to one physical event. Give them that event once.
-var _pending_view_events: Dictionary[int, InputEvent] = {}
-var _frame_view_events: Dictionary[int, InputEvent] = {}
+class_name DemoActorControls
+extends ActorCommandSampler
+## Applies sampled device input to the authored look rig, carry and HUD.
 
 
-## Collect action transitions between ticks and apply local mouse look at event frequency.
+func _init() -> void:
+	super(DemoActorInput.layout())
+
+
 func on_input(actor: CogitoPlayerAdvanced, event: InputEvent) -> void:
+	if not active:
+		return
 	if event is InputEventMouseMotion:
 		if _rotating(actor):
 			var api := actor.player_interaction_component.network_interactions
 			api.get_parent().carry.rotate_input(event.relative)
 		elif actor.is_mouselook_active:
+			collect(event)
 			_mouse_look(actor, event)
-			_mouse_look_pending = _mouse_look_pending or event.relative != Vector2.ZERO
-	elif event is InputEventJoypadMotion and actor.is_mouselook_active:
-		match event.axis:
-			JOY_AXIS_RIGHT_X:
-				_stick.x = event.axis_value
-			JOY_AXIS_RIGHT_Y:
-				_stick.y = event.axis_value
-	var first_edge := _pending.size()
-	if not event.is_echo() and not event is InputEventMouseMotion:
-		for id in CogitoPlayerCommand.ACTIONS.size():
-			var action := CogitoPlayerCommand.ACTIONS[id]
-			if event.is_action_pressed(action):
-				# The demo gamepad shares reload with interact.
-				if id == ACTION.RELOAD and InputHelper.device_index != -1:
-					if actor.player_interaction_component.targeting.interactable != null:
-						continue
-				_pending.append(id)
-			elif event.is_action_released(action):
-				_pending.append(id | CogitoPlayerCommand.RELEASE)
-	if _pending.size() > first_edge:
-		_pending_view_events[_pending.size() - 1] = event
-		if actor.player_interaction_component.handles_action_event(event):
-			actor.get_viewport().set_input_as_handled()
-	else:
-		# Custom views may also handle motion or an action outside the shipped action map.
-		actor.handle_quickslot_input(event)
+	elif not event is InputEventJoypadMotion or actor.is_mouselook_active:
+		if collect(event, _accept_press.bind(actor)):
+			if actor.player_interaction_component.handles_action_event(event):
+				actor.get_viewport().set_input_as_handled()
+			return
+	actor.handle_quickslot_input(event)
 
 
-## Original event for local HUD bindings, including custom quickslots and overlapping actions.
-func view_event(edge_index: int) -> InputEvent:
-	return _frame_view_events.get(edge_index)
+func _accept_press(binding: StringName, actor: CogitoPlayerAdvanced) -> bool:
+	return (
+		binding != &"reload"
+		or InputHelper.device_index == -1
+		or actor.player_interaction_component.targeting.interactable == null
+	)
 
 
-## Discard events owned by the previous input context, including latched stick motion.
-func clear() -> void:
-	_pending.clear()
-	_pending_view_events.clear()
-	_frame_view_events.clear()
-	_stick = Vector2.ZERO
-	_mouse_look_pending = false
-
-
-func sample(player: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
-	var command := super.sample(player, sequence)
-	var actor := player as CogitoPlayerAdvanced
-	if not actor or not actor.is_local_presentation or not InputRouter.is_input_active(actor):
-		clear()
-		command.has_control = false
+func sample(node: Node, sequence: int) -> ActorCommand:
+	var actor := node as CogitoPlayerAdvanced
+	set_active(actor != null and actor.is_local_presentation and InputRouter.is_input_active(actor))
+	var command := super.sample(actor, sequence)
+	if not command.has_control:
 		return command
-	command.grip_mouse_look = _mouse_look_pending
-	_mouse_look_pending = false
-	command.move = Input.get_vector("left", "right", "forward", "back")
-	command.held = sample_buttons()
-	command.edges = _pending
-	_pending = PackedByteArray()
-	_frame_view_events = _pending_view_events
-	_pending_view_events = {}
 	if _rotating(actor):
 		var pic := actor.player_interaction_component
 		pic.network_interactions.get_parent().carry.rotate_input(
-			_stick * pic.carrying.carried_object.gamepad_sensitivity
+			stick * pic.carrying.carried_object.gamepad_sensitivity
 		)
 	else:
 		_stick_look(actor, 90.0, 120.0)
@@ -98,23 +60,14 @@ func sample(player: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
 	return command
 
 
-## Reads the Input Map for a local actor, including legacy offline vehicle controllers.
-static func sample_buttons() -> int:
-	var buttons := 0
-	for id in CogitoPlayerCommand.ACTIONS.size():
-		if Input.is_action_pressed(CogitoPlayerCommand.ACTIONS[id]):
-			buttons |= 1 << id
-	return buttons
-
-
 func _stick_look(actor: CogitoPlayerAdvanced, pitch_limit: float, yaw_limit: float) -> void:
-	if absf(_stick.y) > actor.joy_deadzone:
-		var pitch := deg_to_rad(_stick.y * actor.joy_h_sens)
+	if absf(stick.y) > actor.joy_deadzone:
+		var pitch := deg_to_rad(stick.y * actor.joy_h_sens)
 		actor.head.rotate_x(pitch if actor.invert_y_axis else -pitch)
 		var limit := deg_to_rad(pitch_limit)
 		actor.head.rotation.x = clampf(actor.head.rotation.x, -limit, limit)
-	if absf(_stick.x) > actor.joy_deadzone:
-		actor.neck.rotate_y(deg_to_rad(-_stick.x * actor.joy_v_sens))
+	if absf(stick.x) > actor.joy_deadzone:
+		actor.neck.rotate_y(deg_to_rad(-stick.x * actor.joy_v_sens))
 		var limit := deg_to_rad(yaw_limit)
 		actor.neck.rotation.y = clampf(actor.neck.rotation.y, -limit, limit)
 

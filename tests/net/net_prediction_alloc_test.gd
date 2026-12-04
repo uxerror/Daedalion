@@ -13,7 +13,7 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
 	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	var command := CogitoPlayerCommand.new()
+	var command := ActorCommand.new()
 	command.move = Vector2.UP
 	command.sequence = prediction.newest + 1
 	var serial := _serial()
@@ -38,7 +38,7 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	var solved := kernel.solves
 	serial = _serial()
 	OS.get_environment("PR6_BEGIN_MATH_PROFILE")
-	kernel.advance(_authority.actor, 1.0 / 60)
+	_authority.actor.motor.tick(_authority.actor.current_command, 1.0 / 60)
 	OS.get_environment("PR6_END_MATH_PROFILE")
 	var authority := _serial() - serial - 1
 	print("PR9 OBJECTS walk=", live, " replay12=", replay, " kernel=", authority)

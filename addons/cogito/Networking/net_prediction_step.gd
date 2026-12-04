@@ -1,12 +1,10 @@
 extends RefCounted
 ## Value-only iteration against the owner's room. No actor movement or gameplay callbacks.
 
-const Tick := preload("../CogitoObjects/cogito_movement_tick.gd")
 const Collision := preload("../CogitoObjects/cogito_movement_collision.gd")
-const MODE := CogitoMovementState.Mode
+const MODE := MotorState.Mode
 const TRACE := preload("net_carry_trace.gd")
-const ACTION := CogitoPlayerCommand.Action
-const STAMINA := CogitoMovementStep.Stamina
+
 const SUPPORTED := [
 	MODE.IDLE,
 	MODE.WALKING,
@@ -23,7 +21,7 @@ const SUPPORTED := [
 ]
 
 var room: Collision
-var profile: CogitoMovementProfile
+var profile: LegacyLocomotionSettings
 var world_from_room := Transform3D.IDENTITY
 var exclusions: Array[RID] = []
 var suspend_reason := "unsupported_contact"
@@ -32,13 +30,13 @@ var pending_grip: CogitoCarryableComponent
 var grip_sequence := -1
 var grip_token := 0
 var _actor: CogitoPlayerAdvanced
-var _step := Tick.new()
+var _step := LegacyLocomotion.new()
 var _volume := Collision.Volumes.new()
 var _contact := Collision.Contact.new()
-var _blocked_command := CogitoPlayerCommand.new()
+var _blocked_command := ActorCommand.new()
 
 
-func _init(actor: CogitoPlayerAdvanced, tuning: CogitoMovementProfile, mask: int) -> void:
+func _init(actor: CogitoPlayerAdvanced, tuning: LegacyLocomotionSettings, mask: int) -> void:
 	_actor = actor
 	profile = tuning
 	room = Collision.new(actor, mask)
@@ -72,9 +70,7 @@ func arm_grip(component: CogitoCarryableComponent, sequence: int) -> void:
 		TRACE.event("pickup_preview", {"seq": sequence, "body": String(body.name)})
 
 
-func advance(
-	s: CogitoMovementState, raw: CogitoPlayerCommand, block: NetOwnerState, observed_tick := -1.0
-) -> bool:
+func advance(s: MotorState, raw: ActorCommand, block: NetOwnerState, observed_tick := -1.0) -> bool:
 	room.boundary_collider_id = 0
 	var cmd := raw
 	if block.input_blocked:
@@ -105,7 +101,7 @@ func advance(
 	var fixed_posture := s.mode in [MODE.SWIMMING, MODE.LEDGE_CLIMBING]
 	if cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
 		for edge in cmd.edges:
-			if edge == ACTION.CROUCH:
+			if edge == DemoActorInput.wire(&"movement_crouch"):
 				s.try_crouch = not s.try_crouch
 	s.cast_blocked = (s.cast_enabled or not s.standing_shape) and room.blocked(origin)
 	var step := _step
@@ -146,7 +142,7 @@ func close() -> void:
 
 ## Mirror the authority's fixed stamina timer against private movement values only.
 func _advance_stamina(
-	s: CogitoMovementState, b: NetOwnerState, jump: bool, height: float, dt: float
+	s: MotorState, b: NetOwnerState, jump: bool, height: float, dt: float
 ) -> void:
 	if jump and not b.stamina_locked:
 		s.stamina = maxf(0, s.stamina - b.jump_cost)
@@ -158,16 +154,21 @@ func _advance_stamina(
 			s.regen_active = s.stamina < b.value_max
 	if s.regen_active:
 		if not b.stamina_locked:
-			s.stamina = minf(b.value_max, s.stamina + STAMINA.amount(b.stamina_regen_speed, dt))
+			s.stamina = minf(
+				b.value_max, s.stamina + SprintStaminaRule.amount(b.stamina_regen_speed, dt)
+			)
 		s.regen_active = s.stamina < b.value_max
 	var sprint := s.mode == MODE.SPRINTING
-	if sprint and STAMINA.spends_on_run(s.current_speed, profile.walking_speed, s.velocity):
+	if (
+		sprint
+		and SprintStaminaRule.spends_on_run(s.current_speed, profile.walking_speed, s.velocity)
+	):
 		s.regen_remaining = 0
 		s.regen_stopped = true
 		s.regen_active = false
 		var rate := b.run_exhaustion_speed
 		if b.use_floor_slope_for_run_exhaustion:
-			rate = STAMINA.run_rate(
+			rate = SprintStaminaRule.run_rate(
 				s.floor_normal,
 				s.main_velocity,
 				height,
@@ -178,7 +179,7 @@ func _advance_stamina(
 				b.downhill_run_exhaustion_max_speed
 			)
 		if not b.stamina_locked:
-			s.stamina = maxf(0, s.stamina - STAMINA.amount(rate, dt))
+			s.stamina = maxf(0, s.stamina - SprintStaminaRule.amount(rate, dt))
 	s.previous_y = height
 	if s.regen_stopped and not s.regen_active and not sprint and s.stamina < b.value_max:
 		s.regen_stopped = false

@@ -87,7 +87,7 @@ func test_geometry_at_accepted_view_tick(rtt: int, _test_parameters := [[16], [1
 			room.world.hit_history.seal(tick, room._avatars)
 		room._tick = now
 		shooter.view_sent = now - 1
-		var cmd := CogitoPlayerCommand.new()
+		var cmd := ActorCommand.new()
 		cmd.fire_view_tick = hint
 		_actor.current_command = cmd
 		var poses := [target.global_transform, door.global_transform, box.global_transform]
@@ -202,7 +202,7 @@ func test_policy_and_duplicate_at_commit(
 	var ammo: float = rifle.inventory_item.charge_current
 	var records: Array[Dictionary] = []
 	room.combat.shot_resolved.connect(records.append)
-	_tick(ACTION.PRIMARY)
+	_tick(DemoActorInput.wire(&"input_primary"))
 	shooter.wield.tick(1.0)
 	assert_int(records.size()).is_equal(1)
 	assert_str(records[0].outcome).is_equal("damaged" if friendly else "protected")

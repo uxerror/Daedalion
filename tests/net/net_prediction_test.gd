@@ -71,7 +71,7 @@ func test_server_lock_rejects_predicted_jump() -> void:
 	await _ticks(1)
 	var pending := _owner.actor.last_consumed_sequence
 	var key := preload("res://addons/cogito/Networking/net_wield.gd").action_key(
-		CogitoPlayerCommand.Action.PRIMARY, pending
+		DemoActorInput.wire(&"input_primary"), pending
 	)
 	assert_bool(_owner.feedback.pending.has(key)).is_true()
 	assert_float(_owner.actor.position.y).is_greater(start)
@@ -346,7 +346,7 @@ func test_matched_ack_thresholds_and_discrete_state() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
 	var block := NetOwnerState.decode(NetOwnerState.encode(prediction.baseline))
-	var post := block.state.duplicate() as CogitoMovementState
+	var post := block.state.duplicate() as MotorState
 	block.disposition = NetOwnerState.Disposition.FRESH
 	post.transform.origin.x += 0.019
 	post.velocity.x += 0.099
@@ -416,14 +416,14 @@ func test_cosmetic_bob_wrapped_look_and_stamina_gate() -> void:
 	block.disposition = NetOwnerState.Disposition.FRESH
 	block.state.body_yaw = PI - 0.0001
 	block.state.stamina = 5.0000002
-	var post := block.state.duplicate() as CogitoMovementState
+	var post := block.state.duplicate() as MotorState
 	post.eye_position += Vector3(0.03, 0.03, 0)
 	post.body_yaw = -PI + 0.0001
 	assert_bool(prediction._matches(block, block, post)).is_true()
 	post.stamina -= 0.0000004
 	assert_bool(prediction._matches(block, block, post)).is_false()
 	post.stamina = block.state.stamina
-	block.state.mode = CogitoMovementState.Mode.SWIMMING
+	block.state.mode = MotorState.Mode.SWIMMING
 	post.mode = block.state.mode
 	assert_bool(prediction._matches(block, block, post)).is_false()
 
@@ -496,9 +496,7 @@ func _counter_at(tick: int) -> PackedByteArray:
 	return bytes
 
 
-func _counter_step(
-	payload: PackedByteArray, cmd: CogitoPlayerCommand, tick: int
-) -> PackedByteArray:
+func _counter_step(payload: PackedByteArray, cmd: ActorCommand, tick: int) -> PackedByteArray:
 	var result := payload.duplicate()
 	result.encode_s64(0, payload.decode_s64(0) + tick + cmd.sequence)
 	return result

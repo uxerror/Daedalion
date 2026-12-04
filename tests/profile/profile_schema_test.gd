@@ -10,7 +10,7 @@ func _base() -> GameProfile:
 
 
 func _catalog(profile: GameProfile) -> Dictionary[String, ModuleManifest]:
-	var manifests := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new())
+	var manifests := ModuleCatalog.discover(profile.module_roots, ResolvedProfile.new(), true)
 	for id in manifests:
 		manifests[id] = manifests[id].duplicate(true)
 	return manifests

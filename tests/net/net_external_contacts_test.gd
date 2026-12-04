@@ -2,7 +2,7 @@ extends "prediction_session_suite.gd"
 
 const External := preload("process_external.gd")
 const Schedule := preload("packet_schedule.gd")
-const MODE := CogitoMovementState.Mode
+const MODE := MotorState.Mode
 
 
 func _level(branch: Facade, key: String = "arena") -> Node:
@@ -154,7 +154,7 @@ func test_moving_lip_climbs_in_body_frame(
 	var errors := PackedFloat32Array()
 	var captured := false
 	_driver.walking = true
-	_driver.held = 1 << ACTION.JUMP
+	_driver.held = 1 << DemoActorInput.wire(&"movement_jump")
 	for i in 120:
 		await _ticks(1)
 		assert_bool(prediction.active).is_true()

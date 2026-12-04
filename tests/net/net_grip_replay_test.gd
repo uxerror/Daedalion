@@ -151,8 +151,11 @@ func test_equipped_rifle_stays_silent_after_throw_while_primary_remains_down() -
 	await _ticks(22)
 	assert_array(throws).has_size(1)
 	assert_bool(actor.player_interaction_component.carrying.is_carrying).is_false()
-	assert_bool(actor.current_command.is_held(ACTION.PRIMARY)).is_false()
-	assert_bool(_authority.actor.current_command.is_held(ACTION.PRIMARY)).is_false()
+	assert_bool(actor.current_command.is_held(DemoActorInput.wire(&"input_primary"))).is_false()
+	(
+		assert_bool(_authority.actor.current_command.is_held(DemoActorInput.wire(&"input_primary")))
+		. is_false()
+	)
 	assert_int(_shots).is_zero()
 	assert_float(rifle.charge_current).is_equal(ammo)
 

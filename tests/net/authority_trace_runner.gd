@@ -23,7 +23,7 @@ class NoiseRecorder:
 class Route:
 	extends Driver
 
-	func sample(actor: CogitoPlayer, sequence: int) -> CogitoPlayerCommand:
+	func sample(actor: Node, sequence: int) -> ActorCommand:
 		var command := super.sample(actor, sequence)
 		if lane == "slope" or lane == "wall":
 			if sequence >= 30 and sequence < 100:

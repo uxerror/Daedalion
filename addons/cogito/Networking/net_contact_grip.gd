@@ -6,7 +6,7 @@ const ContactSpace := preload("net_contact_space.gd")
 const Intent := preload("net_grip_intent.gd")
 const SIZE := 50
 const FLIGHT_TICKS := 12
-const MODE := CogitoMovementState.Mode
+const MODE := MotorState.Mode
 
 var handle: int
 var token: int
@@ -98,7 +98,7 @@ func target(eye: Transform3D, marker: Vector3) -> Vector3:
 
 
 func sample_eye(
-	actor: CogitoPlayerAdvanced, root: Transform3D, head: Vector3, command: CogitoPlayerCommand
+	actor: CogitoPlayerAdvanced, root: Transform3D, head: Vector3, command: ActorCommand
 ) -> Transform3D:
 	return _eye_at(actor, root, head, Vector3(command.yaw, command.neck_yaw, command.pitch))
 
@@ -107,7 +107,7 @@ func sample_anchor(
 	actor: CogitoPlayerAdvanced,
 	root: Transform3D,
 	head: Vector3,
-	command: CogitoPlayerCommand,
+	command: ActorCommand,
 	eye: Transform3D,
 	space: PhysicsDirectSpaceState3D,
 	exclude: Array[RID]
@@ -169,7 +169,7 @@ func advance_eye(actor: CogitoPlayerAdvanced, mode: int, moving: bool, dt: float
 			eye_offset *= 1.0 - dt * actor.lerp_speed
 
 
-func remember(command: CogitoPlayerCommand, intent: Intent) -> void:
+func remember(command: ActorCommand, intent: Intent) -> void:
 	last_sequence = command.sequence & 0xffffffff
 	operation = 1 + intent.operation
 	rotation = intent.rotation

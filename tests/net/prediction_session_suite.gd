@@ -7,7 +7,6 @@ const Config := preload("res://addons/cogito/Networking/net_config.gd")
 const Avatar := preload("res://addons/cogito/Networking/net_avatar.gd")
 const Channel := preload("res://addons/cogito/Networking/net_command_channel.gd")
 const Shadow := preload("owner_checkpoint_trace.gd")
-const ACTION := CogitoPlayerCommand.Action
 
 var _root: Node3D
 var _previous: Node
@@ -24,7 +23,7 @@ var _entries: Array[Node3D] = []
 
 
 class Driver:
-	extends CogitoPlayerInputSource
+	extends ActorCommandSource
 	var walking := false
 	var reverse := false
 	var held := 0
@@ -33,17 +32,17 @@ class Driver:
 	var samples := 0
 	var commands := {}
 
-	func sample(actor: CogitoPlayer, seq: int) -> CogitoPlayerCommand:
+	func sample(node: Node, seq: int) -> ActorCommand:
 		samples += 1
-		var cmd := super.sample(actor, seq)
+		var cmd := super.sample(node, seq)
 		cmd.yaw += turn
 		if walking:
 			cmd.move = Vector2.DOWN if reverse else Vector2.UP
 		cmd.held = held
 		cmd.toggle_crouch = false
 		if tap:
-			cmd.add_edge(ACTION.JUMP)
-			cmd.add_edge(ACTION.PRIMARY)
+			cmd.add_edge(DemoActorInput.wire(&"movement_jump"))
+			cmd.add_edge(DemoActorInput.wire(&"input_primary"))
 			tap = false
 		commands[seq] = cmd
 		return cmd
@@ -54,7 +53,7 @@ class ChannelProbe:
 	var packets := 0
 	var mute := 0
 
-	func packet(command: CogitoPlayerCommand) -> PackedByteArray:
+	func packet(command: ActorCommand) -> PackedByteArray:
 		packets += 1
 		var encoded := super.packet(command)
 		if mute > 0:
@@ -159,11 +158,11 @@ func _verify_replay(block: NetOwnerState) -> void:
 	var balance := credits.value_current
 	var shadow := Shadow.new(_authority.actor, block.tick, block)
 	var expected := range(block.ack + 1, live_sequence + 1)
-	var references: Array[CogitoMovementState] = []
+	var references: Array[MotorState] = []
 	for seq in expected:
 		var cmd := Channel.freeze(_driver.commands[seq])
 		if block.input_blocked:
-			cmd = CogitoPlayerCommand.new()
+			cmd = ActorCommand.new()
 			cmd.has_control = false
 			cmd.yaw = block.state.body_yaw
 		shadow.advance(cmd)

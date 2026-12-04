@@ -4,8 +4,8 @@ extends RefCounted
 signal slide_changed(playing: bool)
 
 const Snapshot := preload("net_snapshot.gd")
-const MODE := CogitoMovementState.Mode
-const POSTURE := CogitoMovementState.Posture
+const MODE := MotorState.Mode
+const POSTURE := MotorState.Posture
 const AIR := [MODE.AIRBORNE, MODE.AIR_CONTROL, MODE.JUMPING, MODE.FREE_FALL]
 const GROUND := [
 	MODE.GROUNDED,
