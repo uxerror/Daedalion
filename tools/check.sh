@@ -17,10 +17,13 @@ export GODOT_BIN
 NICE="${NICE-nice -n 19}"
 JOBS="${JOBS:-1}"
 STEPS=()
+manifest=()
 while [ $# -gt 0 ]; do
 	case "$1" in
 	-j | --jobs) JOBS="$2"; shift 2 ;;
 	-j* | --jobs=*) JOBS="${1#-j}"; JOBS="${JOBS#--jobs=}"; shift ;;
+	affected) shift; exec python3 tools/affected.py --jobs "$JOBS" "$@" ;;
+	selected-tests) manifest=(--manifest "$2"); STEPS+=(selected-tests); shift 2 ;;
 	mpq) STEPS+=(multiplayer-quick); shift ;;
 	*) STEPS+=("$1"); shift ;;
 	esac
@@ -70,34 +73,20 @@ step_profiles() {
 step_tests() {
 	step_profiles || return $?
 	echo "== gdUnit4 tests"
-	if [ "$JOBS" -gt 1 ]; then
-		step_tests_sharded
-		return
-	fi
-	# user:// (app_userdata/Daedalion) holds the real playtest saves:
-	# run the tests against a throwaway user data dir.
-	local data_home
-	data_home=$(mktemp -d)
-	XDG_DATA_HOME="$data_home" $NICE timeout 1200 bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests 2>&1 \
-		| grep -vE '^\s*$' | grep -E 'FAILED|ERROR|Overall Summary|Exit code|Run tests ends|SCRIPT ERROR|Parse Error'
-	local rc=${PIPESTATUS[0]}
-	rm -rf "$data_home"
-	return "$rc"
+	step_selected_tests
 }
 
-step_tests_sharded() {
+step_selected_tests() {
 	# Balance suites by test count (largest first) over $JOBS shards. Every shard gets
 	# its own throwaway user data and report directory so saves and reports never collide.
 	local work rc=0 i pids=()
 	work=$(mktemp -d)
-	python3 - "$JOBS" "$work" <<'EOF'
-import pathlib, re, sys
+	python3 - "$JOBS" "$work" "${manifest[@]}" <<'EOF' || { rm -rf "$work"; return 1; }
+import pathlib, sys
+from tools.verify_gdunit import declarations
 jobs, work = int(sys.argv[1]), pathlib.Path(sys.argv[2])
-suites = []
-for path in pathlib.Path("tests").rglob("*.gd"):
-	count = len(re.findall(r"^func test_", path.read_text(errors="replace"), re.M))
-	if count:
-		suites.append((count, f"res://{path.as_posix()}"))
+expected = declarations(sys.argv[4] if len(sys.argv) > 3 else None)
+suites = [(len(names), f"res://{path}") for path, names in expected.items()]
 bins = [[0, []] for _ in range(min(jobs, len(suites)))]
 for count, suite in sorted(suites, reverse=True):
 	target = min(bins, key=lambda b: b[0])
@@ -124,7 +113,7 @@ EOF
 		echo "-- $(basename "$log" .log)"
 		grep -vE '^\s*$' "$log" | grep -E 'FAILED|ERROR|Overall Summary|Exit code|Run tests ends|SCRIPT ERROR|Parse Error'
 	done
-	python3 tools/verify_gdunit.py "$work"/shard*.reports/report_*/results.xml || rc=1
+	python3 tools/verify_gdunit.py "${manifest[@]}" "$work"/shard*.reports/report_*/results.xml || rc=1
 	if [ -n "${GDUNIT_ARTIFACTS:-}" ]; then
 		mkdir -p "$GDUNIT_ARTIFACTS"
 		cp -r "$work"/shard*.reports "$work"/shard*.log "$GDUNIT_ARTIFACTS/" || rc=1
@@ -140,6 +129,7 @@ step_goldens() {
 		out=$(XDG_DATA_HOME="$data_home" $NICE timeout 180 "$GODOT_BIN" --headless --path . \
 			--fixed-fps 60 "res://tests/player/$scene.tscn" 2>&1) || rc=1
 		if grep -E 'SCRIPT ERROR|Parse Error' <<<"$out"; then rc=1; fi
+		grep -E '^GOLDEN MISMATCH|^Golden movement requires|^Unexpected physics sample' <<<"$out"
 		if [ "$scene" = golden_runner ]; then
 			grep -Fx 'GOLDEN PASS a0f2bf7a14e28601964cf21e41c199ec2345268b6cb399920cb4a7f0f0e9dc86' <<<"$out" || rc=1
 		else
@@ -223,7 +213,7 @@ step_multiplayer() {
 	return $rc
 }
 
-step_import
+if [[ "${STEPS[*]}" != lint ]]; then step_import; fi
 for s in "${STEPS[@]}"; do
 	if ! "step_${s//-/_}"; then
 		failed+=("$s")

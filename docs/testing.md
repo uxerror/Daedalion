@@ -2,6 +2,8 @@
 
 Use Godot 4.7.2, Python 3 and gdtoolkit 4.5.0. If gdlint is on PATH, the check script runs the installed Python tools. Otherwise it uses uvx with gdtoolkit pinned to 4.5.0. For offline use, have the tools installed or cached before starting.
 
+On Linux with a read-only home, set `XDG_CACHE_HOME` and `XDG_DATA_HOME` to writable directories.
+
 Run from the repository root. The first command runs every step. The second selects two steps.
 
 ```sh
@@ -29,6 +31,48 @@ JOBS=3 python3 tools/check_multiplayer.py --file-transport
 | smoke | The main menu, Lobby and Laboratory run headless for 400 frames each. The wrapper checks their output for script, parse and engine errors, with exceptions for known shutdown leak messages. |
 | multiplayer | Dedicated and listen scenarios use default prediction. File-transport gates also exercise both opt-outs, a prediction client against an opted-out server, impairment and a one-owner measurement. |
 | multiplayer-quick (mpq) | A fixed ENet subset for iteration on network behaviour. |
+
+## Stage verification
+
+At each implementation checkpoint, run the affected jail checks. At the end of the batch, run the complete local suites, goldens, smoke scenes and Python harness once, then attach the census diff. CI runs all normal shards, loopback ENet and LSP on the exact SHA accepted for merge. The host pass covers the stage's manual route and one to three affected NS9 cells, serially on idle hardware.
+
+```sh
+tools/check.sh --jobs 4 affected origin/main...HEAD --run
+tools/check.sh affected --files-from changed.txt
+tools/check.sh affected --files addons/daedalion/modules/movement/motor/character_motor.gd --jobs 4 --run
+tools/check.sh --jobs 4 lint tests goldens smoke
+python3 -m unittest discover -s tests/net -p 'test_*.py'
+tools/check.sh census
+```
+
+With no range, `affected` inspects tracked changes against HEAD and untracked files. A manifest accepts one repository-relative path per line or tab-separated git name-status records. Include deleted paths and both names of a rename. The printed rule IDs explain the targets under `jail`, `ENet CI` and `host hardware`. A docs-only change runs lint, which checks the test map. A runtime change adds boot/admission, command/codec, prediction, short movement and both goldens. Motor, input, checkpoint, carry, authored Laboratory and recorded GUI input have explicit edges. Unknown paths and changes to autoloads, protocol, import settings or shared harnesses widen the selection. The selector uses the checked-in rules without transitive expansion through global class names. Selected gdUnit suites must match their expected manifest in XML. A socket-free run records the throttle case as skipped. CI sets `GAME_REQUIRE_ENET=1` and requires connected measurements. [Affected rules](../tools/affected_rules.py)
+
+### Laboratory carry regression
+
+```sh
+python3 tools/check_multiplayer.py --file-transport --scenario flick_lab
+python3 tools/check_multiplayer.py --scenario flick_lab
+```
+
+The seven-second route uses Laboratory barrel2, one remote owner, listen-client and 150 ms RTT. The first command works in the jail. The second runs over ENet and is included in the default CI shards. Compare the authority and displayed attachment to the independent solo process at matching commands in each held phase. The p95 and maximum limits are 2 and 5 cm. Failures print the first command beyond the violated tolerance and the worst command with both positions. The barrel step has its own 25 cm bound. The geometry and timing results are printed independently and retained in the measurement JSON.
+
+### Golden diagnostics and known failures
+
+Run `tools/check.sh goldens` to see the first differing route, tick, CSV column, reference, observation and signed delta. Position, velocity and stamina columns also print the delta in source units. Precision-only failures name the route and motion or save SHA. Ladder and swim each have a single reference digest covering rows plus the raw-motion and save fingerprints.
+
+The flaky registry specifies the exact subroute, topology, RTT, assertion, ack and half-open metric range in centimetres. A matching GUI flick failure gets one diagnostic rerun of that subroute with the same role offset. The initial failure keeps its nonzero exit. Both outcomes appear in `FLAKY-RERUN` lines and in the paired `.rerun.json` journal beside the measurement reports. A new signature requires its own investigation. [Registry](../tools/flaky.json) · [Open presentation defect](dev/modularity-plan.md#flick-gui-ack-103)
+
+### Selected host cells
+
+```sh
+nice -n 19 python3 tools/release_gate.py --jobs 1 \
+  --cell behavior/flick/COGITO_4_Laboratory/1/150/listen-client/False \
+  --report reports/ns9-stage-lab.json
+nice -n 19 python3 tools/release_gate.py --jobs 1 --cells-from cells.txt \
+  --report reports/ns9-stage-selected.json
+```
+
+Copy exact keys from the affected plan or an NS9 report. Repeat `--cell` or list one key per line, including empty scene segments in functional keys. The filter applies to every part, including behavior. A partial selection always leaves `full_enet_matrix_passed` false. Resume uses the same report, selection, jobs, affinity, transport, engine build and working-source fingerprint. The digest covers project settings, runtime assets in both addons, UIDs, imports, binary resources, JSON captures, tools, server and tests. A changed input requires a new report. Full host NS9 remains scheduled after M5 and before M17, and when checkpoint size/rate, interest, physics settings, scene loading, teardown or transport changes. [Stage decisions](dev/modularity-plan.md)
 
 ## Static-world boot and admission
 
@@ -75,9 +119,9 @@ Shard indices start at 1. Run each index with the same scenario selection and sh
 
 ## Composition census
 
-Run `tools/check.sh census` to write the baseline JSON files to `reports/census/`. This step is opt-in. The dedicated Laboratory uses the process fixture and file transport with one admitted client, so it also runs without sockets.
+Run `tools/check.sh census` to write six measurements, `structure.json` and `structural-diff.json` to `reports/census/`. This step is opt-in. The dedicated Laboratory uses the process fixture and file transport with one admitted client, so it also runs without sockets.
 
-Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. Compare the JSON from two output directories to check repeatability. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
+Use `python3 tools/census.py res://path/to/scene.tscn --frames 120 --output-dir reports/census` to measure a single offline scene. The default sampling point is 120 physics frames. The wrapper supplies temporary user data, and the scene-save capture stays in memory. Reports contain composition counters, with physics measured from scene-tree nodes. The full census compares scene and subtree node counts, callback counts, connections, groups, physics, timers, persistence, save records and the dedicated network inventory against the stored M3 baseline. Each change includes a path and both values. A changed structure, different build or different sampling window exits nonzero. Record an explanation and review the new structure before updating the reference. On a different build, compare against a reviewed same-build snapshot with `python3 tools/census.py --baseline path/to/structure.json`. Single-scene captures remain available separately. The sampling rules, baseline tables and player removal findings are in [baseline-1.4.md](dev/baseline-1.4.md).
 
 When a measured subtree contains a 2.0 session, its report also includes a `sessions` array with the role, profile ID and context census. The world tests measure the enabled presentation fixture and its disabled counterpart by module ID.
 

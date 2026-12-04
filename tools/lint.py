@@ -6,11 +6,13 @@
 """
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
 from gdtoolkit.formatter import format_code
 from gdtoolkit.linter import DEFAULT_CONFIG, lint_code
+from gdtoolkit.parser import parser as gd_parser
 
 from names import main as check_names
 from project_scripts import ROOT, project_scripts
@@ -46,6 +48,9 @@ def check_file(path: str, config: dict) -> tuple[list[str], bool]:
 
 
 def main() -> int:
+    # gdtoolkit 4.5 hardcodes ~/.cache on Linux, even in a read-only home.
+    if sys.platform.startswith("linux") and os.getenv("XDG_CACHE_HOME"):
+        gd_parser._cache_dirpath = str(Path(os.environ["XDG_CACHE_HOME"]) / "gdtoolkit")
     parser = argparse.ArgumentParser()
     parser.add_argument("--format", nargs="+", metavar="FILE", help="format files in place")
     args = parser.parse_args()

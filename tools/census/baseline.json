@@ -1,0 +1,563 @@
+{
+  "engine": "4.7.2.stable.arch_linux.ed1daf0bf",
+  "frames": 120,
+  "scenes": {
+    "COGITO_3_Lobby": {
+      "autoloads": {
+        "CogitoAudio": 4,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 1,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 56,
+        "_physics_process": 120,
+        "_process": 79,
+        "_shortcut_input": 11,
+        "_unhandled_input": 16
+      },
+      "groups": {
+        "Persist": 37,
+        "Player": 1,
+        "_root_canvas": 19,
+        "_viewports": 2,
+        "_vp_input": 56,
+        "_vp_shortcut_input": 11,
+        "_vp_unhandled_input": 16,
+        "_vp_unhandled_key_input": 3,
+        "_world_environment_": 1,
+        "cogito_element_state": 9,
+        "cogito_save_attribute": 6,
+        "external_inventory": 1,
+        "interactable": 123,
+        "save_object_state": 79
+      },
+      "interactables": {
+        "CogitoButton": 2,
+        "CogitoContainer": 1,
+        "CogitoDoor": 25,
+        "CogitoKeypad": 1,
+        "CogitoObject": 37,
+        "CogitoSittable": 28,
+        "CogitoStaticInteractable": 11,
+        "CogitoSwitch": 12,
+        "CogitoTurnwheel": 1,
+        "CogitoVehicle": 5
+      },
+      "nodes": 3662,
+      "npcs": {},
+      "outgoing_connections": 5085,
+      "persistence": {
+        "persist": 37,
+        "persist_with_save": 37,
+        "save_method": 125,
+        "save_object_state_with_save": 79
+      },
+      "physics": {
+        "areas": 48,
+        "bodies_by_type": {
+          "AnimatableBody3D": 47,
+          "CharacterBody3D": 1,
+          "RigidBody3D": 57,
+          "StaticBody3D": 294
+        },
+        "collision_shapes": 579,
+        "enabled_ray_casts": 1,
+        "enabled_shape_casts": 4,
+        "monitoring_areas": 46,
+        "ray_casts": 2,
+        "shape_casts": 5
+      },
+      "players": {
+        "Player": 683
+      },
+      "save_records": {
+        "attributes": 0,
+        "destroyed": 0,
+        "elements": 7,
+        "nodes": 37,
+        "object_states": 79,
+        "total": 123
+      },
+      "timers": {
+        "nodes": 67,
+        "running": 3
+      },
+      "ui": {
+        "ARCHIVE/Keypad/KeypadUi": 29,
+        "DEMO_HINTS/Hint_01_Welcome/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_02_LampSwitch/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_03_AdvancedSwitch/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_04_Breakroom/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_05_Platform/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_06_AdvancedDoors/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_07_Keypad/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_08_Sittable_Static/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_09_Sittable_Auto/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_10_Sittable_Physics/ReadableComponent/ReadableUi": 16,
+        "DEMO_HINTS/Hint_11_Sittable_Vehicle/ReadableComponent/ReadableUi": 16,
+        "Note_Welcome/ReadableComponent/ReadableUi": 16,
+        "Player/GUI": 525,
+        "Player/GUI/Panel/AspectRatioContainer/Player_HUD": 484,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/ColorRect": 1,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/TextureRect": 1,
+        "UPPER_OFFICE_CEO/WindowedDoor/FrontDoor/DualInteraction/HoldUi": 2,
+        "UPPER_OFFICE_CEO/WindowedDoor/FrontDoor/LockpickInteraction/LockpickUI": 9
+      }
+    },
+    "COGITO_4_Laboratory": {
+      "autoloads": {
+        "CogitoAudio": 1,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 1,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 26,
+        "_physics_process": 123,
+        "_process": 32,
+        "_shortcut_input": 0,
+        "_unhandled_input": 4
+      },
+      "groups": {
+        "Persist": 90,
+        "Player": 1,
+        "_root_canvas": 6,
+        "_viewports": 2,
+        "_vp_input": 26,
+        "_vp_unhandled_input": 4,
+        "_vp_unhandled_key_input": 3,
+        "_world_environment_": 1,
+        "cogito_element_state": 84,
+        "cogito_save_attribute": 23,
+        "external_inventory": 2,
+        "interactable": 99,
+        "lootable_container": 2,
+        "save_object_state": 25,
+        "water_area": 1
+      },
+      "interactables": {
+        "CogitoButton": 9,
+        "CogitoDoor": 1,
+        "CogitoNPC": 2,
+        "CogitoObject": 43,
+        "CogitoProjectile": 27,
+        "CogitoSittable": 1,
+        "CogitoSnapSlot": 1,
+        "CogitoStaticInteractable": 4,
+        "CogitoSwitch": 9,
+        "LootableContainer": 2
+      },
+      "nodes": 6082,
+      "npcs": {
+        "CogitoNPC": 119,
+        "CogitoNPC2": 110
+      },
+      "outgoing_connections": 4230,
+      "persistence": {
+        "persist": 90,
+        "persist_with_save": 72,
+        "save_method": 105,
+        "save_object_state_with_save": 25
+      },
+      "physics": {
+        "areas": 33,
+        "bodies_by_type": {
+          "AnimatableBody3D": 23,
+          "CharacterBody3D": 3,
+          "RigidBody3D": 66,
+          "StaticBody3D": 1218
+        },
+        "collision_shapes": 1429,
+        "enabled_ray_casts": 0,
+        "enabled_shape_casts": 4,
+        "monitoring_areas": 30,
+        "ray_casts": 1,
+        "shape_casts": 5
+      },
+      "players": {
+        "Player": 665
+      },
+      "save_records": {
+        "attributes": 17,
+        "destroyed": 0,
+        "elements": 82,
+        "nodes": 72,
+        "object_states": 25,
+        "total": 196
+      },
+      "timers": {
+        "nodes": 267,
+        "running": 45
+      },
+      "ui": {
+        "Player/GUI": 507,
+        "Player/GUI/Panel/AspectRatioContainer/Player_HUD": 466,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/ColorRect": 1,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/TextureRect": 1
+      }
+    },
+    "COGITO_4_Laboratory_dedicated": {
+      "autoloads": {
+        "CogitoAudio": 1,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 24,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 25,
+        "_physics_process": 120,
+        "_process": 21,
+        "_shortcut_input": 0,
+        "_unhandled_input": 0
+      },
+      "groups": {
+        "CogitoLevelRoot": 1,
+        "Persist": 90,
+        "Player": 1,
+        "_vp_input": 25,
+        "_world_environment_": 1,
+        "cogito_element_state": 84,
+        "cogito_save_attribute": 24,
+        "external_inventory": 2,
+        "interactable": 99,
+        "lootable_container": 2,
+        "save_object_state": 25,
+        "water_area": 1
+      },
+      "interactables": {
+        "CogitoButton": 9,
+        "CogitoDoor": 1,
+        "CogitoNPC": 2,
+        "CogitoObject": 43,
+        "CogitoProjectile": 27,
+        "CogitoSittable": 1,
+        "CogitoSnapSlot": 1,
+        "CogitoStaticInteractable": 4,
+        "CogitoSwitch": 9,
+        "LootableContainer": 2
+      },
+      "network": {
+        "avatars": 1,
+        "live_flights": 0,
+        "registered_entities": 121,
+        "role": "dedicated",
+        "rpc_endpoints_by_script": {
+          "res://addons/cogito/Networking/net_action_stream.gd": 3,
+          "res://addons/cogito/Networking/net_bodies.gd": 4,
+          "res://addons/cogito/Networking/net_carry.gd": 1,
+          "res://addons/cogito/Networking/net_combat_events.gd": 3,
+          "res://addons/cogito/Networking/net_containers.gd": 2,
+          "res://addons/cogito/Networking/net_death.gd": 3,
+          "res://addons/cogito/Networking/net_devices.gd": 2,
+          "res://addons/cogito/Networking/net_elements.gd": 2,
+          "res://addons/cogito/Networking/net_interactions.gd": 3,
+          "res://addons/cogito/Networking/net_inventory.gd": 3,
+          "res://addons/cogito/Networking/net_npc_listeners.gd": 1,
+          "res://addons/cogito/Networking/net_players.gd": 8,
+          "res://addons/cogito/Networking/net_projectiles.gd": 3,
+          "res://addons/cogito/Networking/net_quests.gd": 1,
+          "res://addons/cogito/Networking/net_roster.gd": 2,
+          "res://addons/cogito/Networking/net_session.gd": 7,
+          "res://addons/cogito/Networking/net_travel.gd": 7,
+          "res://addons/cogito/Networking/net_world_state.gd": 3
+        },
+        "sim_declarations_by_class": {
+          "Commit": 320,
+          "Contact": 36,
+          "Input": 3,
+          "Observed": 4,
+          "Scripted": 1294
+        },
+        "wire_id_count": 9,
+        "wire_ids": [
+          "movement.motor.motion",
+          "physics.carry.grip",
+          "combat.equipment.phase",
+          "transport.seat.occupancy",
+          "physics.contact.motion",
+          "physics.contact.impulse",
+          "physics.scripted_motion.displacement",
+          "physics.carry.spring",
+          "movement.legacy_locomotion.state"
+        ]
+      },
+      "nodes": 5427,
+      "npcs": {
+        "CogitoNPC": 114,
+        "CogitoNPC2": 106
+      },
+      "outgoing_connections": 9208,
+      "persistence": {
+        "persist": 90,
+        "persist_with_save": 72,
+        "save_method": 105,
+        "save_object_state_with_save": 25
+      },
+      "physics": {
+        "areas": 34,
+        "bodies_by_type": {
+          "AnimatableBody3D": 23,
+          "CharacterBody3D": 3,
+          "RigidBody3D": 66,
+          "StaticBody3D": 1218
+        },
+        "collision_shapes": 1430,
+        "enabled_ray_casts": 0,
+        "enabled_shape_casts": 4,
+        "monitoring_areas": 31,
+        "ray_casts": 1,
+        "shape_casts": 5
+      },
+      "players": {
+        "Player[29]": 150
+      },
+      "save_records": {
+        "attributes": 17,
+        "destroyed": 0,
+        "elements": 82,
+        "nodes": 72,
+        "object_states": 25,
+        "total": 196
+      },
+      "timers": {
+        "nodes": 239,
+        "running": 37
+      },
+      "ui": {}
+    },
+    "MainMenu": {
+      "autoloads": {
+        "CogitoAudio": 1,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 1,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 58,
+        "_physics_process": 0,
+        "_process": 23,
+        "_shortcut_input": 5,
+        "_unhandled_input": 19
+      },
+      "groups": {
+        "_root_canvas": 6,
+        "_viewports": 5,
+        "_vp_input": 58,
+        "_vp_shortcut_input": 5,
+        "_vp_unhandled_input": 19,
+        "_vp_unhandled_key_input": 5
+      },
+      "interactables": {},
+      "nodes": 486,
+      "npcs": {},
+      "outgoing_connections": 2769,
+      "persistence": {
+        "persist": 0,
+        "persist_with_save": 0,
+        "save_method": 0,
+        "save_object_state_with_save": 0
+      },
+      "physics": {
+        "areas": 0,
+        "bodies_by_type": {},
+        "collision_shapes": 0,
+        "enabled_ray_casts": 0,
+        "enabled_shape_casts": 0,
+        "monitoring_areas": 0,
+        "ray_casts": 0,
+        "shape_casts": 0
+      },
+      "players": {},
+      "save_records": {
+        "attributes": 0,
+        "destroyed": 0,
+        "elements": 0,
+        "nodes": 0,
+        "object_states": 0,
+        "total": 0
+      },
+      "timers": {
+        "nodes": 11,
+        "running": 0
+      },
+      "ui": {
+        ".": 486
+      }
+    },
+    "minimal_player": {
+      "autoloads": {
+        "CogitoAudio": 1,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 1,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 1,
+        "_physics_process": 5,
+        "_process": 10,
+        "_shortcut_input": 0,
+        "_unhandled_input": 4
+      },
+      "groups": {
+        "Player": 1,
+        "_root_canvas": 2,
+        "_viewports": 1,
+        "_vp_input": 1,
+        "_vp_unhandled_input": 4,
+        "_vp_unhandled_key_input": 3
+      },
+      "interactables": {},
+      "nodes": 534,
+      "npcs": {},
+      "outgoing_connections": 2838,
+      "persistence": {
+        "persist": 0,
+        "persist_with_save": 0,
+        "save_method": 2,
+        "save_object_state_with_save": 0
+      },
+      "physics": {
+        "areas": 0,
+        "bodies_by_type": {
+          "CharacterBody3D": 1
+        },
+        "collision_shapes": 2,
+        "enabled_ray_casts": 0,
+        "enabled_shape_casts": 4,
+        "monitoring_areas": 0,
+        "ray_casts": 1,
+        "shape_casts": 5
+      },
+      "players": {
+        "Player": 533
+      },
+      "save_records": {
+        "attributes": 0,
+        "destroyed": 0,
+        "elements": 0,
+        "nodes": 0,
+        "object_states": 0,
+        "total": 0
+      },
+      "timers": {
+        "nodes": 23,
+        "running": 1
+      },
+      "ui": {
+        "Player/GUI": 409,
+        "Player/GUI/Panel/AspectRatioContainer/Player_HUD": 369
+      }
+    },
+    "player_alone": {
+      "autoloads": {
+        "CogitoAudio": 1,
+        "CogitoGameConfig": 1,
+        "CogitoGlobals": 1,
+        "CogitoNet": 1,
+        "CogitoQuestManager": 5,
+        "CogitoSceneManager": 2,
+        "DebugLine": 1,
+        "Framework": 1,
+        "InputHelper": 1,
+        "InputRouter": 1,
+        "MenuTemplateManager": 6
+      },
+      "callbacks": {
+        "_input": 1,
+        "_physics_process": 7,
+        "_process": 13,
+        "_shortcut_input": 0,
+        "_unhandled_input": 4
+      },
+      "groups": {
+        "Player": 1,
+        "_root_canvas": 4,
+        "_viewports": 2,
+        "_vp_input": 1,
+        "_vp_unhandled_input": 4,
+        "_vp_unhandled_key_input": 3,
+        "cogito_element_state": 2,
+        "cogito_save_attribute": 6
+      },
+      "interactables": {},
+      "nodes": 666,
+      "npcs": {},
+      "outgoing_connections": 3454,
+      "persistence": {
+        "persist": 0,
+        "persist_with_save": 0,
+        "save_method": 2,
+        "save_object_state_with_save": 0
+      },
+      "physics": {
+        "areas": 1,
+        "bodies_by_type": {
+          "CharacterBody3D": 1
+        },
+        "collision_shapes": 4,
+        "enabled_ray_casts": 0,
+        "enabled_shape_casts": 4,
+        "monitoring_areas": 1,
+        "ray_casts": 1,
+        "shape_casts": 5
+      },
+      "players": {
+        "Player": 665
+      },
+      "save_records": {
+        "attributes": 0,
+        "destroyed": 0,
+        "elements": 0,
+        "nodes": 0,
+        "object_states": 0,
+        "total": 0
+      },
+      "timers": {
+        "nodes": 37,
+        "running": 1
+      },
+      "ui": {
+        "Player/GUI": 507,
+        "Player/GUI/Panel/AspectRatioContainer/Player_HUD": 466,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/ColorRect": 1,
+        "Player/LightMeterAttribute/SubViewport/LightDetection/TextureRect": 1
+      }
+    }
+  }
+}

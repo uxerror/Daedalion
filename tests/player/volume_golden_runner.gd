@@ -41,5 +41,15 @@ func _run() -> void:
 		var rows := await _record(lane)
 		var digest := (rows + fingerprint).sha256_text()
 		print("VOLUME GOLDEN ", lane, " ", digest)
-		success = success and not rows.is_empty() and digest == EXPECTED[lane]
+		if rows.is_empty() or digest != EXPECTED[lane]:
+			printerr(
+				"GOLDEN MISMATCH route=",
+				lane,
+				" fingerprint=sha256(rows+motion/save hashes)",
+				" expected=",
+				EXPECTED[lane],
+				" actual=",
+				digest
+			)
+			success = false
 	get_tree().quit(0 if success else 1)

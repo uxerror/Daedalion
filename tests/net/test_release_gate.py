@@ -1,5 +1,11 @@
 from collections import OrderedDict
 import copy
+import contextlib
+import io
+import json
+from pathlib import Path
+import tempfile
+from unittest.mock import patch
 import unittest
 
 from tools import release_gate as gate
@@ -29,6 +35,7 @@ class QualificationTest(unittest.TestCase):
         row["clients"][0]["down_Bps"] += .25
         failures = [g for g in gate.audit(report) if not g["pass"]]
         self.assertEqual([(g["gate"], g["margin"]) for g in failures], [("P1 downstream", -.25)])
+        self.assertEqual((failures[0]["role"], failures[0]["phase"]), ("owner/P1", "organic"))
         del row["clients"][0]["link_ms"]
         self.assertFalse(all(g["pass"] for g in gate.audit(report)))
 
@@ -55,3 +62,53 @@ class QualificationTest(unittest.TestCase):
         self.assertEqual(len([c for c in cells if c.part == "matrix"]), 24)
         self.assertEqual({c.route for c in cells if c.forced}, {"steady", *gate.LOADS})
         self.assertEqual(len({c.key for c in cells}), len(cells))
+
+    def test_exact_behavior_selection(self):
+        config = {"parts": gate.PARTS, "players": [1], "rtts": [16, 150]}
+        key = "behavior/flick/COGITO_4_Laboratory/1/150/listen-client/False"
+        self.assertEqual([c.key for c in gate.plan(dict(config, selection=[key]))], [key])
+        for bad in ([], ["flick"], [key, "unknown"]):
+            with self.assertRaises(ValueError):
+                gate.plan(dict(config, selection=bad))
+
+    def test_manifest_options_partial_verdict_and_resume(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            selected = root / "cells.txt"
+            first, second = [gate.Cell("behavior", name).key for name in ("menus", "ns7")]
+            selected.write_text(second + "\n")
+            path = root / "reports" / "partial.json"
+            args = ["--cell", first, "--cell", first, "--cells-from", str(selected),
+                    "--report", str(path), "--jobs", "1"]
+            with (patch.object(gate.mp, "ROOT", root),
+                  patch.object(gate.os, "sched_getaffinity", return_value=set(range(8))),
+                  patch.object(gate.os, "sched_setaffinity"),
+                  patch.object(gate.subprocess, "check_output", return_value="engine-build"),
+                  patch.object(gate, "fingerprint", return_value="original") as digest,
+                  patch.object(gate, "execute", return_value={"rc": 0}) as execute,
+                  contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO())):
+                self.assertEqual(gate.main(args), 0)
+                data = json.loads(path.read_text())
+                self.assertTrue(data["pass"])
+                self.assertFalse(data["full_enet_matrix_passed"])
+                self.assertEqual(set(data["cells"]), {first, second})
+                self.assertEqual(gate.main([*args, "--resume"]), 0)
+                self.assertEqual(execute.call_count, 2)
+                digest.return_value = "new motor"
+                with self.assertRaises(SystemExit):
+                    gate.main([*args, "--resume"])
+                self.assertEqual(execute.call_count, 2)
+
+    def test_fingerprint_covers_runtime_and_capture_inputs(self):
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            for name in ("project.godot", "default_bus_layout.tres", "export_presets.cfg"):
+                (root / name).touch()
+            for name in ("addons/daedalion/motor.gd", "tests/gui.json", "addons/data.res",
+                         "addons/motor.gd.uid", "addons/texture.png.import"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(b"before")
+                before = gate.fingerprint(root)
+                path.write_bytes(b"after")
+                self.assertNotEqual(before, gate.fingerprint(root), name)
