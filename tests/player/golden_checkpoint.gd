@@ -39,7 +39,16 @@ func observe(lane: String, tick: int, actor: CogitoPlayerAdvanced) -> bool:
 			state
 		)
 		state.direction = MotorStepRule.air_heading(state.direction, state.body_basis, cmd.move)
-		state.current_speed = LegacyGroundRule.speed(state.mode, state, profile, DT)
+		state.current_speed = GroundMovementRule.speed(
+			state.mode,
+			state,
+			profile.walking_speed,
+			profile.sprinting_speed,
+			profile.crouching_speed,
+			profile.can_bunnyhop,
+			profile.lerp_speed,
+			DT
+		)
 	elif state.mode == MotorState.Mode.SLIDING:
 		state.slide_remaining -= DT
 		state.direction = MotorStepRule.heading(state.body_basis, state.slide_vector)

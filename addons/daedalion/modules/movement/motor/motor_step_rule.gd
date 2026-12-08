@@ -4,8 +4,6 @@ extends RefCounted
 ## Keep the requested solver velocity across stair queries. A successful stair can
 ## damp the momentum carried into the following tick without changing that request.
 
-enum Landing { NONE, LAND, HARD }
-
 
 ## Fill only the three motion outputs. Input and output may be the same scratch record.
 static func request_motion(
@@ -45,7 +43,8 @@ static func finish_air(
 	sprint: bool,
 	sprint_speed: float,
 	dt: float,
-	out_state: MotorState
+	out_state: MotorState,
+	bunny_hop_enabled := true
 ) -> void:
 	var momentum := state.main_velocity
 	if ceiling:
@@ -55,7 +54,8 @@ static func finish_air(
 	var air_sprint := state.was_sprinting and sprint
 	out_state.was_sprinting = air_sprint
 	out_state.is_sprinting_in_airborne = air_sprint
-	out_state.bunny_hop_speed = state.bunny_hop_speed if air_sprint else sprint_speed
+	if bunny_hop_enabled:
+		out_state.bunny_hop_speed = state.bunny_hop_speed if air_sprint else sprint_speed
 
 
 static func air_heading(previous: Vector3, body_basis: Basis, axes: Vector2) -> Vector3:
@@ -68,14 +68,6 @@ static func heading(body_basis: Basis, axes: Vector2) -> Vector3:
 
 static func approach(value: float, target: float, dt: float, rate: float) -> float:
 	return lerpf(value, target, dt * rate)
-
-
-static func landing(vertical_speed: float, roll_limit: float, landing_limit: float) -> Landing:
-	if vertical_speed <= roll_limit:
-		return Landing.HARD
-	if vertical_speed <= landing_limit:
-		return Landing.LAND
-	return Landing.NONE
 
 
 ## Steering in a gravity plane preserves momentum along its normal.

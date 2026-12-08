@@ -19,11 +19,10 @@ var _areas := PhysicsShapeQueryParameters3D.new()
 var _head := PhysicsShapeQueryParameters3D.new()
 var _standing: RID
 var _crouching: RID
-var _clearance := PhysicsShapeQueryParameters3D.new()
-var _cast_offset: Transform3D
-var _cast_motion: Vector3
+var _clearance := PostureClearanceProbe.new()
 var _params := PhysicsTestMotionParameters3D.new()
 var _hit := PhysicsTestMotionResult3D.new()
+var _stair_probe: StairSweepProbe
 var _mask: int
 var _margin: float
 var _snap: float
@@ -93,6 +92,8 @@ class Contact:
 ## A replica with collisions disabled can supply the original movement mask explicitly.
 func _init(actor: CogitoPlayerAdvanced, authored_mask := -1, live_cast := false) -> void:
 	_actor = actor
+	if actor._has_stairs:
+		_stair_probe = StairSweepProbe.new(_params, _hit)
 	_live_cast = live_cast
 	var authored := actor.ledge_climbing_shapecast
 	_ledge_local = authored.transform
@@ -124,11 +125,11 @@ func _init(actor: CogitoPlayerAdvanced, authored_mask := -1, live_cast := false)
 	_standing = _body(world.space, actor.standing_collision_shape)
 	_crouching = _body(world.space, actor.crouching_collision_shape)
 	var cast := actor.crouch_shapecast
-	_clearance.shape = cast.shape
-	_clearance.margin = cast.margin
-	_clearance.collision_mask = cast.collision_mask
-	_cast_offset = cast.transform
-	_cast_motion = cast.target_position
+	_clearance.query.shape = cast.shape
+	_clearance.query.margin = cast.margin
+	_clearance.query.collision_mask = cast.collision_mask
+	_clearance.offset = cast.transform
+	_clearance.sweep = cast.target_position
 	_margin = actor.safe_margin
 	_snap = actor.floor_snap_length
 	_floor_cos = cos(actor.floor_max_angle + 0.00001)
@@ -185,7 +186,7 @@ func set_exclusions(bodies: Array[RID]) -> void:
 	for rid in bodies:
 		_ledge.add_exception_rid(rid)
 	_params.exclude_bodies = bodies
-	_clearance.exclude = bodies
+	_clearance.query.exclude = bodies
 	_areas.exclude = bodies
 	_head.exclude = bodies
 
@@ -366,12 +367,7 @@ func _room_bounds(hull: CollisionShape3D, room_from_world: Transform3D) -> AABB:
 
 
 func blocked(pose: Transform3D) -> bool:
-	_clearance.transform = pose * _cast_offset
-	_clearance.motion = Vector3.ZERO
-	if not _space.intersect_shape(_clearance, 1).is_empty():
-		return true
-	_clearance.motion = _clearance.transform.basis * _cast_motion
-	return _space.cast_motion(_clearance)[0] < 1.0
+	return _clearance.blocked(_space, pose)
 
 
 func _sweep(body: RID, pose: Transform3D, motion: Vector3, recovery := false) -> bool:
@@ -392,20 +388,7 @@ func _step_probe(
 	profile: LegacyLocomotionSettings,
 	result: Contact
 ) -> bool:
-	if up:
-		if _sweep(body, pose, height) and _hit.get_collision_normal().y < 0:
-			return false
-		pose.origin += height
-	if _sweep(body, pose, forward, not up):
-		var wall := _hit.get_collision_normal()
-		if not up and not is_zero_approx(wall.y):
-			return false
-		pose.origin += wall * profile.wall_margin
-		forward = forward.slide(wall)
-		if _sweep(body, pose, forward, not up):
-			return false
-	pose.origin += forward
-	if not _sweep(body, pose, -height, not up):
+	if not _stair_probe.reach(body, pose, forward, height, up, profile.wall_margin):
 		return false
 	var normal := _hit.get_collision_normal()
 	var hull := (
@@ -422,13 +405,14 @@ func _step_probe(
 			var frame := proxy.pose * PhysicsServer3D.body_get_shape_transform(proxy.rid, index)
 			top = frame * (Vector3.UP * (proxy.shapes[index] as BoxShape3D).size.y * 0.5)
 			top_up = frame.basis.y.normalized()
-	var rise := contact_rise(
+	var rise := StairSurfaceProbe.contact_rise(
 		_hit,
 		hull,
-		pose.origin.y - height.y,
+		_params.from.origin.y - height.y,
 		height.y,
 		profile.step_max_slope_degree,
-		forward.y > 0,
+		_stair_probe.forward.y > 0,
+		_hit.get_collider() != null and _hit.get_collider().has_meta(&"cogito_walkable_box_top"),
 		top,
 		top_up
 	)
@@ -591,7 +575,10 @@ func solve(
 	PhysicsServer3D.body_set_collision_mask(body, _mask)
 	_carry(body, state, result)
 	_params.margin = 0.001  # PhysicsTestMotionParameters3D default used for Advanced's steps.
-	if state.mode not in [MODE.LADDER_CLIMBING, MODE.SWIMMING, MODE.LEDGE_CLIMBING]:
+	if (
+		profile.stairs_enabled
+		and state.mode not in [MODE.LADDER_CLIMBING, MODE.SWIMMING, MODE.LEDGE_CLIMBING]
+	):
 		_stairs(body, state, profile, dt, result)
 	var prop_contact := false
 	if result.stair.y < 0 and _sweep(body, result.pose, Vector3.DOWN * _snap, true):
@@ -691,40 +678,5 @@ func solve(
 	PhysicsServer3D.body_set_collision_mask(body, 0)
 	return result
 
-
 ## At the shallow lip Jolt can return the rounded box edge rather than its top face.
 ## Use the declared box top only within the height of this tested step.
-static func contact_rise(
-	hit: PhysicsTestMotionResult3D,
-	player_hull: CollisionShape3D,
-	origin_y: float,
-	height: float,
-	max_slope: float,
-	rising: bool,
-	query_top := Vector3.INF,
-	query_up := Vector3.UP
-) -> float:
-	var normal := hit.get_collision_normal()
-	var climb := StairStepRule.rise(normal, hit.get_remainder(), max_slope)
-	var body := hit.get_collider() as CollisionObject3D
-	var flat_top := body != null and body.has_meta(&"cogito_walkable_box_top")
-	if rising and (body is RigidBody3D or flat_top):
-		# A jump clears a prop with its vertical velocity. An air stair here can
-		# add a whole STEP_HEIGHT at a barrel rim and change which side lands.
-		return NAN
-	if not flat_top or not is_nan(climb) or normal.y <= 0 or not player_hull.shape is BoxShape3D:
-		return climb
-	var owner_id := body.shape_find_owner(hit.get_collider_shape())
-	var hull := body.shape_owner_get_owner(owner_id) as CollisionShape3D
-	if hull and hull.shape is BoxShape3D:
-		var up := query_up
-		var top := query_top
-		if not top.is_finite():
-			up = hull.global_basis.y.normalized()
-			top = hull.to_global(Vector3.UP * (hull.shape as BoxShape3D).size.y * 0.5)
-		var half_height := (player_hull.shape as BoxShape3D).size.y * 0.5
-		var feet_y := origin_y + player_hull.position.y - half_height
-		var lift := top.y - feet_y
-		if up.angle_to(Vector3.UP) <= deg_to_rad(max_slope) and lift > 0 and lift <= height:
-			climb = lift
-	return climb

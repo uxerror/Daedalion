@@ -208,9 +208,17 @@ func test_seat_result_allows_immediate_exit_with_delayed_owner_poses() -> void:
 			seated.append(replica.actor.is_sitting)
 			if replies.size() == 1 and reply.ok:
 				if _actor(_b).authority_movement:
-					assert_bool(replica.latest_owner_baseline().state.is_sitting).is_true()
+					(
+						assert_bool(
+							MotorMotionRecord.state(replica.latest_owner_baseline()).is_sitting
+						)
+						. is_true()
+					)
 				else:
-					assert_object(replica.latest_owner_baseline().state).is_null()
+					(
+						assert_object(MotorMotionRecord.state(replica.latest_owner_baseline()))
+						. is_null()
+					)
 				api.submit(component, &"interact")
 	)
 	_network[3].configure(1, 1, {"delay_ms": 150})

@@ -114,3 +114,33 @@ func test_constraints_use_semantic_precedence_and_zero_major_caret() -> void:
 	assert_bool(ProfileFormat.accepts("1.2.3+build", "=1.2.3")).is_true()
 	assert_bool(ProfileFormat.accepts("1.2.3-01", "*")).is_false()
 	assert_bool(ProfileFormat.valid_constraint("~bad")).is_false()
+
+
+func test_inherited_patch_with_shared_simulation_consumer_and_unknown_key() -> void:
+	var profile := _base()
+	var manifests := _catalog(profile)
+	var stock := ModuleEntry.new()
+	stock.module_id = "inventory.stock"
+	profile.modules.append(stock)
+	var owner := manifests[stock.module_id]
+	owner.settings_type = manifests[MOTOR].settings_type
+	owner.settings_schema = manifests[MOTOR].settings_schema.duplicate()
+	owner.settings_schema.camera_bob = "simulation"
+	var base := ArchetypeEntry.new()
+	base.archetype_id = "base"
+	base.fragments = [MOTOR]
+	base.settings_patch.camera_bob = false
+	var child := ArchetypeEntry.new()
+	child.archetype_id = "runner"
+	child.base_id = base.archetype_id
+	child.fragments = [stock.module_id]
+	profile.archetypes.assign([base, child])
+	var initial := ProfileCompiler.compile_catalog(profile, manifests)
+	base.settings_patch.camera_bob = true
+	var shared := ProfileCompiler.compile_catalog(profile, manifests)
+	base.settings_patch.project_key = "custom"
+	var unknown := ProfileCompiler.compile_catalog(profile, manifests)
+	for layout in [initial, shared, unknown]:
+		assert_bool(layout.is_valid()).is_true()
+	assert_str(shared.admission_digest()).is_not_equal(initial.admission_digest())
+	assert_str(unknown.admission_digest()).is_not_equal(shared.admission_digest())

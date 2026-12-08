@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+
+[resource]
+script = ExtResource("main")
+id = "physics.carry"
+roles = PackedStringArray("offline_authority", "predicting_owner", "server")
+checkpoint_records = {"physics.carry.spring": {"wire": 8, "version": 1, "kind": "member", "codec": "res://addons/daedalion/modules/physics/carry/carry_spring_record.gd", "min_bytes": 50, "max_bytes": 50}, "physics.carry.grip": {"wire": 2, "version": 1, "kind": "member", "codec": "res://addons/daedalion/core/checkpoint/checkpoint_member_codec.gd", "min_bytes": 1, "max_bytes": 4096}}

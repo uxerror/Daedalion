@@ -8,8 +8,36 @@
 script = ExtResource("entry")
 module_id = "movement.legacy_locomotion"
 
+[sub_resource type="Resource" id="Posture"]
+script = ExtResource("entry")
+module_id = "movement.posture"
+
+[sub_resource type="Resource" id="Sprint"]
+script = ExtResource("entry")
+module_id = "movement.sprint"
+
+[sub_resource type="Resource" id="BunnyHop"]
+script = ExtResource("entry")
+module_id = "movement.bunny_hop"
+
+[sub_resource type="Resource" id="Slide"]
+script = ExtResource("entry")
+module_id = "movement.slide"
+
+[sub_resource type="Resource" id="Stairs"]
+script = ExtResource("entry")
+module_id = "movement.stairs"
+
+[sub_resource type="Resource" id="Landing"]
+script = ExtResource("entry")
+module_id = "movement.landing"
+
+[sub_resource type="Resource" id="Stamina"]
+script = ExtResource("entry")
+module_id = "movement.stamina"
+
 [resource]
 script = ExtResource("profile")
 id = "demo_actor"
 module_roots = PackedStringArray("res://addons/daedalion/demo/modules")
-modules = [SubResource("Input")]
+modules = [SubResource("Stamina"), SubResource("Landing"), SubResource("Stairs"), SubResource("Slide"), SubResource("BunnyHop"), SubResource("Sprint"), SubResource("Posture"), SubResource("Input")]

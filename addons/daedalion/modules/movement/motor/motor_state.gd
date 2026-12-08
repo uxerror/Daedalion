@@ -188,3 +188,4 @@ func copy_from(source: MotorState) -> void:
 	regen_remaining = source.regen_remaining
 	previous_y = source.previous_y
 	swim_depth = 0.0
+	emit_changed()

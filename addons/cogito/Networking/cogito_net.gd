@@ -155,6 +155,9 @@ func _serve_world(
 	intent: String
 ) -> Error:
 	var listen := role == Mode.LISTEN_HOST
+	var layout := _legacy_profile()
+	if not layout.is_valid():
+		return _report(str(layout.diagnostics), ERR_INVALID_DATA)
 	var persistence := Persistence.new()
 	var err := persistence.files.open(config.save_dir, config.world)
 	if err != OK:
@@ -179,7 +182,7 @@ func _serve_world(
 		return _report("Cannot bind %s:%d" % [config.bind, config.port], err)
 	if config.level_residency == "preload_all" or not persistence.files.manifest.is_empty():
 		adapter.peer.refuse_new_connections = true
-	_attach(role, adapter.peer, provider, config, scope, profile)
+	_attach(role, adapter.peer, provider, config, scope, profile, layout)
 	player_world.persistence = persistence
 	persistence.stop_requested.connect(_stop_requested.bind(_session), CONNECT_DEFERRED)
 	persistence.install(player_world)
@@ -282,12 +285,16 @@ func join(address: String, port: int, credentials: Dictionary = {}) -> Error:
 	var profile := provider.load_client(scope, credentials)
 	if profile.is_empty():
 		return _report("Cannot read client identity", ERR_FILE_CANT_READ)
+	var layout := _legacy_profile()
+	if not layout.is_valid():
+		return _report(str(layout.diagnostics), ERR_INVALID_DATA)
 	var adapter := _transport()
 	var err := adapter.open_client(address, port)
-	if err != OK:
-		return _report("Cannot connect to %s:%d" % [address, port], err)
-	_attach(Mode.CLIENT, adapter.peer, provider, config, scope, profile)
-	return OK
+	if err == OK:
+		_attach(Mode.CLIENT, adapter.peer, provider, config, scope, profile, layout)
+	else:
+		_report("Cannot connect to %s:%d" % [address, port], err)
+	return err
 
 
 func _provider() -> Identity:
@@ -298,19 +305,7 @@ func _transport() -> Transport:
 	return transport_factory.call() if transport_factory.is_valid() else Transport.new()
 
 
-func _attach(
-	role: Mode,
-	peer: MultiplayerPeer,
-	provider: Identity,
-	config: Dictionary,
-	scope: String,
-	profile: Dictionary
-) -> void:
-	var api := multiplayer as SceneMultiplayer
-	_previous_peer = api.multiplayer_peer
-	_previous_relay = api.server_relay
-	_mode = role
-	_session = Session.new()
+func _legacy_profile() -> ResolvedProfile:
 	var base := (
 		load(ProjectSettings.get_setting(Framework.PROFILE_SETTING, Framework.DEFAULT_PROFILE))
 		as GameProfile
@@ -321,9 +316,44 @@ func _attach(
 	actor_profile.base_profile = base
 	if base:
 		actor_profile.id = base.id
-	_session.game_profile = (
+		# The demo supplies missing ground owners. An explicit project entry,
+		# including one inherited from a parent, owns its enable flag and tuning.
+		var layer := base
+		var visited: Array[GameProfile] = []
+		var specified := {}
+		while layer and layer not in visited:
+			visited.append(layer)
+			for entry in layer.modules:
+				if entry:
+					specified[entry.module_id] = true
+			layer = layer.base_profile
+		actor_profile.modules = actor_profile.modules.filter(
+			func(entry: ModuleEntry) -> bool:
+				return (
+					entry.module_id == "movement.legacy_locomotion"
+					or not specified.has(entry.module_id)
+				)
+		)
+	return (
 		ProfileCompiler.compile(actor_profile) if base else Framework.resolved_profile().snapshot()
 	)
+
+
+func _attach(
+	role: Mode,
+	peer: MultiplayerPeer,
+	provider: Identity,
+	config: Dictionary,
+	scope: String,
+	profile: Dictionary,
+	layout: ResolvedProfile
+) -> void:
+	var api := multiplayer as SceneMultiplayer
+	_previous_peer = api.multiplayer_peer
+	_previous_relay = api.server_relay
+	_mode = role
+	_session = Session.new()
+	_session.game_profile = layout
 	_session.name = "Session"
 	_session.process_mode = Node.PROCESS_MODE_ALWAYS
 	_session.identity = provider

@@ -43,7 +43,8 @@ func test_turning_carrier_replays_spring_from_common_checkpoint_without_repeatin
 		var handle: int = prop.get_meta(&"cogito_contact").key
 		assert_bool(block.records.has(Vector2i(handle, Grip.WIRE))).is_true()
 		var delta := (
-			block.state.transform.origin - _owner.prediction.post_at(block.ack).transform.origin
+			MotorMotionRecord.state(block).transform.origin
+			- _owner.prediction.post_at(block.ack).transform.origin
 		)
 		assert_float(delta.length()).is_between(0.28, 0.32)
 		var expected := _independent_body(block, handle, component)

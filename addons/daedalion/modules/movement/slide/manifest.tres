@@ -1,0 +1,47 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/modules/movement/slide/slide_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Capability"]
+script = ExtResource("cap")
+id = "movement.slide.state"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Posture"]
+script = ExtResource("cap")
+id = "movement.posture.clearance"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Sprint"]
+script = ExtResource("cap")
+id = "movement.sprint.intent"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.slide"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+depends = {"movement.motor": "^1.0.0", "movement.posture": "^1.0.0", "movement.sprint": "^1.0.0"}
+requires = [SubResource("Motor"), SubResource("Posture"), SubResource("Sprint")]
+provides = [SubResource("Capability")]
+simulation = {"movement.slide.state": "Input"}
+settings_type = SubResource("Settings")
+settings_schema = {"slide_duration": "simulation", "sliding_speed": "simulation", "slide_jump_mod": "simulation"}
+factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/slide/slide_ability.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/slide/slide_ability.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/slide/slide_ability.gd")}
+phases = PackedStringArray("mode", "contacts")
+order = PackedStringArray("movement.bunny_hop", "movement.landing")
+checkpoint_records = {"movement.slide.state": {"wire": 13, "version": 1, "kind": "value", "codec": "res://addons/daedalion/modules/movement/slide/slide_record.gd", "min_bytes": 17, "max_bytes": 17}}

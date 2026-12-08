@@ -115,44 +115,42 @@ func collect(manifest: ModuleManifest) -> void:
 		_result.wire_schemas[id] = manifest.wire_schemas[id]
 		_wire_origins[id] = manifest.id
 
-	for id in manifest.checkpoint_wires:
-		var wire := manifest.checkpoint_wires[id]
-		var version := manifest.wire_schemas.get(id, 0) as int
+	_collect_checkpoint_records(manifest)
+
+
+func _collect_checkpoint_records(manifest: ModuleManifest) -> void:
+	if manifest.checkpoint_records.is_empty():
+		return
+	var codecs := ResourceScriptIndex.new(&"CheckpointRecordCodec")
+	for id in manifest.checkpoint_records:
+		var declaration := manifest.checkpoint_records[id]
+		var wire: int = declaration.get("wire", 0)
+		var version: int = declaration.get("version", 0)
+		var kind: String = declaration.get("kind", "")
+		var minimum: int = declaration.get("min_bytes", 0)
+		var maximum: int = declaration.get("max_bytes", 0)
 		if (
-			wire < 1
+			not ProfileFormat.contract(id)
+			or _result.wire_schemas.has(id)
+			or wire < 1
 			or wire > 255
+			or _result.checkpoint_schema.has(wire)
 			or version < 1
 			or version > 255
-			or _result.checkpoint_schema.has(wire)
+			or kind not in ["member", "value"]
+			or minimum < 1
+			or maximum < minimum
+			or maximum > OwnerCheckpointCodec.MAX_PAYLOAD
+			or not codecs.contains_script(declaration.get("codec", ""))
 		):
-			_result.reject(
-				"checkpoint_wire",
-				manifest.id,
-				"checkpoint_wires",
-				"Assign a distinct u8 wire and a version to " + id
-			)
+			_result.reject("checkpoint_owner", manifest.id, "checkpoint_records", id)
 			continue
-		_result.checkpoint_schema[wire] = {
-			"id": id,
-			"module": manifest.id,
-			"version": version,
-			"codec": manifest.checkpoint_codec if id == manifest.checkpoint_record else ""
-		}
-	if (
-		not manifest.checkpoint_record.is_empty()
-		and (
-			not manifest.checkpoint_wires.has(manifest.checkpoint_record)
-			or not ResourceScriptIndex.new(&"CheckpointRecordCodec").contains_script(
-				manifest.checkpoint_codec
-			)
-		)
-	):
-		_result.reject(
-			"checkpoint_owner",
-			manifest.id,
-			"checkpoint_record",
-			"Declare a wire and a record codec for " + manifest.checkpoint_record
-		)
+		var row := declaration.duplicate()
+		row.id = id
+		row.module = manifest.id
+		_result.checkpoint_schema[wire] = row
+		_result.wire_schemas[id] = version
+		_wire_origins[id] = manifest.id
 
 
 func _collect_factories(manifest: ModuleManifest, role: String, paths: PackedStringArray) -> void:
@@ -327,7 +325,7 @@ func _require(id: String, cap: ModuleCapability) -> void:
 			)
 
 
-func digest(settings: Dictionary) -> String:
+func digest(settings: Dictionary, archetypes: Dictionary) -> String:
 	var actions := {}
 	for id in _result.action_schema:
 		if _action_origins[id] in settings:
@@ -360,7 +358,7 @@ func digest(settings: Dictionary) -> String:
 		"wire": wire,
 		"capabilities": capabilities,
 		"providers": providers,
-		"archetypes": _result.archetype_catalog,
+		"archetypes": archetypes,
 		"content_revision": _result.content_revision,
 		"world_defaults": _result.world_defaults,
 		"collision_rules": _result.collision_rules,

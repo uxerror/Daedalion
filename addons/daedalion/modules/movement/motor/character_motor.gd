@@ -7,7 +7,9 @@ signal sampled(command: ActorCommand)
 signal presented(pose: Transform3D, eye: Transform3D)
 
 var body: CharacterBody3D
+var standing_hull: CollisionShape3D
 var active_shape: CollisionShape3D
+var archetype_id: String
 var settings := MotorSettings.new()
 var state := MotorState.new()
 var source: ActorCommandSource
@@ -24,6 +26,20 @@ var simulation_eye: Transform3D:
 		)
 		return body.global_transform * Transform3D(aim, Vector3.UP * settings.eye_height)
 var commit_count := 0
+
+## Bound by the admitted stamina provider for this actor or private replay body.
+var stamina_budget: Callable
+var jump_affordable: Callable
+var took_off := false
+var abilities: Array[MotorAbility] = []
+var prior_mode: MotorState.Mode
+var intent_speed: float
+var intent_axes: Vector2
+var intent_jump: float
+var command: ActorCommand:
+	get:
+		return _command
+var ability_phases: Dictionary[StringName, Array]
 
 var _command: ActorCommand
 var _last_sequence := -1
@@ -45,8 +61,10 @@ var _tick := 0
 
 func bind_context(entity: EntityContext, _role: String) -> void:
 	var profile := entity.session.profile
-	for key: String in profile.resolved_settings["movement.motor"]:
-		settings.set(key, profile.resolved_settings["movement.motor"][key])
+	archetype_id = entity.archetype_id
+	var tuning := profile.actor_settings(&"movement.motor", archetype_id)
+	for key: String in tuning:
+		settings.set(key, tuning[key])
 	_chart = entity.chart
 	if _chart:
 		_air_state = _chart.get_node("Root/locomotion/air")
@@ -58,6 +76,7 @@ func bind_context(entity: EntityContext, _role: String) -> void:
 	body.collision_mask = settings.collision_mask
 	add_child(body)
 	active_shape = CollisionShape3D.new()
+	standing_hull = active_shape
 	var hull := CapsuleShape3D.new()
 	hull.radius = settings.standing_radius
 	hull.height = settings.standing_height
@@ -74,15 +93,23 @@ func bind_body(
 ) -> void:
 	body = actor
 	active_shape = hull
+	standing_hull = hull
 	settings = tuning.duplicate(true) as MotorSettings
 	_jump_wire = layout.action_wires[&"movement_jump"]
 	_source_actor = actor
+
+
+func _run_abilities(phase: StringName, dt: float) -> void:
+	if ability_phases.has(phase):
+		for handler: Callable in ability_phases[phase]:
+			handler.call(_tick, dt)
 
 
 func tick(command: ActorCommand, dt: float) -> void:
 	_begin(command, body.global_transform)
 	_advance(dt)
 	tick_commit(_tick, dt)
+	_run_abilities(&"commit", dt)
 	tick_present(_tick, dt)
 
 
@@ -102,6 +129,7 @@ func replay_tick(
 		return false
 	if _extension_mode == MotorState.Mode.UNDEFINED:
 		state.transform = query_from_local.affine_inverse() * _pose
+	_run_abilities(&"commit", dt)
 	commit_replay_post(post, state)
 	return true
 
@@ -115,11 +143,15 @@ func commit_replay_post(post: MotorState, resolved: MotorState) -> void:
 func _advance(dt: float) -> bool:
 	_tick += 1
 	tick_probes(_tick, dt)
+	_run_abilities(&"probes", dt)
 	if _rejected:
 		return false
 	tick_mode(_tick, dt)
+	_run_abilities(&"mode", dt)
 	tick_integrate(_tick, dt)
+	_run_abilities(&"integrate", dt)
 	tick_contacts(_tick, dt)
+	_run_abilities(&"contacts", dt)
 	return not _rejected
 
 
@@ -145,6 +177,11 @@ func _begin(command: ActorCommand, origin: Transform3D) -> void:
 	_fresh = command.sequence > _last_sequence
 	_last_sequence = maxi(_last_sequence, command.sequence)
 	_command = command
+	prior_mode = state.mode
+	took_off = false
+	intent_axes = command.move
+	intent_speed = settings.walking_speed
+	intent_jump = settings.jump_velocity
 	_committed = false
 	_rejected = false
 	_pose = origin
@@ -158,7 +195,11 @@ func tick_probes(_at: int, dt: float) -> void:
 		return
 	if not _committed:
 		state.on_floor = (
-			body.test_move(_pose, Vector3.DOWN * 0.01, _contact)
+			not (
+				prior_mode in [MotorState.Mode.JUMPING, MotorState.Mode.AIR_CONTROL]
+				and state.main_velocity.y > 0
+			)
+			and body.test_move(_pose, Vector3.DOWN * 0.01, _contact)
 			and _contact.get_normal().dot(Vector3.UP) >= cos(body.floor_max_angle)
 		)
 
@@ -174,6 +215,8 @@ func tick_mode(_at: int, dt: float) -> void:
 		_prepared = extension.prepare_standing(state, _command, dt)
 		if _prepared:
 			return
+	if prior_mode == MotorState.Mode.ROLLING:
+		return
 	state.mode = MotorState.Mode.AIR_CONTROL
 	if state.on_floor:
 		state.mode = (
@@ -183,6 +226,7 @@ func tick_mode(_at: int, dt: float) -> void:
 		state.on_floor
 		and _command.has_control
 		and (_command.is_held(_jump_wire) or (_fresh and _jump_wire in _command.edges))
+		and (not jump_affordable.is_valid() or jump_affordable.call())
 	):
 		state.mode = MotorState.Mode.JUMPING
 
@@ -208,15 +252,18 @@ func _prepare_standing(dt: float) -> void:
 	state.input_direction = _command.move
 	state.body_basis = Basis(Vector3.UP, _command.yaw)
 	state.direction = (
-		MotorStepRule.heading(state.body_basis, _command.move)
+		MotorStepRule.heading(state.body_basis, intent_axes)
 		if state.on_floor
-		else MotorStepRule.air_heading(state.direction, state.body_basis, _command.move)
+		else MotorStepRule.air_heading(state.direction, state.body_basis, intent_axes)
 	)
-	state.current_speed = settings.walking_speed
+	state.current_speed = intent_speed
 	state.current_lerp_speed = settings.lerp_speed if state.on_floor else settings.air_lerp_speed
 	state.speed_multiplier = 1.0
 	if state.mode == MotorState.Mode.JUMPING:
-		state.main_velocity.y = JumpRule.velocity(false, settings.jump_velocity, 0)
+		took_off = true
+		state.was_jumping = true
+		state.jumped_from_crouch = state.posture == MotorState.Posture.CROUCHING
+		state.main_velocity.y = intent_jump
 		state.main_velocity += MotorStepRule.platform_takeoff(
 			state.support_velocity, settings.platform_on_leave
 		)
@@ -238,6 +285,10 @@ func tick_contacts(_at: int, dt: float) -> void:
 	if state.on_floor and state.mode != MotorState.Mode.JUMPING:
 		motion += state.support_velocity * dt
 	state.on_floor = false
+	state.floor_normal = Vector3.ZERO
+	state.on_wall = false
+	state.wall_normal = Vector3.ZERO
+	state.on_ceiling = false
 	state.support_velocity = Vector3.ZERO
 	for sweep in body.max_slides:
 		if motion.is_zero_approx():
@@ -247,12 +298,20 @@ func tick_contacts(_at: int, dt: float) -> void:
 			break
 		_pose.origin += _contact.get_travel()
 		var normal := _contact.get_normal()
-		if normal.dot(Vector3.UP) >= cos(body.floor_max_angle):
+		var slope := normal.dot(Vector3.UP)
+		if slope >= cos(body.floor_max_angle):
 			state.on_floor = true
 			state.floor_normal = normal
 			state.support_velocity = _contact.get_collider_velocity()
+		elif slope <= -cos(body.floor_max_angle):
+			state.on_ceiling = true
+		else:
+			state.on_wall = true
+			state.wall_normal = normal
 		state.main_velocity = state.main_velocity.slide(normal)
 		motion = _contact.get_remainder().slide(normal)
+	if state.on_floor and state.mode in [MotorState.Mode.AIR_CONTROL, MotorState.Mode.JUMPING]:
+		state.mode = MotorState.Mode.IDLE
 	state.velocity = state.main_velocity
 
 

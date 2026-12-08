@@ -12,8 +12,8 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	_driver.walking = true
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	var block := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(prediction.baseline)
 	)
 	var command := ActorCommand.new()
 	command.move = Vector2.UP
@@ -25,8 +25,8 @@ func test_steady_walk_twelve_command_replay_and_authority_allocations() -> void:
 	var live := _serial() - serial - 1
 	# Preserve twelve unacknowledged commands and force a restore on their preceding post.
 	block.ack = prediction.newest
-	block.state = prediction.state.duplicate()
-	block.state.transform.origin.x += 0.05
+	MotorMotionRecord.capture(block, prediction.state.duplicate())
+	MotorMotionRecord.state(block).transform.origin.x += 0.05
 	for i in 12:
 		command.sequence += 1
 		prediction.live(command)

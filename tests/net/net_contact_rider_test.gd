@@ -38,7 +38,11 @@ func test_owner_and_authority_keep_rider_on_moving_contact_stack(
 		await _ticks(1)
 		assert_bool(prediction.active).is_true()
 		var block := prediction.queued
-		if block and block.state and block.state.support_key == key:
+		if (
+			block
+			and MotorMotionRecord.state(block)
+			and MotorMotionRecord.state(block).support_key == key
+		):
 			var error := _rider_error(block, Vector2i(key, Avatar.ContactSet.WIRE))
 			if error >= 0:
 				errors.append(error)
@@ -71,7 +75,11 @@ func test_owner_and_authority_keep_rider_on_moving_contact_stack(
 ## Compare independently decoded historical poses at the acknowledged command.
 func _rider_error(block: OwnerCheckpointSnapshot, record: Vector2i) -> float:
 	var post := _owner.prediction.post_at(block.ack)
-	if not post or not block.state or block.state.support_key != record.x:
+	if (
+		not post
+		or not MotorMotionRecord.state(block)
+		or MotorMotionRecord.state(block).support_key != record.x
+	):
 		return -1
 	var rows: Dictionary = _owner.contact_set._posts.get(block.ack, {})
 	assert_bool(rows.has(record)).is_true()
@@ -80,9 +88,10 @@ func _rider_error(block: OwnerCheckpointSnapshot, record: Vector2i) -> float:
 	predicted.decode(rows[record].payload.slice(0, 101))
 	actual.decode(block.records[record].payload.slice(0, 101))
 	var point := predicted.pose * post.support_local
-	var target := actual.pose * block.state.support_local
+	var target := actual.pose * MotorMotionRecord.state(block).support_local
 	return maxf(
-		post.transform.origin.distance_to(block.state.transform.origin), point.distance_to(target)
+		post.transform.origin.distance_to(MotorMotionRecord.state(block).transform.origin),
+		point.distance_to(target)
 	)
 
 
@@ -166,23 +175,23 @@ func test_forced_push_correction_replays_private_body_and_actor_once() -> void:
 		var block := prediction.queued
 		if (
 			not block
-			or not block.state
+			or not MotorMotionRecord.state(block)
 			or not block.records.has(Vector2i(key, Avatar.ContactSet.WIRE))
 		):
 			continue
 		if prediction.newest - block.ack < 2 or server_world.pushes.applications == 0:
 			continue
-		var bad := LegacyCheckpointRecords.codec().decode(
-			LegacyCheckpointRecords.codec().encode(block)
+		var bad := OwnerCheckpointFixture.codec().decode(
+			OwnerCheckpointFixture.codec().encode(block)
 		)
-		bad.state.transform.origin.x += 0.30
+		MotorMotionRecord.state(bad).transform.origin.x += 0.30
 		var solver := MotorReplayStep.new(
 			_owner.actor, prediction.solver.profile, prediction.solver.room._mask
 		)
 		solver.room.use_query_space(prediction.solver.room.query)
 		solver.room.contact_set = Avatar.ContactSet.new(solver.room.query)
 		solver.room.contact_set.restore(bad)
-		var reference := bad.state.duplicate()
+		var reference := MotorMotionRecord.state(bad).duplicate()
 		solver.prepare()
 		for seq in range(bad.ack + 1, prediction.newest + 1):
 			(
@@ -217,20 +226,20 @@ func test_contact_set_cost_for_two_hundred_twelve_command_corrections(_timeout :
 	_server.player_world.mark_teleport(_client.local_player_id())
 	await _ticks(35)
 	var p := _owner.prediction
-	var checkpoint := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(p.baseline)
+	var checkpoint := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(p.baseline)
 	)
 	assert_int(checkpoint.records.size()).is_equal(4)
 	checkpoint.ack = p.newest
-	checkpoint.state = p.state.duplicate()
-	var bytes := LegacyCheckpointRecords.codec().encode(checkpoint)
+	MotorMotionRecord.capture(checkpoint, p.state.duplicate())
+	var bytes := OwnerCheckpointFixture.codec().encode(checkpoint)
 	for i in 12:
 		p.live(_owner.actor.neutral_command(p.newest + 1))
 	p.measure_replay = true
 	var elapsed := PackedInt64Array()
 	for i in 204:
 		var started := Time.get_ticks_usec()
-		p.queued = LegacyCheckpointRecords.codec().decode(bytes)
+		p.queued = OwnerCheckpointFixture.codec().decode(bytes)
 		p.support_changed = true
 		p.begin_tick()
 		if i >= 4:

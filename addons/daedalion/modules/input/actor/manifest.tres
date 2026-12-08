@@ -48,24 +48,6 @@ kind = "held"
 context = "actor"
 default_bindings = PackedStringArray("Space", "Gamepad 0")
 
-[sub_resource type="Resource" id="movement_crouch"]
-script = ExtResource("action")
-id = "movement_crouch"
-input_map = &"crouch"
-wire_id = 5
-kind = "held"
-context = "actor"
-default_bindings = PackedStringArray("C", "Gamepad 1")
-
-[sub_resource type="Resource" id="movement_sprint"]
-script = ExtResource("action")
-id = "movement_sprint"
-input_map = &"sprint"
-wire_id = 6
-kind = "held"
-context = "actor"
-default_bindings = PackedStringArray("Shift", "Gamepad 7")
-
 [sub_resource type="Resource" id="view_free_look"]
 script = ExtResource("action")
 id = "view_free_look"
@@ -232,4 +214,4 @@ default_bindings = PackedStringArray("Godot ui_accept")
 script = ExtResource("main")
 id = "input.actor"
 roles = PackedStringArray("offline_authority", "predicting_owner", "server", "local_presentation")
-actions = [SubResource("movement_left"), SubResource("movement_right"), SubResource("movement_forward"), SubResource("movement_backward"), SubResource("movement_jump"), SubResource("movement_crouch"), SubResource("movement_sprint"), SubResource("view_free_look"), SubResource("interaction_use"), SubResource("interaction_use_alternate"), SubResource("input_primary"), SubResource("input_secondary"), SubResource("equipment_cycle_ammo"), SubResource("equipment_reload"), SubResource("menu_toggle"), SubResource("inventory_open"), SubResource("inventory_drop_item"), SubResource("quickslot_select_1"), SubResource("quickslot_select_2"), SubResource("quickslot_select_3"), SubResource("quickslot_select_4"), SubResource("quickslot_previous_equipment"), SubResource("quickslot_next_equipment"), SubResource("quickslot_open_wheel"), SubResource("menu_confirm")]
+actions = [SubResource("movement_left"), SubResource("movement_right"), SubResource("movement_forward"), SubResource("movement_backward"), SubResource("movement_jump"), SubResource("view_free_look"), SubResource("interaction_use"), SubResource("interaction_use_alternate"), SubResource("input_primary"), SubResource("input_secondary"), SubResource("equipment_cycle_ammo"), SubResource("equipment_reload"), SubResource("menu_toggle"), SubResource("inventory_open"), SubResource("inventory_drop_item"), SubResource("quickslot_select_1"), SubResource("quickslot_select_2"), SubResource("quickslot_select_3"), SubResource("quickslot_select_4"), SubResource("quickslot_previous_equipment"), SubResource("quickslot_next_equipment"), SubResource("quickslot_open_wheel"), SubResource("menu_confirm")]

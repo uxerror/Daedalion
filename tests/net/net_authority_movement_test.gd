@@ -1,88 +1,4 @@
-extends "memory_session_suite.gd"
-
-const MODE := MotorState.Mode
-
-const SWITCH := "COGITO_AUTHORITY_MOVEMENT"
-const Shadow := preload("owner_checkpoint_trace.gd")
-const CustomPlayer := preload("res://tests/net/custom_movement_player.tscn")
-const Seat := preload("res://addons/cogito/DemoScenes/DemoPrefabs/cogito_sittable.tscn")
-
-var _old_switch: String
-var _previous: Node
-var _room: Node3D
-var _server: Facade
-var _owner: Facade
-var _actor: CogitoPlayerAdvanced
-var _driver := Driver.new()
-
-
-class Driver:
-	extends ActorCommandSource
-	var axes := Vector2.ZERO
-	var pitch := 0.0
-	var held := 0
-
-	func sample(node: Node, sequence: int) -> ActorCommand:
-		var cmd := super.sample(node, sequence)
-		cmd.move = axes
-		cmd.pitch = pitch
-		cmd.held = held
-		cmd.toggle_crouch = false
-		return cmd
-
-
-func before_test() -> void:
-	_old_switch = OS.get_environment(SWITCH)
-	OS.set_environment(SWITCH, "1")
-	_previous = get_tree().current_scene
-	_room = load("res://tests/player/golden_level.tscn").instantiate()
-	get_tree().root.add_child(_room)
-	get_tree().current_scene = _room
-	_driver = Driver.new()
-
-
-func after_test() -> void:
-	super.after_test()
-	get_tree().current_scene = _previous
-	_room.free()
-	OS.set_environment(SWITCH, _old_switch)
-
-
-func _stage(listen := true) -> void:
-	_server = _branch(1, _room)
-	var folder := create_temp_dir("authority-%s" % Time.get_ticks_usec())
-	var config := {"save_dir": folder, "respawn_delay": 0.0}
-	if listen:
-		assert_int(_server.host(config)).is_equal(OK)
-	else:
-		assert_int(_server.start_server(config)).is_equal(OK)
-	_server.player_world.bind_level(_room, Transform3D(Basis.IDENTITY, Vector3.UP), "arena")
-	if listen:
-		_actor = _server.player_world.local_actor
-	else:
-		_owner = _branch(2)
-		assert_int(_owner.join("memory", 1839)).is_equal(OK)
-		_level(_owner)
-		_pump()
-		_actor = _server.player_world.avatar_for(_owner.local_player_id()).actor
-	_actor.input_source = _driver
-	await _ticks(30)
-	assert_bool(_actor.movement_grounded()).is_true()
-
-
-func _one_move(kernel: bool) -> Vector3:
-	var start := _actor.position
-	var count := _actor.authority_solve_count
-	var solves := _actor.authority_movement.solves
-	await _ticks(1)
-	assert_int(_actor.authority_solve_count - count).is_equal(1)
-	assert_int(_actor.authority_movement.solves - solves).is_equal(int(kernel))
-	var displacement := _actor.position - start
-	if not kernel:
-		assert_vector(displacement).is_equal_approx(
-			_actor.get_position_delta(), Vector3.ONE * 0.0001
-		)
-	return displacement
+extends GroundAuthorityFixture
 
 
 func test_queries_from_corrected_origin_leave_actor_and_old_contacts_intact() -> void:
@@ -196,40 +112,6 @@ func test_seat_and_death_release_to_one_simulation() -> void:
 	assert_float(-respawned.z).is_greater(0.001)
 
 
-func _route() -> Array[Vector3]:
-	var path: Array[Vector3] = []
-	var start := _actor.position
-	_driver.axes = Vector2.UP
-	for tick in 90:
-		if tick == 35:
-			_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-		elif tick == 60:
-			_driver.held = 0
-			_driver.axes = Vector2.ZERO
-		await _one_move(true)
-		path.append(_actor.position - start)
-	return path
-
-
-func test_dedicated_and_listen_follow_same_route_and_replicate_drain() -> void:
-	await _stage(false)
-	var dedicated := await _route()
-	var stamina := _actor.stamina_attribute.value_current
-	assert_float(stamina).is_less(_actor.stamina_attribute.value_max)
-	_server.player_world.flush_attributes(_owner.local_player_id(), true)
-	await _ticks(10)
-	var hud := _owner.local_player().player_hud as CogitoPlayerHudManager
-	assert_float(hud.fixed_stamina_bar.attribute_bar.value_current).is_equal_approx(stamina, 0.05)
-	super.after_test()
-	_driver = Driver.new()
-	await _stage()
-	var listen := await _route()
-	var maximum := 0.0
-	for tick in listen.size():
-		maximum = maxf(maximum, listen[tick].distance_to(dedicated[tick]))
-	assert_float(maximum).is_less(0.001)
-
-
 func test_platform_contact_hands_the_whole_tick_to_advanced() -> void:
 	await _stage()
 	_actor.position = Vector3(22, 1.801, 0)
@@ -301,7 +183,7 @@ func test_ledge_climb_and_return_to_ground(
 			shadow.advance(_actor.current_command)
 			var checkpoint := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
-			shadow.compare_to(checkpoint.state)
+			shadow.compare_to(MotorMotionRecord.state(checkpoint))
 		if _actor.current_moving_state == MODE.LEDGE_CLIMBING:
 			var stage := _actor._motion.ledge_stage
 			if not stages.has(stage):
@@ -324,90 +206,11 @@ func test_ledge_climb_and_return_to_ground(
 	fail("Incomplete ledge climb")
 
 
-func _add_roof(at: Vector3, size: Vector3) -> void:
-	var hull := CollisionShape3D.new()
-	var box := BoxShape3D.new()
-	box.size = size
-	hull.shape = box
-	hull.position = at
-	_room.get_node("Obstacles").add_child(hull)
-
-
-func test_hard_landing_roll_and_return_to_ground(
-	ceiling: bool,
-	disabled: bool,
-	crouched: bool,
-	_test_parameters := [
-		[false, false, false], [true, false, false], [false, true, false], [false, false, true]
-	]
-) -> void:
-	await _stage()
-	_driver.held = (1 << LegacyActorInput.wire(&"movement_crouch")) if crouched else 0
-	_actor.authority_movement.profile.disable_roll_anim = disabled
-	_actor.position = Vector3(0, 6, 0)
-	_server.player_world.mark_teleport(_server.local_player_id())
-	var entered := -1
-	var shadow: Shadow = null
-	for i in 160:
-		var airborne := not _actor.movement_grounded()
-		var delta := await _one_move(true)
-		if shadow:
-			shadow.advance(_actor.current_command)
-			var checkpoint := OwnerCheckpointSnapshot.new()
-			_actor.authority_movement.capture_checkpoint(_actor, checkpoint)
-			shadow.compare_to(checkpoint.state)
-		elif entered >= 0 and i == entered + 30:
-			shadow = Shadow.new(_actor, i)
-		if disabled:
-			assert_int(_actor.current_moving_state).is_not_equal(MODE.ROLLING)
-			if airborne and _actor.movement_grounded():
-				await _ticks(5)
-				assert_int(_actor._motion.roll_ticks).is_zero()
-				return
-		if entered < 0 and _actor.current_moving_state == MODE.ROLLING:
-			assert_bool(airborne and _actor.movement_grounded()).is_true()
-			assert_int(_actor._motion.roll_ticks).is_equal(60)
-			assert_bool(_actor.was_standing).is_equal(not crouched)
-			entered = i
-			print("PR7 CROSS air->roll ", delta)
-			_actor.animation_player.stop()
-			if ceiling:
-				_add_roof(_actor.position + Vector3.UP * 0.49, Vector3(2, 0.1, 2))
-		elif entered >= 0 and _actor.current_moving_state != MODE.ROLLING:
-			assert_int(i - entered).is_equal(60)
-			assert_dict(shadow.mismatches).is_empty()
-			assert_float(shadow.pos_error).is_zero()
-			assert_float(shadow.vel_error).is_zero()
-			assert_float(shadow.eye_error).is_zero()
-			shadow.report("roll")
-			var standing := _actor.current_body_posture_state == MotorState.Posture.STANDING
-			assert_bool(standing).is_equal(not ceiling and not crouched)
-			print("PR7 CROSS roll exit ceiling=", ceiling, " delta=", delta)
-			if not ceiling and not crouched:
-				await _slide_after_roll()
-			return
-	fail("Missing hard landing or roll completion")
-
-
-func _slide_after_roll() -> void:
-	_driver.axes = Vector2.UP
-	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-	for i in 20:
-		await _one_move(true)
-		if _actor.current_moving_state == MODE.SPRINTING:
-			break
-	assert_int(_actor.current_moving_state).is_equal(MODE.SPRINTING)
-	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
-	var delta := await _one_move(true)
-	assert_int(_actor.current_moving_state).is_equal(MODE.SLIDING)
-	print("PR7 CROSS sprint->slide after roll ", delta)
-
-
 func _crossing(previous: OwnerCheckpointSnapshot, eligible: bool) -> OwnerCheckpointSnapshot:
 	await _ticks(7)
 	var view := _owner.player_world.avatar_for(_owner.local_player_id())
 	var current := view.latest_owner_baseline()
-	assert_bool(current.state != null).is_equal(eligible)
+	assert_bool(MotorMotionRecord.state(current) != null).is_equal(eligible)
 	assert_int(current.generation).is_greater(previous.generation)
 	return current
 
@@ -417,15 +220,15 @@ func test_owner_checkpoint_changes_generation_on_legacy_crossings() -> void:
 	var id := _owner.local_player_id()
 	var view := _owner.player_world.avatar_for(id)
 	var block := view.latest_owner_baseline()
-	assert_object(block.state).is_not_null()
+	assert_object(MotorMotionRecord.state(block)).is_not_null()
 	var ladder: Area3D = _room.get_node("Ladder")
 	ladder.position.x = _actor.position.x
 	ladder.force_update_transform()
 	await _ticks(7)
 	var climb := view.latest_owner_baseline()
 	assert_int(climb.generation).is_equal(block.generation)
-	assert_int(climb.state.mode).is_equal(MODE.LADDER_CLIMBING)
-	assert_int(climb.state.ladder_ticks).is_greater(0)
+	assert_int(MotorMotionRecord.state(climb).mode).is_equal(MODE.LADDER_CLIMBING)
+	assert_int(MotorMotionRecord.state(climb).ladder_ticks).is_greater(0)
 	var seat := Seat.instantiate() as CogitoSittable
 	seat.sit_area_behaviour = CogitoSittable.SitAreaBehaviour.NONE
 	seat.placement_on_leave = CogitoSittable.PlacementOnLeave.ORIGINAL
@@ -457,7 +260,7 @@ func test_owner_checkpoint_changes_generation_on_legacy_crossings() -> void:
 	var renewed := view.latest_owner_baseline()
 	assert_int(renewed.life).is_greater(block.life)
 	assert_int(renewed.generation).is_greater(block.generation)
-	assert_object(renewed.state).is_null()
+	assert_object(MotorMotionRecord.state(renewed)).is_null()
 	await _crossing(renewed, true)
 
 
@@ -673,9 +476,13 @@ func test_decoded_climb_and_dive_follow_authority_for_sixty_ticks() -> void:
 			shadow.advance(_actor.current_command)
 			var block := OwnerCheckpointSnapshot.new()
 			_actor.authority_movement.capture_checkpoint(_actor, block)
-			shadow.compare_to(block.state)
-			assert_vector(shadow.state.main_velocity).is_equal(block.state.main_velocity)
-			assert_vector(shadow.state.eye_position).is_equal(block.state.eye_position)
+			shadow.compare_to(MotorMotionRecord.state(block))
+			assert_vector(shadow.state.main_velocity).is_equal(
+				MotorMotionRecord.state(block).main_velocity
+			)
+			assert_vector(shadow.state.eye_position).is_equal(
+				MotorMotionRecord.state(block).eye_position
+			)
 		print(
 			"PR6 CHECKPOINT ",
 			mode,

@@ -58,22 +58,22 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnaps
 		source.generation = 1
 		source.tick = k
 		actor.authority_movement.capture_checkpoint(actor, source)
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(source)
+	var block := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(source)
 	)
-	state = block.state
+	state = MotorMotionRecord.state(block)
 	profile = actor.capture_movement_profile()
-	var adapter := LegacyLocomotionRecord.tuning(block)
-	profile.jump_cost = adapter.jump_cost
+	var adapter := StaminaRecord.tuning(block)
+	profile.jump_cost = adapter.settings.jump_cost
 	room = Collision.new(actor)
 	body = StaminaBody.new()
 	actor.get_parent().add_child(body)
 	body.state = state
 	body.walking_speed = profile.walking_speed
 	stamina = CogitoStaminaAttribute.new()
-	for key: String in LegacyLocomotionRecord.ADAPTER_TUNING:
+	for key: String in StaminaRecord.ADAPTER_TUNING:
 		if key != "jump_cost":
-			stamina.set(key, adapter.get(key))
+			stamina.set(key, adapter.settings.get(key))
 	stamina.use_floor_slope_for_run_exhaustion = adapter.use_floor_slope_for_run_exhaustion
 	stamina.is_locked = adapter.stamina_locked
 	body.add_child(stamina)
@@ -84,7 +84,7 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnaps
 	stamina.regen_timer.paused = true
 	if not state.regen_stopped:
 		stamina.regen_timer.start(state.regen_remaining)
-		stamina.regen_timer.wait_time = adapter.regenerate_after
+		stamina.regen_timer.wait_time = adapter.settings.regenerate_after
 	start_mode = state.mode
 	start_clearance = state.cast_blocked
 
@@ -92,7 +92,7 @@ func _init(actor: CogitoPlayerAdvanced, k: int, checkpoint: OwnerCheckpointSnaps
 func advance(cmd: ActorCommand) -> void:
 	next_tick += 1
 	room.prepare_support(state, next_tick)
-	var step := LegacyLocomotion.new()
+	var step := LegacyMotorStep.new()
 	state.has_control = cmd.has_control
 	state.neck_yaw = cmd.neck_yaw
 	state.head_pitch = cmd.pitch
@@ -132,14 +132,23 @@ func compare_to(actual: MotorState) -> void:
 	eye_error = maxf(eye_error, absf(state.head_position.y - actual.head_position.y))
 	stamina_error = maxf(stamina_error, absf(state.stamina - actual.stamina))
 	for key: String in (
-		(MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS)
+		(
+			MotorMotionRecord.STATE_FLAGS
+			+ LegacyLocomotionRecord.FLAGS_FIELDS
+			+ PostureRecord.FLAGS_FIELDS
+			+ SprintRecord.FLAGS_FIELDS
+			+ SlideRecord.FLAGS_FIELDS
+			+ StairRecord.FLAGS_FIELDS
+			+ LandingRollRecord.FLAGS_FIELDS
+			+ StaminaRecord.FLAGS_FIELDS
+		)
 		+ ["mode", "posture", "floor_normal", "wall_normal", "ladder_contact", "ladder_ticks"]
 		+ ["ledge_stage", "ledge_target", "ledge_key", "roll_ticks"]
 		+ ["support_key", "support_local", "support_velocity"]
 	):
 		if state.get(key) != actual.get(key):
 			mismatches[key] = mismatches.get(key, 0) + 1
-	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
+	for key: String in SlideRecord.TIMERS_FIELDS + ["jump_remaining", "regen_remaining"]:
 		if ceili(state.get(key) / DT) != ceili(actual.get(key) / DT):
 			mismatches[key] = mismatches.get(key, 0) + 1
 

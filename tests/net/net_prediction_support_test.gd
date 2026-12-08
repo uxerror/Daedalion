@@ -234,10 +234,14 @@ func _route(label: String, rtt: int) -> void:
 		assert_bool(prediction.active).is_true()
 		depth = maxi(depth, prediction.last_replay.size())
 		var block := prediction.queued
-		if block and block.state:
+		if block and MotorMotionRecord.state(block):
 			var post := prediction.post_at(block.ack)
 			if post:
-				errors.append(post.transform.origin.distance_to(block.state.transform.origin))
+				errors.append(
+					post.transform.origin.distance_to(
+						MotorMotionRecord.state(block).transform.origin
+					)
+				)
 	assert_float(_authority.actor.position.distance_to(start)).is_greater(0.35)
 	assert_int(errors.size()).is_greater(15)
 	var resets := prediction.hard_resets - initial_resets

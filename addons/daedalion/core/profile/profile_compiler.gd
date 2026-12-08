@@ -69,6 +69,7 @@ func _resolve() -> ResolvedProfile:
 					"conflict", id, "conflicts", "Disable either %s or %s." % [id, other]
 				)
 		var values := validation.settings(_patches.get(id, {}))
+		_validate_settings_modules(manifest, values, _result.modules)
 		_result.resolved_settings[id] = values
 		if manifest.roles != PackedStringArray(["local_presentation"]):
 			_result.simulation_modules.append(id)
@@ -84,18 +85,45 @@ func _resolve() -> ResolvedProfile:
 	schedule.compile_phases()
 	_validate_archetypes()
 	var player: String = _result.world_defaults.get("actor_archetype", "")
-	if not player.is_empty() and not _result.archetype_plans.has(player):
+	if player.is_empty():
+		_validate_value_count("default", _result.modules)
+	elif not _result.archetype_plans.has(player):
 		_result.reject(
 			"invalid_profile", "", "actor_archetype", "Declare the player archetype " + player
 		)
 	if _result.archetype_catalog.is_empty():
 		ChartComposer.compile(_result.id, _result.modules, _catalog, _result)
 	if _result.is_valid():
-		_result.simulation_digest = services.digest(digest_settings)
+		_result.simulation_digest = services.digest(digest_settings, _digest_archetypes())
 	_result.diagnostics.sort_custom(
 		func(a: ProfileDiagnostic, b: ProfileDiagnostic) -> bool: return str(a) < str(b)
 	)
 	return _result
+
+
+## A patch can be inherited by a descendant with different fragment owners.
+## Remove an authored key only when all its actual consumers classify it as presentation.
+func _digest_archetypes() -> Dictionary:
+	var catalog := _result.archetype_catalog.duplicate(true)
+	var presentation_only := {}
+	for id in _result.archetype_plans:
+		var plan := _result.archetype_plans[id]
+		for key: String in plan.settings:
+			var source := id
+			while not catalog[source].settings.has(key):
+				source = catalog[source].base
+			if not presentation_only.has(source):
+				presentation_only[source] = {}
+			var flags: Dictionary = presentation_only[source]
+			for fragment: String in plan.fragments:
+				var schema := _catalog[fragment].settings_schema
+				if schema.has(key):
+					flags[key] = flags.get(key, true) and schema[key] == "presentation"
+	for source: String in presentation_only:
+		for key: String in presentation_only[source]:
+			if presentation_only[source][key]:
+				catalog[source].settings.erase(key)
+	return catalog
 
 
 func _layers(profile: GameProfile) -> Array[GameProfile]:
@@ -302,8 +330,53 @@ func _compile_archetype(id: String, lineage: PackedStringArray) -> void:
 				"invalid_attachment", module, "attach", "Allow attachment to archetype " + id
 			)
 		fragments.append(module)
+	for module in fragments:
+		_validate_fragment_services(id, _catalog[module], fragments)
+		var values := _result.resolved_settings[module].duplicate()
+		ManifestValidation.new(_catalog[module], _result).apply_settings(values, settings, id)
+		_validate_settings_modules(_catalog[module], values, fragments, id)
+	_validate_value_count(id, fragments)
 	var chart := ChartComposer.compile(id, fragments, _catalog, _result)
 	_result.archetype_plans[id] = {"fragments": fragments, "settings": settings, "chart": chart}
+
+
+func _validate_value_count(archetype: String, fragments: PackedStringArray) -> void:
+	var count := 0
+	for wire: int in ProfileFormat.sorted_keys(_result.checkpoint_schema):
+		var row := _result.checkpoint_schema[wire]
+		if row.kind != "value" or row.module not in fragments:
+			continue
+		count += 1
+		if count > OwnerCheckpointCodec.MAX_RECORDS:
+			_result.reject(
+				"checkpoint_owner",
+				row.module,
+				"checkpoint_records",
+				(
+					"Archetype %s exceeds %d value records at %s."
+					% [archetype, OwnerCheckpointCodec.MAX_RECORDS, row.id]
+				)
+			)
+			return
+
+
+func _validate_fragment_services(
+	archetype: String, manifest: ModuleManifest, fragments: PackedStringArray
+) -> void:
+	for requirement in manifest.requires:
+		if requirement == null or requirement.scope not in ["entity", "local_view"]:
+			continue
+		var key := requirement.scope + "/" + requirement.id
+		for role in requirement.roles:
+			var providers: Dictionary = _result.providers_by_role.get(role, {})
+			var provider: String = providers.get(key, "")
+			if not provider.is_empty() and provider not in fragments:
+				_result.reject(
+					"missing_provider",
+					manifest.id,
+					"fragments",
+					"Archetype %s requires %s from %s for %s." % [archetype, key, provider, role]
+				)
 
 
 func _select(id: String, reason: String, constraint: String) -> void:
@@ -338,3 +411,20 @@ func _select(id: String, reason: String, constraint: String) -> void:
 	_selected[id] = true
 	for dep: String in ProfileFormat.sorted_keys(manifest.depends):
 		_select(dep, "dependency of " + id, manifest.depends[dep])
+
+
+func _validate_settings_modules(
+	manifest: ModuleManifest, values: Dictionary, modules: PackedStringArray, archetype := ""
+) -> void:
+	if manifest.settings_type:
+		for required in manifest.settings_type.required_modules(values):
+			if required not in modules:
+				_result.reject(
+					"missing_module",
+					manifest.id,
+					"settings",
+					(
+						"Enable %s for the selected settings%s."
+						% [required, " on " + archetype if archetype else ""]
+					)
+				)

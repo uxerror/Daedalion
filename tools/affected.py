@@ -116,7 +116,7 @@ def execute(items, jobs):
             run(*check, "selected-tests", str(manifest))
     if "goldens" in items:
         run(*check, "goldens")
-    mp = [sys.executable, "tools/check_multiplayer.py", "--file-transport", "--jobs", "1"]
+    mp = [sys.executable, "tools/check_multiplayer.py", "--file-transport", "--jobs", str(min(4, jobs))]
     if "full multiplayer" in items:
         run(*mp)
     for item in sorted(items):

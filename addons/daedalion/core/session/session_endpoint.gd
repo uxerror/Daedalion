@@ -7,7 +7,7 @@ signal failed(reason: String)
 signal rejected(peer_id: int, reason: String)
 signal admission_difference(detail: String)
 
-const PROTOCOL_VERSION := 30
+const PROTOCOL_VERSION := 31
 const HANDSHAKE_MS := 10000
 const THROTTLE_INTERVAL_MS := 5000
 

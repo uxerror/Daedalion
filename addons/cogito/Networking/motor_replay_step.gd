@@ -36,7 +36,7 @@ var _at: int
 var _grip_head: Vector3
 var _grip_mode: MotorState.Mode
 var _actor: CogitoPlayerAdvanced
-var _step := LegacyLocomotion.new()
+var _step := LegacyMotorStep.new()
 var _volume := Collision.Volumes.new()
 var _contact := Collision.Contact.new()
 var _blocked_command := ActorCommand.new()
@@ -82,7 +82,7 @@ func advance(
 ) -> bool:
 	room.boundary_collider_id = 0
 	var cmd := raw
-	if block.input_blocked:
+	if MotorMotionRecord.motion(block).input_blocked:
 		cmd = _blocked_command
 		cmd.yaw = s.body_yaw
 		cmd.pitch = s.head_pitch
@@ -116,9 +116,9 @@ func probe(driver: CharacterMotor, cmd: ActorCommand, _dt: float) -> bool:
 	_grip_head = s.head_position
 	_grip_mode = s.mode
 	var fixed_posture := s.mode in [MODE.SWIMMING, MODE.LEDGE_CLIMBING]
-	if cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
+	if profile.posture_enabled and cmd.toggle_crouch and not s.posture_locked and not fixed_posture:
 		for edge in cmd.edges:
-			if edge == LegacyActorInput.wire(&"movement_crouch"):
+			if edge == profile.crouch_wire:
 				s.try_crouch = not s.try_crouch
 	s.cast_blocked = (s.cast_enabled or not s.standing_shape) and room.blocked(origin)
 	room.volumes(origin, s, cmd, _volume)
@@ -164,8 +164,16 @@ func resolve_mode(driver: CharacterMotor, cmd: ActorCommand, dt: float) -> void:
 		var head := Transform3D(Basis(Vector3.RIGHT, cmd.pitch), s.head_position)
 		sampled_eye = world_from_room * s.transform * body * neck * head
 	if s.has_stamina:
-		_advance_stamina(
-			s, LegacyLocomotionRecord.tuning(_block), _step.jump, hit.pose.origin.y, dt
+		var meter := StaminaRecord.tuning(_block)
+		StaminaReplayRule.advance(
+			s,
+			meter.settings,
+			meter.stamina_locked,
+			meter.use_floor_slope_for_run_exhaustion,
+			profile.walking_speed,
+			_step.jump,
+			hit.pose.origin.y,
+			dt
 		)
 	if s.mode not in SUPPORTED:
 		driver.reject_replay()
@@ -175,49 +183,3 @@ func close() -> void:
 	motor.extension = null
 	motor.free()
 	room.close()
-
-
-## Mirror the authority's fixed stamina timer against private movement values only.
-func _advance_stamina(
-	s: MotorState, b: LegacyLocomotionRecord.Tuning, jump: bool, height: float, dt: float
-) -> void:
-	if jump and not b.stamina_locked:
-		s.stamina = maxf(0, s.stamina - b.jump_cost)
-	if not s.regen_stopped:
-		s.regen_remaining -= dt
-		if s.regen_remaining <= 0.000001:
-			s.regen_remaining = 0
-			s.regen_stopped = true
-			s.regen_active = s.stamina < b.value_max
-	if s.regen_active:
-		if not b.stamina_locked:
-			s.stamina = minf(
-				b.value_max, s.stamina + SprintStaminaRule.amount(b.stamina_regen_speed, dt)
-			)
-		s.regen_active = s.stamina < b.value_max
-	var sprint := s.mode == MODE.SPRINTING
-	if (
-		sprint
-		and SprintStaminaRule.spends_on_run(s.current_speed, profile.walking_speed, s.velocity)
-	):
-		s.regen_remaining = 0
-		s.regen_stopped = true
-		s.regen_active = false
-		var rate := b.run_exhaustion_speed
-		if b.use_floor_slope_for_run_exhaustion:
-			rate = SprintStaminaRule.run_rate(
-				s.floor_normal,
-				s.main_velocity,
-				height,
-				s.previous_y,
-				b.step_slope_multiplier,
-				rate,
-				b.uphill_run_exhaustion_max_speed,
-				b.downhill_run_exhaustion_max_speed
-			)
-		if not b.stamina_locked:
-			s.stamina = maxf(0, s.stamina - SprintStaminaRule.amount(rate, dt))
-	s.previous_y = height
-	if s.regen_stopped and not s.regen_active and not sprint and s.stamina < b.value_max:
-		s.regen_stopped = false
-		s.regen_remaining = b.regenerate_after

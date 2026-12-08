@@ -1,82 +1,6 @@
 extends "prediction_session_suite.gd"
 
 
-func _replay_after_spend() -> void:
-	var spent_at := _server.player_world._tick
-	_authority.actor.decrease_attribute("stamina", 3.0)
-	for i in 20:
-		await _ticks(1)
-		var block := _owner.prediction.queued
-		if block and block.tick > spent_at and block.state:
-			assert_int(_owner.prediction.newest - block.ack).is_greater(0)
-			_verify_replay(block)
-			return
-	fail("No checkpoint after authoritative spend")
-
-
-func test_slide_jump_live_audio_and_replay() -> void:
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_network[2].configure(1, 1, {"delay_ms": 65})
-	_driver.walking = true
-	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-	await _ticks(35)
-	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
-	await _ticks(3)
-	var state := _owner.prediction.state
-	assert_int(state.mode).is_equal(MotorState.Mode.SLIDING)
-	assert_float(state.slide_remaining).is_greater(1.0)
-	assert_vector(state.slide_vector).is_equal(Vector2.UP)
-	await _replay_after_spend()
-	_driver.held |= 1 << LegacyActorInput.wire(&"movement_jump")
-	await _ticks(1)
-	_driver.held = 0
-	_driver.walking = false
-	state = _owner.prediction.state
-	assert_bool(state.jumped_from_slide).is_true()
-	assert_bool(state.slide_stopped).is_true()
-	assert_float(state.jump_remaining).is_greater(0.0)
-	await _replay_after_spend()
-	await _ticks(90)
-	assert_array(_ear.slides).contains_exactly([true, false])
-	assert_int(_ear.jumps).is_equal(1)
-	assert_int(_ear.feet.landings).is_equal(1)
-	assert_int(_ear.feet.footsteps).is_greater(0)
-	_assert_rest()
-
-
-func test_static_stairs_replay_both_directions() -> void:
-	for branch in [_server, _client]:
-		var level: Node = branch.player_world.active_level()
-		var obstacles := StaticBody3D.new()
-		level.add_child(obstacles)
-		for i in 3:
-			var shape := CollisionShape3D.new()
-			var box := BoxShape3D.new()
-			box.size = Vector3(4, 1, 1)
-			shape.shape = box
-			shape.position = Vector3(0, -0.3 + 0.2 * i, -1.5 - i)
-			obstacles.add_child(shape)
-		branch.player_world.world.contact_space.bind(obstacles)
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_network[2].configure(1, 1, {"delay_ms": 65})
-	var ground := _owner.actor.position.y
-	_driver.walking = true
-	await _ticks(15)
-	await _replay_after_spend()
-	await _ticks(23)
-	assert_float(_owner.actor.position.y - ground).is_greater(0.38)
-	_driver.reverse = true
-	await _ticks(12)
-	await _replay_after_spend()
-	await _ticks(54)
-	assert_float(_owner.actor.position.y).is_equal_approx(ground, 0.01)
-	_driver.walking = false
-	await _ticks(60)
-	_assert_rest()
-
-
 func test_lost_impulse_restores_post_impact_and_replays_pending_walk() -> void:
 	await _ticks(45)
 	_driver.walking = true
@@ -91,9 +15,13 @@ func test_lost_impulse_restores_post_impact_and_replays_pending_walk() -> void:
 	for i in 8:
 		await _ticks(1)
 		var block := prediction.queued
-		if block and block.state and block.state.transform.origin.x > 0.05:
+		if (
+			block
+			and MotorMotionRecord.state(block)
+			and MotorMotionRecord.state(block).transform.origin.x > 0.05
+		):
 			assert_int(block.generation).is_equal(generation)
-			assert_object(block.state).is_not_null()
+			assert_object(MotorMotionRecord.state(block)).is_not_null()
 			var z := _owner.actor.camera.global_position.z
 			var resets := prediction.hard_resets
 			prediction.begin_tick()
@@ -135,119 +63,6 @@ func test_local_dynamic_support_waits_for_crossing_ack_and_continues_sending() -
 	assert_bool(prediction.active).is_true()
 	assert_int(prediction.baseline.ack).is_greater_equal(crossing)
 	assert_vector(prediction.render_offset).is_equal(Vector3.ZERO)
-
-
-func test_freeze_replays_a_live_jump_and_thaw_restores_permissions() -> void:
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_network[2].configure(1, 1, {"delay_ms": 65})
-	var initial := _owner.prediction.baseline.modifier_generation
-	var floor_y := _owner.actor.position.y
-	var props := _authority.actor.cogito_properties
-	props.make_wet()
-	props.apply_element(CogitoProperties.Element.COLD, 1.1)
-	_driver.tap = true
-	await _ticks(1)
-	assert_float(_owner.actor.position.y).is_greater(floor_y)
-	for i in 16:
-		await _ticks(1)
-		var block := _owner.prediction.queued
-		if block and not block.state.jump_allowed:
-			assert_int(block.modifier_generation).is_greater(initial)
-			assert_bool(block.state.posture_locked).is_true()
-			assert_float(block.state.speed_multiplier).is_zero()
-			_verify_replay(block)
-			assert_bool(_owner.prediction.state.on_floor).is_true()
-			assert_int(_ear.jumps).is_equal(1)
-			initial = block.modifier_generation
-			break
-	assert_bool(_owner.prediction.baseline.state.jump_allowed).is_false()
-	for i in 6:
-		_authority.actor.actor_elements.struggle()
-	await _ticks(18)
-	var thawed := _owner.prediction.baseline
-	assert_int(thawed.modifier_generation).is_greater(initial)
-	assert_bool(thawed.state.jump_allowed).is_true()
-	assert_bool(thawed.state.posture_locked).is_false()
-	_driver.tap = true
-	await _ticks(1)
-	assert_float(_owner.actor.position.y).is_greater(floor_y)
-	assert_int(_ear.jumps).is_equal(2)
-
-
-func test_stamina_gate_after_external_spend_and_sprint_exhaustion() -> void:
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_authority.actor.stamina_attribute.value_current = 6.3
-	var stamina := _authority.actor.stamina_attribute as CogitoStaminaAttribute
-	stamina.run_exhaustion_speed = 8.0
-	stamina.use_floor_slope_for_run_exhaustion = false
-	await _ticks(12)
-	_driver.walking = true
-	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-	await _ticks(10)
-	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SPRINTING)
-	await _replay_after_spend()
-	await _ticks(36)
-	var tired := _owner.prediction.state.duplicate() as MotorState
-	assert_float(tired.stamina).is_less(
-		LegacyLocomotionRecord.tuning(_owner.prediction.baseline).jump_cost
-	)
-	assert_int(tired.mode).is_equal(MotorState.Mode.WALKING)
-	_driver.tap = true
-	await _ticks(1)
-	assert_bool(_owner.prediction.state.on_floor).is_true()
-	_driver.held = 0
-	_driver.walking = false
-	await _ticks(150)
-	assert_float(_owner.prediction.state.stamina).is_greater(tired.stamina)
-	assert_int(_ear.jumps).is_zero()
-
-
-func test_death_during_slide_jump_and_reused_node_respawn() -> void:
-	await _ticks(45)
-	_driver.walking = true
-	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-	await _ticks(25)
-	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
-	await _ticks(5)
-	_driver.tap = true
-	await _ticks(4)
-	var actor := _owner.actor
-	var old := _owner.latest_owner_baseline()
-	var sequence := actor.last_consumed_sequence
-	var prediction := _owner.prediction
-	var id := _client.local_player_id()
-	var server := _server.player_world
-	assert_bool(_authority.actor.jumped_from_slide).is_true()
-	_driver.held = 0
-	_driver.walking = false
-	actor.player_interaction_component.wieldables.primary_action_held = true
-	server.death.die(_authority.actor)
-	_pump()
-	assert_bool(actor.is_dead).is_true()
-	assert_bool(actor.player_interaction_component.wieldables.primary_action_held).is_false()
-	assert_bool(prediction.active).is_false()
-	assert_object(prediction.queued).is_null()
-	assert_object(prediction.post_at(sequence)).is_null()
-	assert_array(_channel._history).is_empty()
-	assert_bool(_owner.movement_audio._previous.is_empty()).is_true()
-	assert_vector(prediction.render_offset).is_equal(Vector3.ZERO)
-	await _ticks(4)
-	assert_int(actor.last_consumed_sequence).is_equal(sequence)
-	assert_str(server.death.try_respawn(id, old.life)).is_empty()
-	_pump()
-	assert_object(_owner.actor).is_same(actor)
-	assert_int(_owner.lifetime).is_greater(old.life)
-	var fresh := _owner.latest_owner_baseline()
-	_deliver(old)
-	assert_object(_owner.latest_owner_baseline()).is_same(fresh)
-	await _ticks(15)
-	assert_bool(prediction.active).is_true()
-	assert_bool(prediction.state.jumped_from_slide).is_false()
-	assert_bool(prediction.state.jump_stopped and prediction.state.slide_stopped).is_true()
-	assert_float(prediction.state.stamina).is_equal(_authority.actor.stamina_attribute.value_max)
-	assert_int(prediction.baseline.ack).is_greater(sequence)
 
 
 func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
@@ -295,23 +110,6 @@ func test_ledge_capture_remains_predicted_while_pose_delivery_is_held() -> void:
 	assert_bool(_owner.prediction.active).is_true()
 
 
-func test_slide_expiry_replays_across_last_timer_tick() -> void:
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_network[2].configure(1, 1, {"delay_ms": 80})
-	_driver.held = 1 << LegacyActorInput.wire(&"movement_sprint")
-	_driver.walking = true
-	await _ticks(20)
-	_driver.held |= 1 << LegacyActorInput.wire(&"movement_crouch")
-	await _ticks(87)
-	assert_int(_owner.prediction.state.mode).is_equal(MotorState.Mode.SLIDING)
-	await _replay_after_spend()
-	var state := _owner.prediction.state
-	assert_bool(state.slide_stopped).is_true()
-	assert_int(state.mode).is_equal(MotorState.Mode.SNEAKING)
-	assert_array(_ear.slides).contains_exactly([true, false])
-
-
 func test_same_tick_climb_jump_off_and_restore() -> void:
 	await _ticks(45)
 	_ear = AudioTest.Recorder.new(_owner)
@@ -342,9 +140,16 @@ func test_same_tick_climb_jump_off_and_restore() -> void:
 	var crossed := false
 	for i in 10:
 		var block := _owner.prediction.queued
-		if block and block.state and block.tick > push_tick and block.ack < departure:
-			assert_int(block.state.mode).is_equal(MotorState.Mode.LADDER_CLIMBING)
-			assert_int(block.state.ladder_ticks).is_greater(0)
+		if (
+			block
+			and MotorMotionRecord.state(block)
+			and block.tick > push_tick
+			and block.ack < departure
+		):
+			assert_int(MotorMotionRecord.state(block).mode).is_equal(
+				MotorState.Mode.LADDER_CLIMBING
+			)
+			assert_int(MotorMotionRecord.state(block).ladder_ticks).is_greater(0)
 			_verify_replay(block)
 			assert_bool(departure in _owner.prediction.last_replay).is_true()
 			var post := _owner.prediction.post_at(departure)

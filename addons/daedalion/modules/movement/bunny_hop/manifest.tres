@@ -1,0 +1,40 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/modules/movement/bunny_hop/bunny_hop_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Capability"]
+script = ExtResource("cap")
+id = "movement.bunny_hop.takeoff"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Sprint"]
+script = ExtResource("cap")
+id = "movement.sprint.intent"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.bunny_hop"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+depends = {"movement.motor": "^1.0.0", "movement.sprint": "^1.0.0"}
+requires = [SubResource("Motor"), SubResource("Sprint")]
+provides = [SubResource("Capability")]
+simulation = {"movement.bunny_hop.takeoff": "Input"}
+settings_type = SubResource("Settings")
+settings_schema = {"bunny_hop_acceleration": "simulation", "bunny_hop_wall_slide_angle": "simulation", "max_speed": "simulation"}
+factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/bunny_hop/bunny_hop_ability.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/bunny_hop/bunny_hop_ability.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/bunny_hop/bunny_hop_ability.gd")}
+phases = PackedStringArray("mode", "contacts")
+checkpoint_records = {"movement.bunny_hop.state": {"wire": 12, "version": 1, "kind": "value", "codec": "res://addons/daedalion/modules/movement/bunny_hop/bunny_hop_record.gd", "min_bytes": 8, "max_bytes": 8}}

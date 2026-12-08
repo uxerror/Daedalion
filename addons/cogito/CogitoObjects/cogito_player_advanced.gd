@@ -40,12 +40,6 @@ const AuthorityMovement := preload("../Networking/net_authority_movement.gd")
 #region Variables
 const LADDER_JUMP_SCALE: float = 0.5
 
-## STAIR HANDLING STUFF
-const WALL_MARGIN: float = 0.001
-const STEP_DOWN_MARGIN: float = 0.01
-const STEP_CHECK_COUNT: int = 2
-const SPEED_CLAMP_AFTER_JUMP_COEFFICIENT: float = 0.3
-
 ## Reference to Pause menu node
 @export var pause_menu: PackedScene
 
@@ -188,7 +182,6 @@ var wiggle_intensity_modifier = 1
 
 var step_height_in_air_default: Vector3 = step_height_default
 var is_enabled_stair_stepping_in_air: bool = true
-var step_check_height: Vector3 = step_height_default / STEP_CHECK_COUNT
 var gravity_vec: Vector3 = Vector3.ZERO
 var head_offset: Vector3 = Vector3.ZERO
 var is_jumping_started: bool = false
@@ -290,6 +283,23 @@ var can_play_swim_movement: bool = true
 
 var motor: CharacterMotor
 
+var movement_layout: ResolvedProfile
+var landing_enabled := true
+var _crouch_wire := -1
+var _sprint_wire := -1
+var _roll_duration := 60
+var _has_posture := true
+var _has_slide := true
+var _has_stairs := true
+var _has_bunny_hop := true
+var _admit_without_spend := false
+## STAIR HANDLING STUFF
+var _stair_wall_margin: float = 0.001
+var _stair_down_margin: float = 0.01
+var _stair_probe: StairSweepProbe
+var _stair_settings: StairsSettings
+var _stair_probe_count: int = 2
+var _stair_damping: float = 0.3
 var _input_suspended := false
 
 # Scratch storage for math with several inputs/outputs; refreshed at the callback that uses it.
@@ -318,7 +328,7 @@ var _slide_eye_offset := Vector3.ZERO
 @onready var standing_collision_shape: CollisionShape3D = $StandingCollisionShape
 @onready var crouching_collision_shape: CollisionShape3D = $CrouchingCollisionShape
 
-@onready var sliding_timer: Timer = $SlidingTimer
+@onready var sliding_timer := get_node_or_null("SlidingTimer") as Timer
 @onready var jump_timer: Timer = $JumpCooldownTimer
 
 # Adding carryable position for item control.
@@ -346,6 +356,9 @@ var _slide_eye_offset := Vector3.ZERO
 
 
 func _enter_tree() -> void:
+	if not movement_layout:
+		movement_layout = LegacyActorInput.layout()
+	_bind_ground_settings()
 	if is_local_presentation:
 		return
 	# Remove local-only subtrees before their input, HUD and device callbacks register.
@@ -359,6 +372,104 @@ func _enter_tree() -> void:
 	$Body/Neck/Head/Eyes/AnimationPlayer.callback_mode_process = (
 		AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_PHYSICS
 	)
+
+
+func _bind_ground_settings() -> void:
+	var archetype: String = movement_layout.world_defaults.get("actor_archetype", "")
+	var fragments := movement_layout.modules
+	if not archetype.is_empty():
+		fragments = movement_layout.archetype_plans[archetype].fragments
+	var settings := {}
+	for module: String in fragments:
+		settings[module] = movement_layout.actor_settings(module, archetype)
+	_has_posture = settings.has("movement.posture")
+	if _has_posture:
+		_crouch_wire = movement_layout.action_wires.get(&"movement_crouch", -1)
+	if settings.has("movement.sprint"):
+		_sprint_wire = movement_layout.action_wires.get(&"movement_sprint", -1)
+	if not _has_posture:
+		current_body_posture_state = BodyPostureState.STANDING
+		LegacyMotorRig.disable_state(self, ^"StateChart/Root/BodyPosture/Standing")
+		LegacyMotorRig.disable_state(self, ^"StateChart/Root/BodyPosture/Crouching")
+		$"StateChart/Root/BodyPosture/Standing/On Crouch".free()
+	landing_enabled = settings.has("movement.landing")
+	if not landing_enabled:
+		var player := $Body/Neck/Head/Eyes/AnimationPlayer as AnimationPlayer
+		if player.animation_finished.is_connected(_on_animation_player_animation_finished):
+			player.animation_finished.disconnect(_on_animation_player_animation_finished)
+		LegacyMotorRig.disable_state(self, ^"StateChart/Root/Moving/Grounded/Rolling")
+		LegacyMotorRig.disable_state(self, ^"StateChart/Root/Moving/Airborne/FreeFall")
+		$"StateChart/Root/Moving/Grounded/On Roll".free()
+		$"StateChart/Root/Moving/Airborne/On Fall".free()
+		disable_roll_anim = true
+		fall_damage = 0
+	_has_slide = settings.has("movement.slide")
+	_has_stairs = settings.has("movement.stairs")
+	_has_bunny_hop = settings.has("movement.bunny_hop")
+	for id: String in [
+		"movement.posture",
+		"movement.bunny_hop",
+		"movement.sprint",
+		"movement.slide",
+		"movement.landing",
+		"movement.stairs"
+	]:
+		var values: Dictionary = settings.get(id, {})
+		for key: String in values:
+			match key:
+				"roll_enabled":
+					disable_roll_anim = not values[key]
+				"free_fall_die_velocity":
+					free_fall_min_die_velocity = values[key]
+				"step_height_m":
+					step_height_default.y = values[key]
+				"air_step_height_m":
+					step_height_in_air_default.y = values[key]
+				"step_check_count":
+					_stair_probe_count = values[key]
+				"momentum_damping":
+					_stair_damping = values[key]
+				"wall_margin":
+					_stair_wall_margin = values[key]
+				"step_down_margin":
+					_stair_down_margin = values[key]
+				"slide_duration":
+					$SlidingTimer.wait_time = values[key]
+				"admit_without_spend":
+					_admit_without_spend = values[key]
+				"roll_duration_ticks":
+					_roll_duration = values[key]
+				_:
+					set(key, values[key])
+	if _has_stairs:
+		_stair_probe = StairSweepProbe.new()
+		_stair_probe.flat_top_tag = &"cogito_walkable_box_top"
+		_stair_settings = StairsSettings.new()
+		_stair_settings.step_check_count = _stair_probe_count
+		_stair_settings.wall_margin = _stair_wall_margin
+		_stair_settings.step_down_margin = _stair_down_margin
+	for child in get_children():
+		if not settings.has("movement.stamina"):
+			if child is CogitoStaminaAttribute or child is StaminaAutoConsume:
+				child.free()
+		elif child is CogitoStaminaAttribute:
+			var values: Dictionary = settings["movement.stamina"]
+			for key: String in values:
+				child.set("jump_exhaustion" if key == "jump_cost" else key, values[key])
+	if not _has_slide:
+		LegacyMotorRig.disable_state(self, ^"StateChart/Root/Moving/Grounded/Sliding")
+		$"StateChart/Root/Moving/Grounded/On Slide".free()
+		var timer := get_node_or_null("SlidingTimer")
+		if timer:
+			timer.free()
+		var edge := (
+			get_node_or_null("StateChart/Root/Moving/Grounded/Sprinting/On Crouch") as Transition
+		)
+		if edge:
+			edge.to = NodePath("../../Sneaking")
+	if not _has_bunny_hop:
+		bunny_hop_speed = 0.0
+		can_bunnyhop = false
 
 
 func _ready():
@@ -434,11 +545,9 @@ func _ready():
 	motor.state = _motion
 	motor.name = "CharacterMotor"
 	add_child(motor)
-	motor.bind_body(
-		self, standing_collision_shape, capture_movement_profile(), LegacyActorInput.layout()
-	)
+	motor.bind_body(self, standing_collision_shape, capture_movement_profile(), movement_layout)
 	motor.eye_anchor = _aim
-	var locomotion := LegacyLocomotion.new()
+	var locomotion := LegacyMotorRig.new()
 	locomotion.bind_rig(self)
 	motor.extension = locomotion
 	_initialize_state_chart()
@@ -453,7 +562,8 @@ func _ready():
 	)
 
 	if is_local_presentation:
-		call_deferred("slide_audio_init")
+		if _has_slide:
+			call_deferred("slide_audio_init")
 		call_deferred("swim_audio_init")
 
 	if is_local_presentation:
@@ -584,11 +694,11 @@ func capture_movement_state(state: MotorState = null) -> MotorState:
 	state.was_sliding = was_sliding
 	state.jumped_from_slide = jumped_from_slide
 	state.jumped_from_crouch = jumped_from_crouch
-	state.bunny_hop_speed = bunny_hop_speed
+	state.bunny_hop_speed = bunny_hop_speed if _has_bunny_hop else 0.0
 	state.slide_vector = slide_vector
-	state.slide_remaining = sliding_timer.time_left
+	state.slide_remaining = sliding_timer.time_left if sliding_timer else 0.0
 	state.jump_remaining = jump_timer.time_left
-	state.slide_stopped = sliding_timer.is_stopped()
+	state.slide_stopped = not sliding_timer or sliding_timer.is_stopped()
 	state.jump_stopped = jump_timer.is_stopped()
 	state.is_sitting = is_sitting
 	state.on_ladder = on_ladder
@@ -652,6 +762,14 @@ func authority_movement_profile() -> LegacyLocomotionSettings:
 
 func capture_movement_profile() -> LegacyLocomotionSettings:
 	var profile := LegacyLocomotionSettings.new()
+	profile.landing_enabled = landing_enabled
+	profile.posture_enabled = _has_posture
+	profile.bunny_hop_enabled = _has_bunny_hop
+	profile.slide_enabled = _has_slide
+	profile.stairs_enabled = _has_stairs
+	profile.admit_without_spend = _admit_without_spend
+	profile.crouch_wire = _crouch_wire
+	profile.sprint_wire = _sprint_wire
 	profile.min_speed = min_speed
 	profile.max_speed = max_speed
 	profile.walking_speed = walking_speed
@@ -684,8 +802,7 @@ func capture_movement_profile() -> LegacyLocomotionSettings:
 	profile.fall_damage_threshold = fall_damage_threshold
 	profile.fall_damage = fall_damage
 	profile.disable_roll_anim = disable_roll_anim
-	var clip := animation_player.get_animation(&"roll")
-	profile.roll_duration_ticks = ceili(clip.length * Engine.physics_ticks_per_second)
+	profile.roll_duration_ticks = _roll_duration
 	profile.climb_speed = climbing_speed
 	profile.standing_height = standing_height
 	profile.crouching_height = crouching_height
@@ -697,11 +814,11 @@ func capture_movement_profile() -> LegacyLocomotionSettings:
 	profile.step_height_in_air_default = step_height_in_air_default
 	profile.step_max_slope_degree = step_max_slope_degree
 	profile.step_height_camera_lerp = step_height_camera_lerp
-	profile.step_check_count = STEP_CHECK_COUNT
-	profile.wall_margin = WALL_MARGIN
-	profile.step_down_margin = STEP_DOWN_MARGIN
-	profile.speed_clamp_after_jump_coefficient = SPEED_CLAMP_AFTER_JUMP_COEFFICIENT
-	profile.slide_duration = sliding_timer.wait_time
+	profile.step_check_count = _stair_probe_count
+	profile.wall_margin = _stair_wall_margin
+	profile.step_down_margin = _stair_down_margin
+	profile.speed_clamp_after_jump_coefficient = _stair_damping
+	profile.slide_duration = sliding_timer.wait_time if sliding_timer else 0.0
 	profile.jump_cooldown = jump_timer.wait_time
 	profile.jump_cost = stamina_attribute.jump_exhaustion if stamina_attribute else 0.0
 	var stamina := stamina_attribute as CogitoStaminaAttribute
@@ -876,7 +993,7 @@ func test_motion(transform3d: Transform3D, motion: Vector3) -> bool:
 func free_look_requested(command: ActorCommand) -> bool:
 	return (
 		command.is_held(LegacyActorInput.wire(&"view_free_look"))
-		or !sliding_timer.is_stopped()
+		or (sliding_timer and not sliding_timer.is_stopped())
 		or current_moving_state == MovingState.ROLLING
 	)
 
@@ -884,7 +1001,7 @@ func free_look_requested(command: ActorCommand) -> bool:
 func _free_look(delta):
 	if free_look_requested(current_command):
 		is_free_looking = true
-		if sliding_timer.is_stopped():
+		if not sliding_timer or sliding_timer.is_stopped():
 			eyes.rotation.z = -deg_to_rad(neck.rotation.y * free_look_tilt_amount)
 		else:
 			eyes.rotation.z = lerp(eyes.rotation.z, deg_to_rad(4.0), delta * lerp_speed)
@@ -894,6 +1011,8 @@ func _free_look(delta):
 
 
 func _stair_handling(delta):
+	if not _has_stairs:
+		return
 	if not is_jumping_started and movement_grounded():
 		is_jumping_started = false
 		is_in_air = false
@@ -902,7 +1021,23 @@ func _stair_handling(delta):
 
 	var step_result: MotorStepResult = MotorStepResult.new()
 
-	var is_step: bool = step_check(delta, is_jumping_started, step_result)
+	_stair_settings.step_max_slope_degree = step_max_slope_degree
+	var hull := (
+		crouching_collision_shape if standing_collision_shape.disabled else standing_collision_shape
+	)
+	var height := StairStepRule.search_height(
+		is_in_air, is_enabled_stair_stepping_in_air, step_height_default, step_height_in_air_default
+	)
+	var is_step := _stair_probe.sample(
+		get_rid(),
+		hull,
+		_stair_origin(),
+		main_velocity * delta,
+		height,
+		not is_jumping_started and movement_grounded(),
+		_stair_settings,
+		step_result
+	)
 
 	if is_step:
 		var is_enabled_stair_stepping: bool = true
@@ -928,8 +1063,8 @@ func _stair_handling(delta):
 			step_result.normal
 		)
 	):
-		main_velocity *= SPEED_CLAMP_AFTER_JUMP_COEFFICIENT
-		gravity_vec *= SPEED_CLAMP_AFTER_JUMP_COEFFICIENT
+		main_velocity *= _stair_damping
+		gravity_vec *= _stair_damping
 
 	if is_jumping_started:
 		is_jumping_started = false
@@ -945,185 +1080,13 @@ func _stair_origin() -> Transform3D:
 	return origin
 
 
-func step_check(delta: float, jump_started: bool, step_result: MotorStepResult):
-	var is_step: bool = false
-	var hull := (
-		crouching_collision_shape if standing_collision_shape.disabled else standing_collision_shape
-	)
-
-	var step_height_main := StairStepRule.search_height(
-		is_in_air, is_enabled_stair_stepping_in_air, step_height_default, step_height_in_air_default
-	)
-
-	if main_velocity.y >= 0:
-		for i in range(STEP_CHECK_COUNT):
-			var step_motion_result: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-
-			var step_height: Vector3 = StairStepRule.candidate(
-				step_height_main, i, STEP_CHECK_COUNT
-			)
-			var transform3d: Transform3D = _stair_origin()
-			var motion: Vector3 = step_height
-			var test_motion_params: PhysicsTestMotionParameters3D = (
-				PhysicsTestMotionParameters3D.new()
-			)
-			test_motion_params.from = transform3d
-			test_motion_params.motion = motion
-
-			var is_player_collided: bool = PhysicsServer3D.body_test_motion(
-				self.get_rid(), test_motion_params, step_motion_result
-			)
-
-			if is_player_collided and step_motion_result.get_collision_normal().y < 0:
-				continue
-
-			transform3d.origin += step_height
-			motion = main_velocity * delta
-			test_motion_params.from = transform3d
-			test_motion_params.motion = motion
-
-			is_player_collided = PhysicsServer3D.body_test_motion(
-				self.get_rid(), test_motion_params, step_motion_result
-			)
-
-			if not is_player_collided:
-				transform3d.origin += motion
-				motion = -step_height
-				test_motion_params.from = transform3d
-				test_motion_params.motion = motion
-
-				is_player_collided = PhysicsServer3D.body_test_motion(
-					self.get_rid(), test_motion_params, step_motion_result
-				)
-
-				if is_player_collided:
-					var rise := MotorCollisionSolver.contact_rise(
-						step_motion_result,
-						hull,
-						transform3d.origin.y - step_height.y,
-						step_height.y,
-						step_max_slope_degree,
-						main_velocity.y > 0
-					)
-					if not is_nan(rise):
-						is_step = true
-						step_result.is_step_up = true
-						step_result.diff_position.y = rise
-						step_result.normal = step_motion_result.get_collision_normal()
-						break
-			else:
-				var wall_collision_normal: Vector3 = step_motion_result.get_collision_normal()
-				transform3d.origin += wall_collision_normal * WALL_MARGIN
-				motion = StairStepRule.along_wall(main_velocity, delta, wall_collision_normal)
-				test_motion_params.from = transform3d
-				test_motion_params.motion = motion
-
-				is_player_collided = PhysicsServer3D.body_test_motion(
-					self.get_rid(), test_motion_params, step_motion_result
-				)
-
-				if not is_player_collided:
-					transform3d.origin += motion
-					motion = -step_height
-					test_motion_params.from = transform3d
-					test_motion_params.motion = motion
-
-					is_player_collided = PhysicsServer3D.body_test_motion(
-						self.get_rid(), test_motion_params, step_motion_result
-					)
-
-					if is_player_collided:
-						var rise := MotorCollisionSolver.contact_rise(
-							step_motion_result,
-							hull,
-							transform3d.origin.y - step_height.y,
-							step_height.y,
-							step_max_slope_degree,
-							main_velocity.y > 0
-						)
-						if not is_nan(rise):
-							is_step = true
-							step_result.is_step_up = true
-							step_result.diff_position.y = rise
-							step_result.normal = step_motion_result.get_collision_normal()
-							break
-
-	if not jump_started and not is_step and movement_grounded():
-		step_result.is_step_up = false
-		var step_motion_result: PhysicsTestMotionResult3D = PhysicsTestMotionResult3D.new()
-		var transform3d: Transform3D = _stair_origin()
-		var motion: Vector3 = main_velocity * delta
-		var test_motion_params: PhysicsTestMotionParameters3D = PhysicsTestMotionParameters3D.new()
-		test_motion_params.from = transform3d
-		test_motion_params.motion = motion
-		test_motion_params.recovery_as_collision = true
-
-		var is_player_collided: bool = PhysicsServer3D.body_test_motion(
-			self.get_rid(), test_motion_params, step_motion_result
-		)
-
-		if not is_player_collided:
-			transform3d.origin += motion
-			motion = -step_height_main
-			test_motion_params.from = transform3d
-			test_motion_params.motion = motion
-
-			is_player_collided = PhysicsServer3D.body_test_motion(
-				self.get_rid(), test_motion_params, step_motion_result
-			)
-
-			if is_player_collided:
-				var descent := StairStepRule.descent(
-					step_motion_result.get_collision_normal(),
-					step_motion_result.get_travel(),
-					STEP_DOWN_MARGIN,
-					step_max_slope_degree
-				)
-				if not is_nan(descent):
-					is_step = true
-					step_result.diff_position.y = descent
-					step_result.normal = step_motion_result.get_collision_normal()
-		elif is_zero_approx(step_motion_result.get_collision_normal().y):
-			var wall_collision_normal: Vector3 = step_motion_result.get_collision_normal()
-			transform3d.origin += wall_collision_normal * WALL_MARGIN
-			motion = StairStepRule.along_wall(main_velocity, delta, wall_collision_normal)
-			test_motion_params.from = transform3d
-			test_motion_params.motion = motion
-
-			is_player_collided = PhysicsServer3D.body_test_motion(
-				self.get_rid(), test_motion_params, step_motion_result
-			)
-
-			if not is_player_collided:
-				transform3d.origin += motion
-				motion = -step_height_main
-				test_motion_params.from = transform3d
-				test_motion_params.motion = motion
-
-				is_player_collided = PhysicsServer3D.body_test_motion(
-					self.get_rid(), test_motion_params, step_motion_result
-				)
-
-				if is_player_collided:
-					var descent := StairStepRule.descent(
-						step_motion_result.get_collision_normal(),
-						step_motion_result.get_travel(),
-						STEP_DOWN_MARGIN,
-						step_max_slope_degree
-					)
-					if not is_nan(descent):
-						is_step = true
-						step_result.diff_position.y = descent
-						step_result.normal = step_motion_result.get_collision_normal()
-
-	return is_step
-
-
 func _on_sliding_timer_timeout():
 	is_free_looking = false
 
 
 func present_roll_ticks(ticks: int, duration: int) -> void:
+	if not animation_player.has_animation(&"roll"):
+		return
 	if animation_player.current_animation != &"roll":
 		animation_player.play(&"roll", -1.0, 0.0)
 	var phase := LandingRollRule.phase(ticks, duration)
@@ -1138,7 +1101,7 @@ func reset_roll_presentation() -> void:
 
 
 func _on_animation_player_animation_finished(anim_name):
-	if not authority_movement and not owner_prediction:
+	if landing_enabled and not authority_movement and not owner_prediction:
 		is_roll_animation_finished = anim_name == "roll"
 
 
@@ -1283,6 +1246,19 @@ func _physics_process(delta):
 		_solo_interaction_ray.force_raycast_update()
 	if state_chart.can_process() or authority_movement:
 		motor.tick(current_command, delta)
+		if (
+			not _has_posture
+			and not is_sitting
+			and not crouching_collision_shape.disabled
+			and current_moving_state not in [MovingState.SWIMMING, MovingState.LEDGE_CLIMBING]
+			and (
+				not authority_movement
+				or authority_movement.committed_tick != Engine.get_physics_frames()
+			)
+		):
+			crouch_shapecast.force_shapecast_update()
+			if not crouch_shapecast.is_colliding():
+				motor.select_hulls(standing_collision_shape, true, crouching_collision_shape, false)
 
 
 func _handle_command_edge(edge: int, index: int) -> void:
@@ -1300,7 +1276,7 @@ func _handle_command_edge(edge: int, index: int) -> void:
 	):
 		actor_elements.struggle()
 	if (
-		action == LegacyActorInput.wire(&"movement_crouch")
+		action == _crouch_wire
 		and pressed
 		and current_command.toggle_crouch
 		and not is_movement_locked_by_elements()
@@ -1563,7 +1539,7 @@ func _handle_jump_on_platform():
 func _jump(_jump_target_speed) -> void:
 	jump_target_speed = _jump_target_speed
 
-	if current_command.is_held(LegacyActorInput.wire(&"movement_sprint")):
+	if current_command.is_held(_sprint_wire):
 		was_sprinting = true
 	else:
 		was_sprinting = false
@@ -1677,7 +1653,7 @@ func set_landing_audio(vertical_velocity: float) -> void:
 func _on_grounded_state_entered() -> void:
 	current_lerp_speed = lerp_speed
 	# Only trigger landing sound if the player was airborne and the velocity exceeds the threshold
-	if was_in_air and last_velocity.y < landing_threshold:
+	if landing_enabled and was_in_air and last_velocity.y < landing_threshold:
 		set_landing_audio(last_velocity.y)
 		# Play the landing sound
 		_network_footstep(current_lerp_speed)
@@ -1719,19 +1695,19 @@ func finish_ground(delta: float) -> void:
 		var damage_ratio: float = last_velocity.y / fall_damage_threshold
 		decrease_attribute("health", int(fall_damage * damage_ratio))
 
-	var landing := MotorStepRule.landing(
-		last_velocity.y, landing_min_roll_velocity, landing_min_velocity
-	)
-	if landing == MotorStepRule.Landing.HARD:
+	if landing_enabled:
+		var landing := LandingRollRule.classify(
+			last_velocity.y, landing_min_roll_velocity, landing_min_velocity
+		)
 		if LandingRollRule.starts(landing, disable_roll_anim):
-			was_standing = current_body_posture_state == BodyPostureState.STANDING
+			was_standing = _has_posture and current_body_posture_state == BodyPostureState.STANDING
 			is_sprinting_in_airborne = false
 			state_chart.send_event("roll")
 			return
-	elif landing == MotorStepRule.Landing.LAND:
-		animation_player.play("landing")
+		if landing == LandingRollRule.Landing.LAND:
+			animation_player.play("landing")
 
-	if was_sliding and is_on_floor():
+	if _has_slide and was_sliding and is_on_floor():
 		state_chart.send_event("slide")
 		return
 
@@ -1739,13 +1715,16 @@ func finish_ground(delta: float) -> void:
 	direction = MotorStepRule.heading(body.global_transform.basis, input_direction)
 	_footstep_sounds_system()
 
-	if SlideRule.from_jump(
-		was_jumping,
-		jumped_from_slide,
-		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
-		is_sprinting_in_airborne,
-		current_body_posture_state == BodyPostureState.CROUCHING,
-		jumped_from_crouch
+	if (
+		_has_slide
+		and SlideRule.from_jump(
+			was_jumping,
+			jumped_from_slide,
+			current_command.is_held(_sprint_wire),
+			is_sprinting_in_airborne,
+			current_body_posture_state == BodyPostureState.CROUCHING,
+			jumped_from_crouch
+		)
 	):
 		was_sprinting = false
 		state_chart.send_event("slide")
@@ -1863,7 +1842,16 @@ func _read_speed_inputs() -> void:
 
 func _speed_for(mode: MotorState.Mode, delta: float) -> float:
 	_read_speed_inputs()
-	return LegacyGroundRule.speed(mode, _motion, _speed_profile, delta)
+	return GroundMovementRule.speed(
+		mode,
+		_motion,
+		_speed_profile.walking_speed,
+		_speed_profile.sprinting_speed,
+		_speed_profile.crouching_speed,
+		_speed_profile.can_bunnyhop,
+		_speed_profile.lerp_speed,
+		delta
+	)
 
 
 func _on_walking_state_physics_processing(delta: float) -> void:
@@ -1873,9 +1861,10 @@ func _on_walking_state_physics_processing(delta: float) -> void:
 
 	if SprintStaminaRule.can_start_sprint(
 		on_ladder,
-		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
+		current_command.is_held(_sprint_wire),
 		stamina_attribute != null,
-		stamina_attribute.value_current if stamina_attribute else 0.0
+		stamina_attribute.value_current if stamina_attribute else 0.0,
+		_admit_without_spend
 	):
 		state_chart.send_event("sprint")
 		return
@@ -1908,13 +1897,14 @@ func _on_sprinting_state_exited() -> void:
 
 
 func _on_sprinting_state_physics_processing(delta: float) -> void:
-	if current_command.is_held(LegacyActorInput.wire(&"movement_sprint")):
+	if current_command.is_held(_sprint_wire):
 		var eligibility := SprintStaminaRule.sprint(
 			stamina_attribute != null, stamina_attribute.value_current if stamina_attribute else 0.0
 		)
 		if eligibility != SprintStaminaRule.Sprint.EMPTY:
 			if eligibility == SprintStaminaRule.Sprint.LOW:
-				bunny_hop_speed = sprinting_speed
+				if _has_bunny_hop:
+					bunny_hop_speed = sprinting_speed
 				state_chart.send_event("walk")
 				return
 
@@ -1933,17 +1923,29 @@ func _on_sprinting_state_physics_processing(delta: float) -> void:
 			_read_speed_inputs()
 			_speed_profile.bunny_hop_acceleration = bunny_hop_acceleration
 			_speed_profile.max_speed = max_speed
-			LegacyGroundRule.sprint_takeoff(_motion, _speed_profile, delta, _motion)
-			bunny_hop_speed = _motion.bunny_hop_speed
+			if _has_bunny_hop:
+				BunnyHopRule.sprint_takeoff(
+					_motion,
+					_speed_profile.sprinting_speed,
+					_speed_profile.bunny_hop_acceleration,
+					_speed_profile.max_speed,
+					_speed_profile.can_bunnyhop,
+					_speed_profile.lerp_speed,
+					delta,
+					_motion
+				)
+				bunny_hop_speed = _motion.bunny_hop_speed
 			current_speed = _motion.current_speed
 
 			if not _can_jump():
-				bunny_hop_speed = sprinting_speed
+				if _has_bunny_hop:
+					bunny_hop_speed = sprinting_speed
 				return
 
-			_jump(bunny_hop_speed)
+			_jump(bunny_hop_speed if _has_bunny_hop else sprinting_speed)
 	else:
-		bunny_hop_speed = sprinting_speed
+		if _has_bunny_hop:
+			bunny_hop_speed = sprinting_speed
 		state_chart.send_event("walk")
 
 
@@ -1972,7 +1974,7 @@ func _on_sliding_state_exited() -> void:
 
 
 func _on_sliding_state_physics_processing(_delta: float) -> void:
-	var sprint := current_command.is_held(LegacyActorInput.wire(&"movement_sprint"))
+	var sprint := current_command.is_held(_sprint_wire)
 	var action := SlideRule.action(
 		input_direction,
 		sprint,
@@ -2176,8 +2178,9 @@ func _on_rolling_state_entered() -> void:
 		present_roll_ticks(_motion.roll_ticks, authority_movement.profile.roll_duration_ticks)
 	else:
 		animation_player.play("roll")
-	try_crouch = true
-	state_chart.send_event("crouch")
+	if _has_posture:
+		try_crouch = true
+		state_chart.send_event("crouch")
 
 
 func _on_rolling_state_exited() -> void:
@@ -2188,12 +2191,12 @@ func _on_rolling_state_exited() -> void:
 
 
 func _on_rolling_state_physics_processing(_delta: float) -> void:
-	var finished := is_roll_animation_finished
 	if authority_movement:
 		_motion.roll_ticks = LandingRollRule.remaining(_motion.roll_ticks)
 		present_roll_ticks(_motion.roll_ticks, authority_movement.profile.roll_duration_ticks)
-		finished = _motion.roll_ticks == 0
-	if finished:
+	if LandingRollRule.finished(
+		authority_movement != null, _motion.roll_ticks, is_roll_animation_finished
+	):
 		is_roll_animation_finished = false
 		if was_standing:
 			try_crouch = false
@@ -2223,16 +2226,18 @@ func finish_air(delta: float) -> void:
 	MotorStepRule.finish_air(
 		_motion,
 		is_on_ceiling(),
-		current_command.is_held(LegacyActorInput.wire(&"movement_sprint")),
+		current_command.is_held(_sprint_wire),
 		sprinting_speed,
 		delta,
-		_motion
+		_motion,
+		_has_bunny_hop
 	)
 	main_velocity = _motion.main_velocity
 	gravity_vec = _motion.gravity_vec
 	was_sprinting = _motion.was_sprinting
 	is_sprinting_in_airborne = _motion.is_sprinting_in_airborne
-	bunny_hop_speed = _motion.bunny_hop_speed
+	if _has_bunny_hop:
+		bunny_hop_speed = _motion.bunny_hop_speed
 
 	if slide_audio_player:
 		slide_audio_player.stop()
@@ -2256,7 +2261,7 @@ func _on_air_control_state_exited() -> void:
 func _on_air_control_state_physics_processing(_delta: float) -> void:
 	direction = MotorStepRule.air_heading(direction, body.global_transform.basis, input_direction)
 
-	if main_velocity.y <= free_fall_min_velocity:
+	if landing_enabled and main_velocity.y <= free_fall_min_velocity:
 		state_chart.send_event("fall")
 
 
@@ -2277,17 +2282,18 @@ func _on_jumping_state_physics_processing(delta: float) -> void:
 
 	current_speed = _speed_for(MotorState.Mode.JUMPING, delta)
 
-	if is_on_wall():
+	if _has_bunny_hop and is_on_wall():
 		if JumpRule.hits_wall(direction, get_wall_normal(), bunny_hop_wall_slide_angle):
 			bunny_hop_speed = sprinting_speed
 
 	if current_body_posture_state != BodyPostureState.CROUCHING:
 		if _is_ledge_climbable():
-			bunny_hop_speed = sprinting_speed
+			if _has_bunny_hop:
+				bunny_hop_speed = sprinting_speed
 			state_chart.send_event("ledge_climb")
 			return
 
-	if main_velocity.y <= free_fall_min_velocity:
+	if landing_enabled and main_velocity.y <= free_fall_min_velocity:
 		state_chart.send_event("fall")
 
 
@@ -2407,8 +2413,11 @@ func _on_swimming_state_entered() -> void:
 	was_in_swimming_state = true
 	was_in_crouching_state_before_swim = is_in_crouching_state()
 
-	try_crouch = true
-	state_chart.send_event("crouch")
+	if _has_posture:
+		try_crouch = true
+		state_chart.send_event("crouch")
+	else:
+		motor.select_hulls(standing_collision_shape, false, crouching_collision_shape, true)
 
 
 func _on_swimming_state_exited() -> void:
@@ -2474,9 +2483,7 @@ func _on_crouching_state_physics_processing(delta: float) -> void:
 		and !is_movement_locked_by_elements()
 	):
 		try_crouch = MotorPostureRule.latch(
-			try_crouch,
-			current_command.toggle_crouch,
-			current_command.is_held(LegacyActorInput.wire(&"movement_crouch"))
+			try_crouch, current_command.toggle_crouch, current_command.is_held(_crouch_wire)
 		)
 
 		if not MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):
@@ -2489,7 +2496,8 @@ func _on_crouching_state_physics_processing(delta: float) -> void:
 #region Standing State
 func _on_standing_state_entered() -> void:
 	current_body_posture_state = BodyPostureState.STANDING
-	sliding_timer.stop()
+	if sliding_timer:
+		sliding_timer.stop()
 	crouch_shapecast.enabled = false
 
 
@@ -2505,7 +2513,7 @@ func _on_standing_state_physics_processing(delta: float) -> void:
 		and current_moving_state != MovingState.ROLLING
 	):
 		try_crouch = MotorPostureRule.latch(
-			try_crouch, false, current_command.is_held(LegacyActorInput.wire(&"movement_crouch"))
+			try_crouch, false, current_command.is_held(_crouch_wire)
 		)
 	if current_moving_state != MovingState.LEDGE_CLIMBING:
 		if MotorPostureRule.crouch_requested(try_crouch, crouch_shapecast.is_colliding()):

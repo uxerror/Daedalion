@@ -4,7 +4,7 @@ Daedalion 1.4 gives each admitted identity a server-owned Advanced player and pr
 
 ## Release qualification in 1.4
 
-Protocol 30 uses authority movement, owner prediction and historical hit registration by default.
+Protocol 31 uses authority movement, owner prediction and historical hit registration by default.
 Operators can select server-pose movement with `COGITO_AUTHORITY_MOVEMENT=0`, disable local prediction
 with `COGITO_OWNER_PREDICTION=0`, or set `lag_compensation=false`. NS9 measures the defaults.
 At 150 ms the GDScript owner budget is 3 ms p95 per nonempty non-contact correction and
@@ -168,13 +168,13 @@ respawn_delay=10.0
 | `respawn_delay` | Finite, nonnegative seconds, default `10.0`. Zero enables immediate requests. | `--respawn-delay 1.5` |
 | `display_name` | `Host` for the listen player. Clients supply their own name in join credentials, default `Player`. | Config file |
 
-The protocol version is 30, including sessions with the authority movement switch off. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
+The protocol version is 31, including sessions with the authority movement switch off. Direct internet connections require the selected UDP port to reach the server. ENet support in MP0 covers native direct-address connections and LAN.
 
 The dedicated level starts empty and simulates admitted remote avatars. Their first-person cameras, HUDs and light-meter cameras are omitted. The default demo boot prevents the menu subtree from entering the tree. Dedicated startup skips solo save recovery and cleanup, the fade panel, game options, graphics and input-map setup by Cogito's menu autoload. The engine still loads project resources, Cogito settings and the existing autoload nodes, including InputHelper, DebugLine, InputRouter, audio and quest services. The dedicated export configures a simulation main scene and strips authored presentation when packing. Room physics uses a non-rendering SubViewport. The operator guide describes the pack and service installation.
 
 ## Profile admission
 
-Both server implementations check `network.session.hello(protocol, content, claim, digest)` on reliable channel zero. Protocol and content checks precede the digest check. Protocol 29 receives `Protocol version mismatch`. The digest is SHA-256 over compact sorted-key JSON containing the resolved simulation digest and the checkpoint schema. Each numeric wire ID binds a semantic ID, owning module, record version and value-record flag. The demo endpoint compiles the actor modules over its configured game profile. Static worlds admit their own resolved modules and content revision. A compatible legacy client continues to the existing identity challenge. A compatible static-world peer receives `network.session.admitted` on its session branch.
+Both server implementations check `network.session.hello(protocol, content, claim, digest)` on reliable channel zero. Protocol and content checks precede the digest check. Protocol 30 receives `Protocol version mismatch`. The digest is SHA-256 over compact sorted-key JSON containing the resolved simulation digest and the checkpoint schema. Each numeric wire ID binds a semantic ID, owning module, record version and value-record flag. The demo endpoint compiles the actor modules over its configured game profile. Static worlds admit their own resolved modules and content revision. A compatible legacy client continues to the existing identity challenge. A compatible static-world peer receives `network.session.admitted` on its session branch.
 
 The existing server-to-client `network.session.admission_denied` RPC (`_denied`) carries the reason. A simulation mismatch adds one dictionary argument, for example `{"rows": ["movement.motor@1.0.0 <sha256>"], "complete": true}`. Each row contains the module ID, its version and SHA-256 of the canonical JSON of that module's simulation settings. The server sends a prefix in ascending ID order, limited to 256 rows and 48 KiB of UTF-8 row data including one separator per row. Godot adds RPC and Variant framing. When either limit is reached, `complete` is false. The client prints up to eight missing, extra, version or settings differences, plus a truncation notice when applicable. It compares extra modules only within the known prefix. A schema, world or clock change can produce a refusal with identical module rows. Successful connections exchange only the digest for this check.
 
@@ -555,7 +555,7 @@ The project uses 60 physics ticks per second by default. Commands use unreliable
 
 Use `CogitoNet.player_world.travel.endpoint_for(player_id)` to find the room hosting a live identity, then call its `avatar_for(player_id)`. Its `actor` is the Advanced node. On a replica, `timeline.latest()` exposes the last received pose including `tick` and `ack`. On the server, `actor.last_consumed_sequence` records the last applied command.
 
-### Owner checkpoint (v7, protocol 30)
+### Owner checkpoint (v8, protocol 31)
 
 The reliable channel 0 spawn and in-place respawn include a packed `owner_state` field
 in the owner's pose dictionary. At 25 Hz the authority sends each ready client a single
@@ -579,21 +579,46 @@ after skipping 41 is GAP, with ack 42 and the new last-fresh tick. A null sample
 and retains both ack and last-fresh tick. Each forward skip and each entry into HELD or
 NEUTRAL increments the discontinuity count.
 
-**Block layout v7 (protocol 30).** Every owner delivery seals the complete set at tick T. All fields are little-endian. The 96-byte header carries version (u8), disposition and flags (u8), rate in Hz (u16), then eleven signed 64-bit values in order: binding, life, revision, generation, tick, ack, last fresh tick, discontinuities, epoch, set generation and watermark. The final two u16 counts describe value records and room records. Disposition occupies bits 0–1, dynamic-support fallback bit 2 and eligibility bit 7.
+**Block layout v8 (protocol 31).** Each owner delivery seals the set at tick T. The 94-byte little-endian header carries version (u8), flags/disposition (u8), rate in Hz (u16), eleven i64 fields (binding, life, revision, generation, tick, ack, last fresh tick, discontinuities, epoch, set generation and watermark), then two u8 counts (values, room members). Bits 0–1 hold disposition, bit 2 marks dynamic-support fallback and bit 7 marks eligibility. A v7 envelope is refused before records are read.
 
-An eligible checkpoint contains exactly the value records declared by the admitted profile, in ascending wire order. Each has a four-byte header (wire ID u8, version u8, length u16). The avatar lifetime is inherited from the header. The demo binds wire 1 to `movement.motor.motion` (292 bytes) and wire 9 to `movement.legacy_locomotion.state` (198 bytes), both v1. The motor owns pose, posture ID, aim, velocity and contacts. The legacy block owns posture latches, ladder/ledge/slide/roll memory, timers and stamina. Fallback carries zero value records. Room members follow in (entity, wire) order with the existing 16-byte header (u32 handle, i64 lifetime, u8 wire, u8 version, u16 length). Omitting a member removes it. Readers reject duplicate or unknown IDs, wrong version or length, non-finite motion, invalid dependencies, truncation and trailing bytes before publishing. The limits are 16 value records, 16 entities/records counting the eligible avatar once, and 4096 bytes per payload.
+An eligible actor sends every value selected for its admitted archetype in ascending wire order. Each value carries a wire ID (u8) and a little-endian u16. Its low 12 bits store payload length minus one. Its high four bits store version minus one for versions 1–15. A high nibble of 15 precedes an additional version byte in the range 16–255. Lengths exclude the header. The actor lifetime is inherited. Fallback carries zero values. Room members follow in (entity, wire) order with a 16-byte header (u32 handle, i64 lifetime, u8 wire, u8 version, u16 length). Omitting a member removes it. Readers verify IDs, version, canonical order, exact byte consumption and owner invariants before publication. The limits are 16 values, 16 members counting an eligible avatar once, and 4096 bytes per payload.
 
-| Demo state | v6 bytes | v7 bytes |
+| Wire | Semantic record | Version | Payload bytes |
+|---:|---|---:|---:|
+| 1 | `movement.motor.motion` | 2 | 291, 299 or 307 |
+| 2 | `physics.carry.grip` | 1 | 1–4096 |
+| 3 | `combat.equipment.phase` | 1 | 56 |
+| 4 | `transport.seat.occupancy` | 1 | 125 |
+| 5 | `physics.contact.motion` | 1 | 102 |
+| 6 | `physics.contact.impulse` | 1 | 28–4088, multiples of 28 |
+| 7 | `physics.scripted_motion.displacement` | 1 | 32 |
+| 8 | `physics.carry.spring` | 1 | 50 |
+| 9 | `movement.legacy_locomotion.state` | 2 | 25 |
+| 10 | `movement.posture.state` | 1 | 25 |
+| 11 | `movement.sprint.state` | 1 | 1 |
+| 12 | `movement.bunny_hop.state` | 1 | 8 |
+| 13 | `movement.slide.state` | 1 | 17 |
+| 14 | `movement.stairs.state` | 1 | 13 |
+| 15 | `movement.landing.state` | 1 | 5 |
+| 16 | `movement.stamina.state` | 1 | 26 + 8 per runtime override |
+
+Wire 1 packs mode and posture, latches and the presence of two nonzero f64 jump values. Eight f64 stamina settings are bound from the admitted profile. A mask carries deviations such as a changed run rate or a restored maximum. Each deviation retains its full f64. With both jump values and all eight overrides, the eligible full demo block occupies 612 bytes.
+
+| Mode or profile | v7 bytes | v8 bytes |
 |---|---:|---:|
-| Ground | 612 | 594 |
-| Air | 612 | 594 |
-| Crouch | 612 | 594 |
-| Slide | 612 | 594 |
-| Ladder | 612 | 594 |
-| Swim | 612 | 594 |
-| Ledge | 612 | 594 |
+| ground | 594 | 532 |
+| air | 594 | 532 |
+| crouch | 594 | 532 |
+| slide | 594 | 532 |
+| ladder | 594 | 532 |
+| swim | 594 | 532 |
+| ledge | 594 | 548 |
+| roll | 594 | 532 |
+| sprint | 594 | 532 |
+| motor_only | 392 | 388 |
+| without_slide | 594 | 512 |
 
-These measurements cover the private checkpoint without optional room records or RPC framing. Fallback remains 96 bytes.
+The measurements cover one private actor without room members or RPC framing. The v7 demo had one aggregate state record, including slide even when unused. The v8 header-only fallback occupies 94 bytes.
 
 The position uses the same binary32 components as the shipped Godot Vector3 build.
 At a level-local coordinate of 100 km the spacing is 7.8125 mm. Encoding introduces
@@ -605,7 +630,7 @@ clearance describe its contacts. Eligible surfaces include segment-driven doors 
 constant tuning come from the matched prefab.
 
 `avatar.latest_owner_baseline()` returns the latest accepted OwnerCheckpointSnapshot or null.
-Its `state` is a decoded MotorState on eligible ticks and null on fallback.
+`MotorMotionRecord.state(snapshot)` returns a decoded MotorState on eligible ticks and null on fallback.
 Consumers treat it as read-only. Reception checks binding, life, revision, generation,
 envelope tick/ack and a strictly newer timeline tick before reconciliation.
 A new life seeds a fresh timeline. Despawn, disconnect and room retirement release the
@@ -641,7 +666,7 @@ on the server to use the chart-driven authority, or `COGITO_OWNER_PREDICTION=0` 
 to follow server poses. An explicit `1` enables either setting. The reliable owner spawn
 advertises whether this incarnation has a movement kernel. A client creates its predictor
 only when the server advertises it and the local prefab supplies a matching profile.
-An opted-out server continues sending authoritative poses and 96-byte fallback checkpoints.
+An opted-out server continues sending authoritative poses and 94-byte fallback checkpoints.
 Physics defaults to 60 Hz, pose publication to 25 Hz and remote interpolation to 100 ms. A listen host runs its own authority movement once.
 
 The latest accepted private checkpoint replaces the queued one. At the beginning of the
@@ -755,8 +780,8 @@ preceding segment at the boundary. The room retains the predecessor and revision
 128 ticks, covering the owner command history and the 200 ms hit rewind.
 Door and plate rows travel with their durable state. Other changed collider rows
 use room-local Scripted addresses. A new subscription receives the retained rows and
-sample tick silently. Room saves rebase effective ticks at restore. The v7 owner
-checkpoint stays 96 B for the header and 594 B for an avatar-only full checkpoint.
+sample tick silently. Room saves rebase effective ticks at restore. The v8 owner
+checkpoint uses a 94 B header and the actor-only sizes listed above.
 
 Plate occupancy comes from the authority overlap. The first eligible player or weight
 starts the downstroke. The last departure starts the return stroke. A blocked upward
@@ -837,7 +862,7 @@ refresh on the next live send. Replay never sends that request. A rider stores a
 frame and sweeps the change in its world position. The existing jump and step-off policy supplies
 the departure velocity.
 
-Private v7 record type 5 adds a 102-byte payload plus the 16-byte record header. It carries the
+Private v8 record type 5 adds a 102-byte payload plus the 16-byte record header. It carries the
 basis, origin, velocities, last contact normal, ground handle and local point, sleep/freeze bits
 and clear-tick age. The room binding and epoch scope the stable authored and runtime handles.
 The authority sends `[persistent_id, handle]` pairs in the reliable join baseline. A restored room can have fewer authored objects than the fresh client scene.
@@ -889,9 +914,9 @@ The checkpoint retains the target through rise, middle (request the crouching hu
 final (move onto the top). Releasing jump aborts during rise. auto_stand_after_climb
 requests standing on completion, subject to clearance. The checkpoint stores a shape/provider key and the lip position in its local frame. Each command resolves that point against the current Scripted segment, swept Contact state or observed actor hull. The full transform includes rotation. A missing ledge releases the grip.
 
-An eligible hard landing enters Rolling on the landing tick. The profile derives the
-duration once from the first-person roll clip, rounded up to a whole number of physics
-ticks. The shipped clip lasts one second, or 60 ticks at 60 Hz. The entry posture and
+An eligible hard landing enters Rolling on the landing tick. The admitted
+`LandingSettings.roll_duration_ticks` controls network simulation time. The demo
+uses 60 ticks on listen, dedicated and predicting owners, including without a playing clip. The entry posture and
 overhead clearance govern standing on exit. With disable_roll_anim set, a hard landing
 skips the roll. Camera animation and landing audio follow live frames. The public pose
 can include roll_phase for the observer's mannequin. Gameplay queries use the
@@ -1288,7 +1313,7 @@ an automatic occurrence uses ordinal 32. Commit validates control, equipment, ma
 and tick-based cooldown once for that sequence. Damage uses the current authority eye.
 The server validates the display timestamp for hitscan and bounded melee.
 
-The v7 owner set carries Input record (1, 3) while wielding. Its 56-byte payload holds
+The v8 owner set carries Input record (1, 3) while wielding. Its 56-byte payload holds
 equip generation, remaining cooldown and reload ticks, authored durations, weapon and ammo
 type, magazine, capacity, reserve units and the next available ammo type. After an ack the
 owner restores the record and applies its outstanding commands as value changes. Inventory
@@ -1539,7 +1564,7 @@ preserves occupancy. Disconnect, identity takeover, death, departure and seat re
 release the grant once. Driver release zeros the vehicle's momentum. Other seats retain
 their grants.
 
-A v7 private record at (1, 4) uses the seat grant generation as its lifetime. Its
+A v8 private record at (1, 4) uses the seat grant generation as its lifetime. Its
 125-byte payload contains the vehicle pose, marker basis and offset relative to the
 vehicle, linear velocity, turn momentum, driver generation and driving flag. Avatar
 life, room binding and pose revision scope the enclosing checkpoint. The shipped chair

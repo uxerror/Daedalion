@@ -100,15 +100,6 @@ func read(data: PackedByteArray) -> void:
 	driving = data[124] == 1
 
 
-static func valid(data: PackedByteArray) -> bool:
-	if data.size() != BYTES or data[124] > 1 or data.decode_s64(116) < int(data[124]):
-		return false
-	for vector: Vector3 in data.slice(0, 108).to_vector3_array():
-		if not vector.is_finite():
-			return false
-	return is_finite(data.decode_double(108))
-
-
 static func basis_error(a: Basis, b: Basis) -> float:
 	# Basis axis chords also capture a change of scale.
 	return maxf(a.x.distance_to(b.x), maxf(a.y.distance_to(b.y), a.z.distance_to(b.z)))

@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/modules/movement/landing/landing_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Capability"]
+script = ExtResource("cap")
+id = "movement.landing.impact"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.landing"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+depends = {"movement.motor": "^1.0.0"}
+requires = [SubResource("Motor")]
+provides = [SubResource("Capability")]
+simulation = {"movement.landing.impact": "Input"}
+settings_type = SubResource("Settings")
+settings_schema = {"landing_min_velocity": "simulation", "landing_min_roll_velocity": "simulation", "free_fall_min_velocity": "simulation", "free_fall_die_velocity": "simulation", "fall_damage_threshold": "simulation", "fall_damage": "simulation", "roll_enabled": "simulation", "roll_duration_ticks": "simulation", "roll_animation_player": "presentation"}
+factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/landing/landing_ability.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/landing/landing_ability.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/landing/landing_ability.gd")}
+phases = PackedStringArray("contacts")
+checkpoint_records = {"movement.landing.state": {"wire": 15, "version": 1, "kind": "value", "codec": "res://addons/daedalion/modules/movement/landing/landing_roll_record.gd", "min_bytes": 5, "max_bytes": 5}}

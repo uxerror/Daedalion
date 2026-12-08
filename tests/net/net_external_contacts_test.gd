@@ -52,7 +52,7 @@ func test_lost_small_impulse_recovers_from_sealed_position(
 ) -> void:
 	await _ticks(55)
 	var prediction := _owner.prediction
-	var generation := prediction.baseline.modifier_generation
+	var generation := MotorMotionRecord.motion(prediction.baseline).modifier_generation
 	var start := _authority.actor.position
 	_network[2].configure(1, 1, {"loss": 1.0})
 	_authority.actor.apply_external_force(Vector3.RIGHT * 0.24)
@@ -62,7 +62,9 @@ func test_lost_small_impulse_recovers_from_sealed_position(
 	# All snapshots containing the event were lost. The 4 mm displacement is
 	# inside the normal match tolerance and the second gap exceeds the command ring.
 	assert_bool(prediction.active).is_true()
-	assert_int(prediction.baseline.modifier_generation).is_greater(generation)
+	assert_int(MotorMotionRecord.motion(prediction.baseline).modifier_generation).is_greater(
+		generation
+	)
 	assert_float(_authority.actor.position.x - start.x).is_equal_approx(0.004, 0.0001)
 	assert_float(_owner.actor.position.x).is_equal_approx(_authority.actor.position.x, 0.0001)
 
@@ -165,12 +167,20 @@ func test_moving_lip_climbs_in_body_frame(
 			else:
 				(body as CogitoDoor).open_door(null)
 		var block := prediction.queued
-		if block and block.state and block.state.mode == MODE.LEDGE_CLIMBING:
+		if (
+			block
+			and MotorMotionRecord.state(block)
+			and MotorMotionRecord.state(block).mode == MODE.LEDGE_CLIMBING
+		):
 			var post := prediction.post_at(block.ack)
 			if post:
-				assert_int(post.support_key).is_equal(block.state.support_key)
+				assert_int(post.support_key).is_equal(MotorMotionRecord.state(block).support_key)
 				assert_int(post.support_key).is_not_zero()
-				errors.append(post.transform.origin.distance_to(block.state.transform.origin))
+				errors.append(
+					post.transform.origin.distance_to(
+						MotorMotionRecord.state(block).transform.origin
+					)
+				)
 		if captured and _authority.actor.movement_grounded() and _authority.actor.position.y > 2.0:
 			break
 	assert_bool(captured).is_true()
@@ -217,10 +227,14 @@ func test_explosion_hits_each_target_once_and_replays_owner(
 		await _ticks(1)
 		assert_bool(prediction.active).is_true()
 		var block := prediction.queued
-		if block and block.state:
+		if block and MotorMotionRecord.state(block):
 			var post := prediction.post_at(block.ack)
 			if post:
-				errors.append(post.transform.origin.distance_to(block.state.transform.origin))
+				errors.append(
+					post.transform.origin.distance_to(
+						MotorMotionRecord.state(block).transform.origin
+					)
+				)
 			for key in block.records:
 				if key.y == SimulationCapability.IMPULSE:
 					var payload: PackedByteArray = block.records[key].payload

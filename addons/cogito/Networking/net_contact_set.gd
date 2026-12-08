@@ -449,7 +449,7 @@ func restore(block: OwnerCheckpointSnapshot) -> void:
 			var index: int = row.payload.decode_u32(32) >> 1
 			grip = Grip.new(key.x, row.life, space.handles[key.x].source.get_child(index))
 			grip.restore(row.payload)
-			var state := block.state
+			var state := MotorMotionRecord.state(block)
 			grip.previous_look = Vector3(state.body_yaw, state.neck_yaw, state.head_pitch)
 		if key.y == WIRE:
 			var data: PackedByteArray = block.records[key].payload

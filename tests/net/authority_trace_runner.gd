@@ -8,6 +8,8 @@ const MemorySuite := preload("memory_session_suite.gd")
 const Room := preload("../player/golden_level.tscn")
 const LANES := ["ground", "crouch", "toggle_roof", "stairs", "slide", "tired", "slope", "wall"]
 const SIZE_MODES := {
+	"sprint": [MotorState.Mode.SPRINTING],
+	"roll": [MotorState.Mode.ROLLING],
 	"ground": [MotorState.Mode.IDLE, MotorState.Mode.WALKING],
 	"air": [MotorState.Mode.JUMPING, MotorState.Mode.AIR_CONTROL],
 	"crouch": [MotorState.Mode.SNEAKING],
@@ -73,7 +75,7 @@ func _sound(node: Node, jump_sound: AudioStream) -> void:
 
 
 func _lane(lane: String) -> void:
-	var route := "ground" if lane == "air" else lane
+	var route := "ground" if lane in ["air", "sprint"] else lane
 	var room := Room.instantiate() as Node3D
 	get_tree().root.add_child(room)
 	get_tree().current_scene = room
@@ -128,10 +130,12 @@ func _lane(lane: String) -> void:
 				checkpoint.life = 1
 				checkpoint.generation = 1
 				actor.authority_movement.capture_checkpoint(actor, checkpoint)
-				var codec := LegacyCheckpointRecords.codec()
+				var codec := OwnerCheckpointFixture.codec()
 				var bytes := codec.encode(checkpoint)
 				if codec.decode(bytes) != null:
 					print("CHECKPOINT_BYTES ", lane, " ", bytes.size())
+					if lane == "ground":
+						_measure_profiles(checkpoint)
 				break
 			continue
 		if actor.authority_movement:
@@ -139,7 +143,7 @@ func _lane(lane: String) -> void:
 				shadow.advance(actor.current_command)
 				var reference := OwnerCheckpointSnapshot.new()
 				actor.authority_movement.capture_checkpoint(actor, reference)
-				shadow.compare_to(reference.state)
+				shadow.compare_to(MotorMotionRecord.state(reference))
 				if shadow.compared == 60:
 					shadow.report(lane)
 					shadows.erase(shadow)
@@ -174,3 +178,24 @@ func _lane(lane: String) -> void:
 	room.free()
 	peers.clear()
 	await get_tree().process_frame
+
+
+func _measure_profiles(checkpoint: OwnerCheckpointSnapshot) -> void:
+	var minimal := GameProfile.new()
+	minimal.id = "motor_only"
+	var entry := ModuleEntry.new()
+	entry.module_id = "movement.motor"
+	minimal.modules.append(entry)
+	var small := OwnerCheckpointCodec.new(ProfileCompiler.compile(minimal))
+	var demo := (
+		load("res://addons/daedalion/demo/profiles/demo_actor.tres").duplicate(true) as GameProfile
+	)
+	for module in demo.modules:
+		if module.module_id == "movement.slide":
+			module.enabled = false
+	var stripped := LegacyCheckpointRecords.for_profile(ProfileCompiler.compile(demo))
+	for row: Array in [["motor_only", small], ["without_slide", stripped]]:
+		var codec: OwnerCheckpointCodec = row[1]
+		var bytes := codec.encode(checkpoint)
+		if codec.decode(bytes):
+			print("CHECKPOINT_BYTES ", row[0], " ", bytes.size())

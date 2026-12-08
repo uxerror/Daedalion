@@ -37,7 +37,7 @@ func test_authority_push_while_turning_in_air() -> void:
 		await _ticks(1)
 		var block := _owner.prediction.queued
 		if block and block.tick > pushed:
-			assert_bool(block.state.on_floor).is_false()
+			assert_bool(MotorMotionRecord.state(block).on_floor).is_false()
 			_verify_replay(block)
 			break
 	assert_int(_owner.prediction.last_restore_tick).is_greater(pushed)
@@ -78,15 +78,15 @@ func test_server_lock_rejects_predicted_jump() -> void:
 	for i in 12:
 		await _ticks(1)
 		var block := _owner.prediction.queued
-		if block and block.input_blocked:
+		if block and MotorMotionRecord.motion(block).input_blocked:
 			var was_pending := _owner.feedback.pending.has(key)
 			var stale := _owner.timeline.latest().duplicate()
-			var stale_block := LegacyCheckpointRecords.codec().decode(
-				LegacyCheckpointRecords.codec().encode(block)
+			var stale_block := OwnerCheckpointFixture.codec().decode(
+				OwnerCheckpointFixture.codec().encode(block)
 			)
 			stale_block.ack = pending
 			stale.ack = pending
-			stale.owner_state = LegacyCheckpointRecords.codec().encode(stale_block)
+			stale.owner_state = OwnerCheckpointFixture.codec().encode(stale_block)
 			_client.player_world._receive_pose(_client.local_player_id(), block.life, stale)
 			assert_bool(_owner.feedback.pending.has(key)).is_equal(was_pending)
 			_verify_replay(block)
@@ -201,7 +201,10 @@ func test_held_ack_expiry_budget_and_resume() -> void:
 		if block.disposition == OwnerCheckpointSnapshot.Disposition.HELD:
 			if held and held.tick != block.tick:
 				assert_int(block.ack).is_equal(held.ack)
-				moving_hold = held.state.transform.origin != block.state.transform.origin
+				moving_hold = (
+					MotorMotionRecord.state(held).transform.origin
+					!= MotorMotionRecord.state(block).transform.origin
+				)
 				assert_int(_owner.prediction.last_restore_tick).is_equal(block.tick)
 			held = block
 		elif block.disposition == OwnerCheckpointSnapshot.Disposition.NEUTRAL and held:
@@ -225,8 +228,8 @@ func test_scope_ack_checks_and_coalescing_across_wire_wrap() -> void:
 	var base := 0xfffffffc
 	_owner.actor.last_consumed_sequence = base
 	prediction.reset()
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(_owner.latest_owner_baseline())
+	var block := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(_owner.latest_owner_baseline())
 	)
 	block.tick += 1
 	block.last_fresh_tick = block.tick
@@ -250,7 +253,9 @@ func test_scope_ack_checks_and_coalescing_across_wire_wrap() -> void:
 	prediction.begin_tick()
 	assert_int(prediction.last_restore_tick).is_equal(block.tick)
 	assert_array(prediction.last_replay).contains_exactly(range(base + 4, base + 9))
-	assert_float(prediction.state.transform.origin.z).is_less(block.state.transform.origin.z)
+	assert_float(prediction.state.transform.origin.z).is_less(
+		MotorMotionRecord.state(block).transform.origin.z
+	)
 	block.tick += 1
 	block.ack = base + 100
 	_deliver(block)
@@ -349,42 +354,53 @@ func test_unmarked_push_at_rest_converges_by_second_pose() -> void:
 func test_matched_ack_thresholds_and_discrete_state() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	var block := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(prediction.baseline)
 	)
-	var post := block.state.duplicate() as MotorState
+	var post := MotorMotionRecord.state(block).duplicate() as MotorState
 	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	post.transform.origin.x += 0.019
 	post.velocity.x += 0.099
 	post.head_position.y += 0.009
-	prediction.last_position_error = post.transform.origin.distance_to(block.state.transform.origin)
+	prediction.last_position_error = post.transform.origin.distance_to(
+		MotorMotionRecord.state(block).transform.origin
+	)
 	assert_bool(prediction._matches(block, block, post)).is_true()
 	post.head_position.y += 0.002
 	assert_bool(prediction._matches(block, block, post)).is_false()
-	post.head_position = block.state.head_position
+	post.head_position = MotorMotionRecord.state(block).head_position
 	post.velocity.x += 0.002
 	assert_bool(prediction._matches(block, block, post)).is_false()
-	post.velocity = block.state.velocity
+	post.velocity = MotorMotionRecord.state(block).velocity
 	prediction.last_position_error = 0.021
 	assert_bool(prediction._matches(block, block, post)).is_false()
 	prediction.last_position_error = 0.0
-	for key: String in MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS:
-		post.set(key, not block.state.get(key))
+	for key: String in (
+		MotorMotionRecord.STATE_FLAGS
+		+ LegacyLocomotionRecord.FLAGS_FIELDS
+		+ PostureRecord.FLAGS_FIELDS
+		+ SprintRecord.FLAGS_FIELDS
+		+ SlideRecord.FLAGS_FIELDS
+		+ StairRecord.FLAGS_FIELDS
+		+ LandingRollRecord.FLAGS_FIELDS
+		+ StaminaRecord.FLAGS_FIELDS
+	):
+		post.set(key, not MotorMotionRecord.state(block).get(key))
 		assert_bool(prediction._matches(block, block, post)).is_false()
-		post.set(key, block.state.get(key))
-	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
-		post.set(key, block.state.get(key) + 0.5 / block.rate)
+		post.set(key, MotorMotionRecord.state(block).get(key))
+	for key: String in SlideRecord.TIMERS_FIELDS + ["jump_remaining", "regen_remaining"]:
+		post.set(key, MotorMotionRecord.state(block).get(key) + 0.5 / block.rate)
 		assert_bool(prediction._matches(block, block, post)).is_true()
-		post.set(key, block.state.get(key) + 1.1 / block.rate)
+		post.set(key, MotorMotionRecord.state(block).get(key) + 1.1 / block.rate)
 		assert_bool(prediction._matches(block, block, post)).is_false()
-		post.set(key, block.state.get(key))
+		post.set(key, MotorMotionRecord.state(block).get(key))
 
 
 func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 	await _ticks(45)
 	var prediction := _owner.prediction
-	var reference := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	var reference := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(prediction.baseline)
 	)
 	reference.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
 	var anchor := prediction.state.transform.origin.x
@@ -398,48 +414,31 @@ func test_drift_accumulates_at_matching_ack_until_restore() -> void:
 		reference.ack = seq
 		reference.tick += 1
 		reference.last_fresh_tick = reference.tick
-		reference.state.copy_from(prediction.post_at(seq))
-		reference.state.transform.origin.x = anchor
-		prediction.queued = LegacyCheckpointRecords.codec().decode(
-			LegacyCheckpointRecords.codec().encode(reference)
+		MotorMotionRecord.state(reference).copy_from(prediction.post_at(seq))
+		MotorMotionRecord.state(reference).transform.origin.x = anchor
+		prediction.queued = OwnerCheckpointFixture.codec().decode(
+			OwnerCheckpointFixture.codec().encode(reference)
 		)
 		prediction.begin_tick()
 		assert_int(prediction.last_restore_tick).is_equal(prior if i < 3 else reference.tick)
 	assert_float(prediction.state.transform.origin.x).is_equal_approx(anchor, 0.00001)
 	var permission_sequence := prediction.newest + 1
 	prediction.live(_owner.actor.neutral_command(permission_sequence))
-	reference.state.copy_from(prediction.post_at(permission_sequence))
-	reference.state.jump_allowed = not reference.state.jump_allowed
+	MotorMotionRecord.state(reference).copy_from(prediction.post_at(permission_sequence))
+	MotorMotionRecord.state(reference).jump_allowed = not (
+		MotorMotionRecord.state(reference).jump_allowed
+	)
 	reference.ack = permission_sequence
 	reference.tick += 1
 	reference.last_fresh_tick = reference.tick
-	prediction.queued = LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(reference)
+	prediction.queued = OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(reference)
 	)
 	prediction.begin_tick()
 	assert_int(prediction.last_restore_tick).is_equal(reference.tick)
-	assert_bool(prediction.state.jump_allowed).is_equal(reference.state.jump_allowed)
-
-
-func test_cosmetic_bob_wrapped_look_and_stamina_gate() -> void:
-	await _ticks(45)
-	var prediction := _owner.prediction
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(prediction.baseline)
+	assert_bool(prediction.state.jump_allowed).is_equal(
+		MotorMotionRecord.state(reference).jump_allowed
 	)
-	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
-	block.state.body_yaw = PI - 0.0001
-	block.state.stamina = 5.0000002
-	var post := block.state.duplicate() as MotorState
-	post.eye_position += Vector3(0.03, 0.03, 0)
-	post.body_yaw = -PI + 0.0001
-	assert_bool(prediction._matches(block, block, post)).is_true()
-	post.stamina -= 0.0000004
-	assert_bool(prediction._matches(block, block, post)).is_false()
-	post.stamina = block.state.stamina
-	block.state.mode = MotorState.Mode.SWIMMING
-	post.mode = block.state.mode
-	assert_bool(prediction._matches(block, block, post)).is_false()
 
 
 func test_forced_revision_and_life_clear_history_preserve_watermark() -> void:

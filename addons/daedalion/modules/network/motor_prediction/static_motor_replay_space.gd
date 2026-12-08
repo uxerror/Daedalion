@@ -28,9 +28,12 @@ func bind(world: WorldContext, live: CharacterMotor) -> void:
 	query_body.collision_mask = live.body.collision_mask
 	query_body.collision_layer = 0
 	var hull := CollisionShape3D.new()
-	hull.shape = live.active_shape.shape
-	hull.transform = live.active_shape.transform
+	hull.shape = live.standing_hull.shape
+	hull.transform = live.standing_hull.transform
 	query_body.add_child(hull)
 	query_body.add_child(motor)
 	add_child(query_body)
+	motor.archetype_id = live.archetype_id
 	motor.bind_body(query_body, hull, live.settings, world.session._profile)
+	for ability in live.abilities:
+		ability.copy_to(motor, world.session._profile)

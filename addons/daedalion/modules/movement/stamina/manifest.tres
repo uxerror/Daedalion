@@ -1,0 +1,34 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/modules/movement/stamina/stamina_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Capability"]
+script = ExtResource("cap")
+id = "movement.stamina.budget"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.stamina"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+depends = {"movement.motor": "^1.0.0"}
+requires = [SubResource("Motor")]
+provides = [SubResource("Capability")]
+simulation = {"movement.stamina.budget": "Input"}
+settings_type = SubResource("Settings")
+settings_schema = {"value_max": "simulation", "stamina_regen_speed": "simulation", "run_exhaustion_speed": "simulation", "uphill_run_exhaustion_max_speed": "simulation", "downhill_run_exhaustion_max_speed": "simulation", "step_slope_multiplier": "simulation", "regenerate_after": "simulation", "jump_cost": "simulation"}
+factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/stamina/stamina_ability.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/stamina/stamina_ability.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/stamina/stamina_ability.gd")}
+phases = PackedStringArray("commit")
+checkpoint_records = {"movement.stamina.state": {"wire": 16, "version": 1, "kind": "value", "codec": "res://addons/daedalion/modules/movement/stamina/stamina_record.gd", "min_bytes": 26, "max_bytes": 90}}

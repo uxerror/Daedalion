@@ -252,7 +252,7 @@ the same delta. The input source supplies tick-indexed axes, holds and edges. Th
 runner fixes head bob, crouch mode, seat exit and the RNG seed after actor setup.
 
 ```sh
-nice -n 19 bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests/player/golden_movement_test.gd
+nice -n 19 bash addons/gdUnit4/runtest.sh --headless --ignoreHeadlessMode -a res://tests/modules/movement/golden_movement_test.gd
 nice -n 19 godot --headless --path . --fixed-fps 60 res://tests/player/golden_runner.tscn
 nice -n 19 godot --headless --path . --fixed-fps 60 res://tests/player/golden_runner.tscn -- --regenerate
 ```
@@ -366,7 +366,7 @@ one `PR0` row per walk, jump and crouch trial. These timings end at headless pre
 
 ## Prediction PR4 boundaries
 
-`tests/net/net_prediction_boundaries_test.gd` compares every replayed post to an independently
+`tests/modules/movement/ground_prediction_test.gd` and `tests/net/net_prediction_boundaries_test.gd` compare every replayed post to an independently
 advanced reference in a memory session. It exercises static stairs in both directions, a slide
 jump and slide expiry, a lost fallback pose, local dynamic support and ledge detection, stamina
 exhaustion, an external spend, freeze/thaw and node reuse after death. The authority suite

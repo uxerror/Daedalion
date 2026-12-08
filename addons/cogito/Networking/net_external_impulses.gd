@@ -56,15 +56,6 @@ static func vector(data: PackedByteArray, offset: int) -> Vector3:
 	)
 
 
-static func valid(data: PackedByteArray) -> bool:
-	if data.is_empty() or data.size() % STRIDE:
-		return false
-	for i in range(0, data.size(), STRIDE):
-		if data.decode_s64(i) < 0 or not vector(data, i).is_finite():
-			return false
-	return true
-
-
 static func replay(rows: Dictionary, handle: int, tick: int) -> Vector3:
 	var sum := Vector3.ZERO
 	var key := Vector2i(handle, Profile.IMPULSE)

@@ -68,7 +68,9 @@ func representative(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot)
 					. for_contact(prop)
 				)
 			return (
-				support != null and block.state != null and block.state.support_key == support.key
+				support != null
+				and MotorMotionRecord.state(block) != null
+				and MotorMotionRecord.state(block).support_key == support.key
 			)
 		"drive":
 			return block.records.has(Vector2i(1, 4))

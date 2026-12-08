@@ -1,0 +1,45 @@
+[gd_resource type="Resource" script_class="ModuleManifest" format=3]
+
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_manifest.gd" id="main"]
+[ext_resource type="Script" path="res://addons/daedalion/modules/movement/posture/posture_settings.gd" id="settings"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/module_capability.gd" id="cap"]
+[ext_resource type="Script" path="res://addons/daedalion/core/profile/action_schema.gd" id="action"]
+
+[sub_resource type="Resource" id="movement_crouch"]
+script = ExtResource("action")
+id = "movement_crouch"
+input_map = &"crouch"
+wire_id = 5
+kind = "held"
+context = "actor"
+default_bindings = PackedStringArray("C", "Gamepad 1")
+
+[sub_resource type="Resource" id="Settings"]
+script = ExtResource("settings")
+
+[sub_resource type="Resource" id="Capability"]
+script = ExtResource("cap")
+id = "movement.posture.clearance"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[sub_resource type="Resource" id="Motor"]
+script = ExtResource("cap")
+id = "movement.motor.step"
+scope = "entity"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+
+[resource]
+script = ExtResource("main")
+id = "movement.posture"
+roles = PackedStringArray("offline_authority", "server", "predicting_owner")
+depends = {"movement.motor": "^1.0.0"}
+requires = [SubResource("Motor")]
+provides = [SubResource("Capability")]
+simulation = {"movement.posture.clearance": "Input"}
+settings_type = SubResource("Settings")
+settings_schema = {"crouching_depth": "simulation", "crouching_speed": "simulation", "crouch_jump_velocity": "simulation", "can_crouch_jump": "simulation"}
+factories = {"offline_authority": PackedStringArray("res://addons/daedalion/modules/movement/posture/posture_ability.gd"), "server": PackedStringArray("res://addons/daedalion/modules/movement/posture/posture_ability.gd"), "predicting_owner": PackedStringArray("res://addons/daedalion/modules/movement/posture/posture_ability.gd")}
+phases = PackedStringArray("probes", "mode", "commit")
+actions = [SubResource("movement_crouch")]
+checkpoint_records = {"movement.posture.state": {"wire": 10, "version": 1, "kind": "value", "codec": "res://addons/daedalion/modules/movement/posture/posture_record.gd", "min_bytes": 25, "max_bytes": 25}}

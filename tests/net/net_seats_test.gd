@@ -225,8 +225,8 @@ func _correct_drive(driver: CogitoPlayerAdvanced, replica: CogitoVehicle) -> voi
 		var block := predictor.queued
 		if not block or predictor.newest <= block.ack:
 			continue
-		var update := LegacyCheckpointRecords.codec().decode(
-			LegacyCheckpointRecords.codec().encode(block)
+		var update := OwnerCheckpointFixture.codec().decode(
+			OwnerCheckpointFixture.codec().encode(block)
 		)
 		var key := SeatMotionState.KEY
 		var seat := SeatMotionState.new()

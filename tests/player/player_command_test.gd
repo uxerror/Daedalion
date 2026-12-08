@@ -1,5 +1,6 @@
 extends GdUnitTestSuite
 
+const DEMO_PROFILE := preload("res://addons/daedalion/demo/profiles/demo_actor.tres")
 const PLAYER := preload("res://addons/cogito/PackedScenes/cogito_player_advanced.tscn")
 const LEVEL := preload("res://tests/player/movement_level.tscn")
 const SEAT := preload("res://addons/cogito/DemoScenes/DemoPrefabs/cogito_sittable.tscn")
@@ -433,3 +434,65 @@ func test_gravity_zone_moves_once_without_changing_persistent_momentum() -> void
 	await _ticks(1)
 	assert_int(actor.motor.commit_count).is_equal(initial_commits + 1)
 	assert_float(actor.position.x - initial_position.x).is_greater(0.09)
+
+
+func test_demo_sprint_without_meter_crouches_without_slide_timer() -> void:
+	var profile := DEMO_PROFILE.duplicate(true) as GameProfile
+	for entry in profile.modules:
+		if entry.module_id in ["movement.slide", "movement.bunny_hop", "movement.stamina"]:
+			entry.enabled = false
+		elif entry.module_id == "movement.sprint":
+			entry.settings_patch["admit_without_spend"] = true
+	var source := ScriptedSource.new()
+	var actor := PLAYER.instantiate() as CogitoPlayerAdvanced
+	actor.is_local_presentation = false
+	actor.input_source = source
+	actor.movement_layout = ProfileCompiler.compile(profile)
+	assert_bool(actor.movement_layout.is_valid()).is_true()
+	actor.position = Vector3.UP
+	_world.add_child(actor)
+	await _ticks(30)
+	assert_object(actor.stamina_attribute).is_null()
+	assert_object(actor.get_node_or_null("SlidingTimer")).is_null()
+	source.axes = Vector2.UP
+	source.buttons = 1 << actor.movement_layout.action_wires[&"movement_sprint"]
+	await _ticks(12)
+	assert_int(actor.current_moving_state).is_equal(MotorState.Mode.SPRINTING)
+	source.buttons |= 1 << actor.movement_layout.action_wires[&"movement_crouch"]
+	await _ticks(4)
+	assert_int(actor.current_moving_state).is_equal(MotorState.Mode.SNEAKING)
+
+
+func test_landing_owns_only_its_roll_completion_connection(
+	enabled: bool, _test_parameters := [[true], [false]]
+) -> void:
+	var profile := DEMO_PROFILE.duplicate(true) as GameProfile
+	for entry in profile.modules:
+		if entry.module_id == "movement.landing":
+			entry.enabled = enabled
+	var actor := PLAYER.instantiate() as CogitoPlayerAdvanced
+	actor.is_local_presentation = false
+	actor.input_source = ScriptedSource.new()
+	actor.movement_layout = ProfileCompiler.compile(profile)
+	assert_bool(actor.movement_layout.is_valid()).is_true()
+	var player := actor.get_node("Body/Neck/Head/Eyes/AnimationPlayer") as AnimationPlayer
+	var finished: Array[StringName] = []
+	player.animation_finished.connect(finished.append)
+	(
+		assert_bool(
+			player.animation_finished.is_connected(actor._on_animation_player_animation_finished)
+		)
+		. is_true()
+	)
+	_world.add_child(actor)
+	assert_object(actor.animation_player).is_same(player)
+	(
+		assert_bool(
+			player.animation_finished.is_connected(actor._on_animation_player_animation_finished)
+		)
+		. is_equal(enabled)
+	)
+	player.play(&"roll")
+	player.advance(player.get_animation(&"roll").length + 0.1)
+	assert_array(finished).contains_exactly([&"roll"])
+	assert_bool(actor.is_roll_animation_finished).is_equal(enabled)

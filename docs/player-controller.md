@@ -18,12 +18,12 @@ velocity calculation, gravity and platform takeoff rules with the server and own
 Its simulation eye is an animated marker with a separate child camera. Headless actors retain
 the marker and their gameplay queries.
 
-`LegacyLocomotion` reads the existing chart, timers and volume probes. For ordinary on-foot
-movement it supplies speed, direction and prior momentum, then resolves the motor's requested
-velocity against the authored stairs. A successful stair can damp momentum for the next tick.
-The extension also integrates seated, ladder, swim and ledge movement. Only the motor submits
-the accepted slide or resolved pose to the body. The chart continues to publish transitions,
-posture, sounds and animation at the original points in the tick.
+`LegacyMotorRig` adapts the authored chart to the ground rules. The authority and owner
+run those rules through `LegacyMotorStep` with their respective contact observations.
+Both solvers use `StairSweepProbe` for the stair sweep. A successful climb can damp
+momentum for the next tick. `LegacyLocomotion` handles water, ladders, ledges and
+their support handoffs. The motor commits the resulting pose once. The existing chart
+still publishes posture changes, sounds and animation at the original points in the tick.
 
 For a simulation starting at a physics boundary, call `capture_movement_state()` and
 `capture_movement_profile()` on the configured actor. Both return independent values. Slide, jump and
@@ -42,9 +42,9 @@ Each solve receives fresh room-local volume observations. A held jump toward a s
 `LEDGE_CLIMBING` from a jump or swim. Rise, middle and final advance by hull height,
 with one crouch request between rise and final. Jump release cancels rise. The last
 solve checks distance to the top, then applies auto_stand_after_climb and clearance.
-A hard landing enters `ROLLING` unless disable_roll_anim is set. The online profile
-derives its duration in ticks from the authored first-person clip. Offline still
-exits on animation_finished at its existing chart callback. With the shipped clip and
+With `LandingSettings.roll_enabled`, a hard landing enters `ROLLING`. The online
+profile supplies `roll_duration_ticks` (60 in the demo), including on headless servers.
+In solo the chart exits on `animation_finished`. With the shipped clip and
 60 Hz physics, the golden roll spends 61 ticks in Rolling. In solo the AnimationPlayer
 advances on idle frames, so a lower render rate can delay that exit. Online the owner seeks
 the first-person clip from the remaining simulation ticks. The observer samples its mannequin
@@ -114,7 +114,7 @@ cannot replay an edge.
 `encode()` and `decode()` use a 28-byte header plus one byte per edge. The header contains a uint32
 sequence, five float32 values and a uint32 button word. Bits 30 and 31 encode the actor’s crouch
 preference and suppressed input respectively.
-Edge IDs come from `ResolvedProfile.action_wires`. Bit 7 marks release. Protocol 30 retains the
+Edge IDs come from `ResolvedProfile.action_wires`. Bit 7 marks release. Protocol 31 retains the
 shipped 25 IDs in the input manifest. Remapping a control leaves these bytes unchanged.
 
 A scripted source can use the same controller as the demo. For example, this source walks forward
@@ -137,7 +137,11 @@ its edges once per accepted sequence. Override `neutral_command()` for rig-speci
 emits mouse motion immediately. `LegacyActorControls` applies look to the demo rig and forwards
 local view events to its HUD.
 
-The demo owner restores a protocol-30 `OwnerCheckpointSnapshot`. `MotorReplayStep` runs the motor phases against historical query geometry and private state. Replayed ticks share the authority locomotion rules and publish one value-state commit each. The new static actor follows committed ground/air transitions in its composed chart. See the [module contracts](modules.md).
+The demo owner restores a protocol-31 `OwnerCheckpointSnapshot`. `MotorReplayStep` runs the motor phases against historical query geometry and private state. Replayed ticks share the authority locomotion rules and publish one value-state commit each. The new static actor follows committed ground/air transitions in its composed chart. See the [module contracts](modules.md).
+
+The posture, sprint, stamina, bunny-hop, slide, stair and landing modules use the motor schedule. The authority publishes the clearance from its committed solve. Owner replay restores those latches, the stamina budget, fractional timers and takeoff speeds before evaluating pending commands. The demo keeps the authored chart, eye and footstep presentation.
+
+Jumping with no stamina meter is permitted. Sprint normally requires an available meter. Profiles that enable sprint without stamina set `SprintSettings.admit_without_spend` explicitly. Crouching from a sprint enters sneaking when slide is disabled.
 
 ## What other scripts can rely on
 

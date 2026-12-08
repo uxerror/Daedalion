@@ -63,7 +63,11 @@ func observe(
 	if not last.is_empty() and frame.tick <= last.tick:
 		return
 	_previous = frame
-	if is_finite(roll_impact) and (last.is_empty() or last.moving != MODE.ROLLING):
+	if (
+		_actor.landing_enabled
+		and is_finite(roll_impact)
+		and (last.is_empty() or last.moving != MODE.ROLLING)
+	):
 		_landing(roll_impact, frame.position)
 	if last.is_empty() or Snapshot.discontinuous(last, frame):
 		_phase = 0.0
@@ -79,7 +83,12 @@ func observe(
 			CogitoAudio.play_sound(_actor.jump_sound)
 		else:
 			CogitoAudio.play_sound_3d_attached(_actor.jump_sound, _actor)
-	if not is_finite(roll_impact) and mode in GROUND and last.moving in AIR:
+	if (
+		_actor.landing_enabled
+		and not is_finite(roll_impact)
+		and mode in GROUND
+		and last.moving in AIR
+	):
 		_landing(last.velocity.y, frame.position)
 
 	var dt := float(frame.tick - last.tick) / Engine.physics_ticks_per_second

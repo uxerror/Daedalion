@@ -132,6 +132,19 @@ func _combat_event(_actor: CogitoPlayerAdvanced, event: StringName, _point: Vect
 	_shots += int(event == &"fire")
 
 
+func _replay_after_spend() -> void:
+	var spent_at := _server.player_world._tick
+	_authority.actor.decrease_attribute("stamina", 3.0)
+	for i in 20:
+		await _ticks(1)
+		var block := _owner.prediction.queued
+		if block and block.tick > spent_at and MotorMotionRecord.state(block):
+			assert_int(_owner.prediction.newest - block.ack).is_greater(0)
+			_verify_replay(block)
+			return
+	fail("No checkpoint after authoritative spend")
+
+
 func _verify_replay(block: OwnerCheckpointSnapshot) -> void:
 	var prediction := _owner.prediction
 	var live_sequence := _owner.actor.last_consumed_sequence
@@ -161,10 +174,10 @@ func _verify_replay(block: OwnerCheckpointSnapshot) -> void:
 	var references: Array[MotorState] = []
 	for seq in expected:
 		var cmd := Channel.freeze(_driver.commands[seq])
-		if block.input_blocked:
+		if MotorMotionRecord.motion(block).input_blocked:
 			cmd = ActorCommand.new()
 			cmd.has_control = false
-			cmd.yaw = block.state.body_yaw
+			cmd.yaw = MotorMotionRecord.state(block).body_yaw
 		shadow.advance(cmd)
 		references.append(shadow.state.duplicate())
 	var yaw := _owner.actor.body.rotation.y + 0.071
@@ -254,8 +267,8 @@ func _push_in_volume(mode: int) -> void:
 	for i in 24:
 		await _ticks(1)
 		var block := _owner.prediction.queued
-		if block and block.tick > tick and block.state:
-			assert_int(block.state.mode).is_equal(mode)
+		if block and block.tick > tick and MotorMotionRecord.state(block):
+			assert_int(MotorMotionRecord.state(block).mode).is_equal(mode)
 			assert_int(_owner.prediction.newest - block.ack).is_greater(0)
 			var strokes := _ear.strokes
 			_verify_replay(block)
@@ -268,7 +281,7 @@ func _deliver(block: OwnerCheckpointSnapshot) -> void:
 	var frame := _owner.timeline.latest().duplicate()
 	frame.tick = block.tick
 	frame.ack = block.ack
-	frame.owner_state = LegacyCheckpointRecords.codec().encode(block)
+	frame.owner_state = OwnerCheckpointFixture.codec().encode(block)
 	_client.player_world._receive_pose(_client.local_player_id(), block.life, frame)
 
 
@@ -277,3 +290,17 @@ func _assert_rest() -> void:
 	assert_float(gap).is_less_equal(0.02)
 	assert_float(_owner.actor.velocity.distance_to(_authority.actor.velocity)).is_less_equal(0.10)
 	assert_array(_entries).is_empty()
+
+
+func _bank() -> void:
+	for branch in [_server, _client]:
+		var bank := StaticBody3D.new()
+		bank.name = "TrainingBank"
+		var hull := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = Vector3(4, 1, 5)
+		hull.shape = box
+		bank.add_child(hull)
+		bank.position = Vector3(0, 1.25, -4.3)
+		branch.player_world.active_level().add_child(bank)
+		branch.player_world.world.contact_space.bind(bank)

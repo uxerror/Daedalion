@@ -39,7 +39,7 @@ var edges := PackedByteArray()
 
 ## Whether the action is down at the sampling boundary.
 func is_held(action: int) -> bool:
-	return (held & (1 << action)) != 0
+	return action >= 0 and (held & (1 << action)) != 0
 
 
 ## Append one transition in routed event order.

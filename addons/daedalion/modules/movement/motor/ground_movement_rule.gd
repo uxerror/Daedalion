@@ -14,3 +14,24 @@ static func accelerate(
 		result.x = lerpf(result.x, 0.0, weight)
 		result.z = lerpf(result.z, 0.0, weight)
 	return result
+
+
+static func speed(
+	mode: MotorState.Mode,
+	state: MotorState,
+	walk_speed: float,
+	sprint_speed: float,
+	crouch_speed: float,
+	bunny_hop: bool,
+	lerp_speed: float,
+	dt: float
+) -> float:
+	var target := walk_speed
+	match mode:
+		MotorState.Mode.SPRINTING:
+			target = state.bunny_hop_speed if bunny_hop else sprint_speed
+		MotorState.Mode.SNEAKING:
+			target = crouch_speed
+		MotorState.Mode.JUMPING:
+			target = state.jump_target_speed
+	return MotorStepRule.approach(state.current_speed, target, dt, lerp_speed)

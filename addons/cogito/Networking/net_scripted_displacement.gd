@@ -23,16 +23,6 @@ static func capture(
 	return bytes
 
 
-static func valid(bytes: PackedByteArray) -> bool:
-	return (
-		bytes.size() == SIZE
-		and bytes.decode_u32(0) != 0
-		and bytes.decode_s64(4) > 0
-		and bytes.decode_s64(12) >= bytes.decode_s64(4)
-		and point(bytes).is_finite()
-	)
-
-
 static func point(bytes: PackedByteArray) -> Vector3:
 	return Vector3(bytes.decode_float(20), bytes.decode_float(24), bytes.decode_float(28))
 

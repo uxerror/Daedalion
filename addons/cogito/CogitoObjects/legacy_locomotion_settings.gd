@@ -56,3 +56,12 @@ var stamina_regen_speed: float
 var regenerate_after: float
 var use_floor_slope_for_run_exhaustion: bool
 var value_max: float
+
+var landing_enabled := true
+var posture_enabled := true
+var bunny_hop_enabled := true
+var slide_enabled := true
+var stairs_enabled := true
+var admit_without_spend := false
+var crouch_wire: int
+var sprint_wire: int

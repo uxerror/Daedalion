@@ -41,11 +41,23 @@ var simulation_digest: String
 var diagnostics: Array[ProfileDiagnostic]
 
 
+func actor_settings(module: StringName, archetype := "") -> Dictionary:
+	var values: Dictionary = resolved_settings.get(module, {}).duplicate()
+	if not archetype.is_empty():
+		var patch: Dictionary = archetype_plans[archetype].settings
+		for key in values:
+			if patch.has(key):
+				values[key] = patch[key]
+	return values
+
+
 func admission_digest() -> String:
 	var schema := {}
 	for wire in checkpoint_schema:
 		var row := checkpoint_schema[wire]
-		schema[str(wire)] = [row.id, row.module, row.version, not String(row.codec).is_empty()]
+		schema[str(wire)] = [
+			row.id, row.module, row.version, row.kind, row.min_bytes, row.max_bytes
+		]
 	return JSON.stringify([simulation_digest, schema], "", true).sha256_text()
 
 

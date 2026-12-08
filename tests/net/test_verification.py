@@ -20,6 +20,84 @@ class StageVerificationTest(unittest.TestCase):
         self.assertIn("tests/net/enet_transport_test.gd", broad["ENet CI"])
         self.assertTrue(broad["host hardware"])
 
+    def test_checkpoint_ground_and_moved_suites_keep_their_invariants(self):
+        codec = "tests/core/checkpoint/owner_checkpoint_codec_test.gd"
+        ground = "tests/modules/movement/"
+        paths = {
+            "addons/daedalion/core/checkpoint/owner_checkpoint_codec.gd": [codec, "tests/net/net_owner_session_test.gd"],
+            "addons/daedalion/modules/combat/equipment/equipment_phase_record.gd": [codec, "tests/net/net_wield_phase_test.gd"],
+            "tests/core/checkpoint/owner_checkpoint_fixture.gd": [codec, "tests/net/net_seats_test.gd"],
+            "tests/modules/movement/trailing_checkpoint_codec.gd": [codec],
+            "tests/modules/movement/ground_authority_fixture.gd": [ground + "ground_authority_test.gd",
+                                                                  "tests/net/net_authority_movement_test.gd"],
+            "tests/net/net_owner_codec_test.gd.uid": [codec],
+            "tests/net/net_authority_trace_test.gd": [ground + "ground_authority_trace_test.gd"],
+            "tests/player/golden_movement_test.gd.uid": [ground + "golden_movement_test.gd"],
+            "tests/player/movement_step_test.gd": [ground + "ground_rules_test.gd"],
+            "tests/net/net_authority_movement_test.gd": [ground + "ground_authority_test.gd"],
+            "tests/net/net_prediction_boundaries_test.gd": [ground + "ground_prediction_test.gd"],
+        }
+        for module in ("posture", "sprint", "stamina", "bunny_hop", "slide", "stairs", "landing"):
+            paths[f"addons/daedalion/modules/movement/{module}/manifest.tres"] = [
+                ground + f"ground_{kind}_test.gd" for kind in ("profile", "rules", "authority", "prediction")
+            ] + [ground + "ground_authority_trace_test.gd", "flick_lab"]
+        for path, targets in paths.items():
+            with self.subTest(path=path):
+                selected = affected.selection([path])["jail"]
+                self.assertNotIn("full multiplayer", list(selected))
+                self.assertTrue(set(targets).issubset(selected), targets)
+                self.assertIn("goldens", selected)
+                self.assertTrue(all(Path(item).is_file() for item in selected if item.endswith(".gd")))
+
+    def test_owner_checkpoint_fixtures_select_authority_and_replay_consumers(self):
+        fixtures = (
+            "tests/core/checkpoint/owner_checkpoint_fixture.gd",
+            "tests/net/owner_checkpoint_trace.gd",
+        )
+        targets = {
+            "tests/modules/movement/ground_authority_test.gd",
+            "tests/modules/movement/ground_authority_trace_test.gd",
+            "tests/net/net_authority_movement_test.gd",
+            "tests/net/net_prediction_boundaries_test.gd",
+            "tests/net/net_prediction_ledge_roll_test.gd",
+            "tests/net/net_prediction_support_test.gd",
+            "tests/core/checkpoint/owner_checkpoint_codec_test.gd",
+            "tests/net/net_grip_replay_test.gd",
+            "tests/net/net_seats_test.gd",
+            "tests/net/net_travel_test.gd",
+            "tests/net/net_contact_rider_test.gd",
+            "tests/net/net_owner_session_test.gd",
+            "tests/net/net_prediction_alloc_test.gd",
+            "tests/net/net_prediction_handoff_test.gd",
+            *affected.rules.CORE,
+        }
+        for path in fixtures:
+            with self.subTest(path=path):
+                selected = affected.selection([path])["jail"]
+                self.assertNotIn("full multiplayer", selected)
+                self.assertEqual(sorted(targets - selected.keys()), [])
+
+    def test_cross_cutting_paths_still_widen(self):
+        for path in ("addons/unknown/runtime.gd", "project.godot", "addons/cogito/Networking/net_protocol.gd",
+                     "addons/daedalion/core/profile/profile_compiler.gd", "addons/cogito/Networking/net_transport.gd",
+                     "addons/cogito/Networking/enet_transport.gd", "addons/cogito/Networking/net_command_channel.gd"):
+            with self.subTest(path=path):
+                self.assertIn("full multiplayer", affected.selection([path])["jail"])
+
+        channel = "addons/cogito/Networking/net_command_channel.gd"
+        reasons = affected.selection([channel])["jail"]["tests/net/net_authority_movement_test.gd"]
+        self.assertIn(f"authority and owner checkpoints ({channel})", reasons)
+
+    def test_file_transport_subprocess_uses_requested_bounded_jobs(self):
+        for requested, expected in ((1, 1), (2, 2), (4, 4), (7, 4)):
+            with self.subTest(jobs=requested), patch.object(affected.subprocess, "run") as launch:
+                affected.execute({"full multiplayer", "flick_gui"}, requested)
+                self.assertEqual(launch.call_count, 2)
+                for call in launch.call_args_list:
+                    argv = call.args[0]
+                    self.assertIn("--file-transport", argv)
+                    self.assertEqual(argv[argv.index("--jobs") + 1], str(expected))
+
     def test_git_range_reads_nul_delimited_old_and_new_paths(self):
         record = b"R100\0old name.gd\0new name.gd\0D\0removed.gd\0"
         with patch.object(affected.subprocess, "check_output", return_value=record) as diff:

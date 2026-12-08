@@ -69,12 +69,15 @@ func build(
 					"Expected a Node scene or Node script at " + String(record.path)
 				)
 			)
-			for instance in _instances:
-				var staged: Node = instance.root
-				staged.free()
-			_instances.clear()
-			_services.clear()
+			_discard_staged()
 			return false
+		if root.has_method(&"validate_context"):
+			var issue: ProfileDiagnostic = root.call(&"validate_context", parent, role)
+			if issue != null:
+				diagnostics.append(issue)
+				root.free()
+				_discard_staged()
+				return false
 		for key in selected:
 			if not _services.has(key):
 				_services[key] = root
@@ -90,6 +93,14 @@ func build(
 		root.tree_exiting.connect(_on_instance_tree_exiting.bind(instance), CONNECT_ONE_SHOT)
 		parent.add_child(root)
 	return true
+
+
+func _discard_staged() -> void:
+	for instance in _instances:
+		var staged: Node = instance.root
+		staged.free()
+	_instances.clear()
+	_services.clear()
 
 
 func _bind_clock(profile: ResolvedProfile, instance: Dictionary) -> void:

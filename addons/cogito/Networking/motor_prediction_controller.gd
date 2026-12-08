@@ -14,7 +14,15 @@ const HALF_LIFE := 0.05
 const OFFSET_CAP := 0.25
 const SNAP_DISTANCE := 1.0
 const EXACT_STATE_FIELDS := (
-	(MotorMotionRecord.STATE_FLAGS + LegacyLocomotionRecord.STATE_FLAGS)
+	(
+		MotorMotionRecord.STATE_FLAGS
+		+ LegacyLocomotionRecord.FLAGS_FIELDS
+		+ SprintRecord.FLAGS_FIELDS
+		+ SlideRecord.FLAGS_FIELDS
+		+ StairRecord.FLAGS_FIELDS
+		+ LandingRollRecord.FLAGS_FIELDS
+		+ StaminaRecord.FLAGS_FIELDS
+	)
 	+ [
 		"mode",
 		"posture",
@@ -31,10 +39,8 @@ const EXACT_STATE_FIELDS := (
 const CHECKPOINT_FIELDS := [
 	"generation",
 	"set_generation",
-	"modifier_generation",
 	"discontinuities",
 	"disposition",
-	"input_blocked",
 ]
 const MOTION_EYE_MODES := [
 	MotorReplayStep.MODE.LADDER_CLIMBING,
@@ -56,7 +62,6 @@ const FIELD_EPSILONS := {
 	"current_speed": SPEED_EPSILON,
 	"jump_target_speed": SPEED_EPSILON,
 	"bunny_hop_speed": SPEED_EPSILON,
-	"head_position": LENGTH_EPSILON,
 	"previous_y": LENGTH_EPSILON,
 	"head_offset": LENGTH_EPSILON,
 	"support_local": LENGTH_EPSILON,
@@ -296,7 +301,7 @@ func post_at(sequence: int) -> MotorState:
 
 func _problem(block: OwnerCheckpointSnapshot, first: int) -> String:
 	var problem := ""
-	if not block.state:
+	if not MotorMotionRecord.state(block):
 		problem = "dynamic_support" if block.dynamic_support else "fallback"
 	elif solver.room.contact_set and not solver.room.contact_set.available(block):
 		problem = "missing_contact_seed"
@@ -307,8 +312,11 @@ func _problem(block: OwnerCheckpointSnapshot, first: int) -> String:
 	elif block.ack > newest or block.ack < _last_valid_ack:
 		problem = "impossible_ack"
 	elif (
-		block.teleported
-		or (block.state.mode not in MotorReplayStep.SUPPORTED and not _seated(block))
+		MotorMotionRecord.motion(block).teleported
+		or (
+			MotorMotionRecord.state(block).mode not in MotorReplayStep.SUPPORTED
+			and not _seated(block)
+		)
 	):
 		problem = "unsupported_mode"
 	elif block.ack < _boundary_sequence and not _seated(block):
@@ -327,7 +335,11 @@ func _problem(block: OwnerCheckpointSnapshot, first: int) -> String:
 
 
 func _seated(block: OwnerCheckpointSnapshot) -> bool:
-	return block.state.is_sitting and block.records.has(SeatMotion.KEY) and _actor.current_seat
+	return (
+		MotorMotionRecord.state(block).is_sitting
+		and block.records.has(SeatMotion.KEY)
+		and _actor.current_seat
+	)
 
 
 func advance_seat(data: PackedByteArray, cmd: ActorCommand, _at: int) -> PackedByteArray:
@@ -406,11 +418,13 @@ func _difference(a: Variant, b: Variant) -> float:
 
 
 func _stamina_gate(value: float, block: OwnerCheckpointSnapshot) -> int:
-	var adapter := LegacyLocomotionRecord.tuning(block)
+	var adapter := StaminaRecord.tuning(block)
+	if not adapter:
+		return 0
 	var gates := int(SprintStaminaRule.sprint(true, value))
 	gates |= int(SprintStaminaRule.can_start_sprint(false, true, true, value)) << 2
-	gates |= int(SprintStaminaRule.jump_affordable(true, value, adapter.jump_cost)) << 3
-	return gates | (int(value >= adapter.value_max) << 4)
+	gates |= int(SprintStaminaRule.jump_affordable(true, value, adapter.settings.jump_cost)) << 3
+	return gates | (int(value >= adapter.settings.value_max) << 4)
 
 
 func _matches(
@@ -424,14 +438,17 @@ func _matches(
 		return _miss("seed")
 	if block.disposition != OwnerCheckpointSnapshot.Disposition.FRESH:
 		return _miss("disposition")
-	if block.state.is_sitting or post.is_sitting:
+	if MotorMotionRecord.state(block).is_sitting or post.is_sitting:
 		return (
 			last_position_error <= 0.02
-			and block.state.is_sitting == post.is_sitting
-			and block.state.mode == post.mode
-			and post.velocity.distance_to(block.state.velocity) <= SPEED_EPSILON
-			and absf(angle_difference(post.neck_yaw, block.state.neck_yaw)) <= ANGLE_EPSILON
-			and absf(post.head_pitch - block.state.head_pitch) <= ANGLE_EPSILON
+			and MotorMotionRecord.state(block).is_sitting == post.is_sitting
+			and MotorMotionRecord.state(block).mode == post.mode
+			and post.velocity.distance_to(MotorMotionRecord.state(block).velocity) <= SPEED_EPSILON
+			and (
+				absf(angle_difference(post.neck_yaw, MotorMotionRecord.state(block).neck_yaw))
+				<= ANGLE_EPSILON
+			)
+			and absf(post.head_pitch - MotorMotionRecord.state(block).head_pitch) <= ANGLE_EPSILON
 		)
 	return _state_matches(block, post)
 
@@ -440,16 +457,26 @@ func _same_modifiers(block: OwnerCheckpointSnapshot, previous: OwnerCheckpointSn
 	for key: String in CHECKPOINT_FIELDS:
 		if block.get(key) != previous.get(key):
 			return _miss(key, _difference(block.get(key), previous.get(key)))
-	var adapter := LegacyLocomotionRecord.tuning(block)
-	var prior := LegacyLocomotionRecord.tuning(previous)
-	for key: String in LegacyLocomotionRecord.ADAPTER_FLAGS + LegacyLocomotionRecord.ADAPTER_TUNING:
+	var current := MotorMotionRecord.motion(block)
+	var prior_motion := MotorMotionRecord.motion(previous)
+	for key: String in ["modifier_generation", "input_blocked"]:
+		if current.get(key) != prior_motion.get(key):
+			return _miss(key, _difference(current.get(key), prior_motion.get(key)))
+	var adapter := StaminaRecord.tuning(block)
+	var prior := StaminaRecord.tuning(previous)
+	if not adapter or not prior:
+		return adapter == prior
+	for key: String in StaminaRecord.ADAPTER_FLAGS:
 		if adapter.get(key) != prior.get(key):
 			return _miss(key, _difference(adapter.get(key), prior.get(key)))
+	for key: String in StaminaRecord.ADAPTER_TUNING:
+		if adapter.settings.get(key) != prior.settings.get(key):
+			return _miss(key, _difference(adapter.settings.get(key), prior.settings.get(key)))
 	return true
 
 
 func _state_matches(block: OwnerCheckpointSnapshot, post: MotorState) -> bool:
-	var s := block.state
+	var s := MotorMotionRecord.state(block)
 	if last_position_error > 0.02:
 		return _miss("position", last_position_error)
 	for key: String in EXACT_STATE_FIELDS:
@@ -463,29 +490,43 @@ func _state_matches(block: OwnerCheckpointSnapshot, post: MotorState) -> bool:
 	var basis_error := _difference(post.transform.basis, s.transform.basis)
 	if basis_error > ANGLE_EPSILON:
 		return _miss("basis", basis_error)
-	# On the ground Advanced writes cosmetic head bob to Eyes. Only these modes
-	# integrate the vertical eye offset. Head position is compared in every mode.
+	# standing_shape and posture are in the motor record even for stripped actors.
+	if block.module_values.has(&"movement.posture.state") and not _posture_matches(post, s):
+		return false
+	return _continuous_matches(post, s, block)
+
+
+func _posture_matches(post: MotorState, s: MotorState) -> bool:
+	for key: String in PostureRecord.FLAGS_FIELDS:
+		if post.get(key) != s.get(key):
+			return _miss(key)
+	var head_error := post.head_position.distance_to(s.head_position)
+	if head_error > LENGTH_EPSILON:
+		return _miss("head_position", head_error)
+	# Advanced writes cosmetic head bob to Eyes outside the modes integrating eye height.
 	var eye_error := absf(post.eye_position.y - s.eye_position.y)
 	if s.mode in MOTION_EYE_MODES and eye_error > LENGTH_EPSILON:
 		return _miss("eye_position", eye_error)
-	return _continuous_matches(post, s, block.rate)
+	return true
 
 
-func _continuous_matches(post: MotorState, s: MotorState, rate: int) -> bool:
+func _continuous_matches(post: MotorState, s: MotorState, block: OwnerCheckpointSnapshot) -> bool:
 	for key: String in ANGLES:
 		var difference := absf(angle_difference(post.get(key), s.get(key)))
 		if difference > ANGLE_EPSILON:
 			return _miss(key, difference)
 	for key: String in FIELD_EPSILONS:
+		if key == "bunny_hop_speed" and not block.module_values.has(&"movement.bunny_hop.state"):
+			continue
 		var predicted: Variant = post.get(key)
 		var authoritative: Variant = s.get(key)
 		if predicted != authoritative:
 			var distance := _difference(predicted, authoritative)
 			if distance > FIELD_EPSILONS[key]:
 				return _miss(key, distance)
-	for key: String in LegacyLocomotionRecord.STATE_TIMERS:
+	for key: String in SlideRecord.TIMERS_FIELDS + ["jump_remaining", "regen_remaining"]:
 		var difference := absf(post.get(key) - s.get(key))
-		if difference > 1.0 / rate:
+		if difference > 1.0 / block.rate:
 			return _miss(key, difference)
 	return true
 
@@ -509,7 +550,12 @@ func begin_tick() -> void:
 	queued = null
 	var previous := baseline
 	baseline = block
-	if active and block.state and previous and previous.generation != block.generation:
+	if (
+		active
+		and MotorMotionRecord.state(block)
+		and previous
+		and previous.generation != block.generation
+	):
 		# A complete legacy excursion can fall between two delivered eligible poses.
 		_suspend("mode_transition")
 	var first := maxi(block.ack, _floor_sequence) + 1
@@ -526,13 +572,15 @@ func begin_tick() -> void:
 		)
 	var post := post_at(block.ack)
 	if not post and previous and previous.ack == block.ack:
-		post = previous.state
+		post = MotorMotionRecord.state(previous)
 	if active and not post and block.ack > _floor_sequence:
 		_suspend("missing_history")
 		return
 	compared_post = active and post != null
 	last_position_error = (
-		post.transform.origin.distance_to(block.state.transform.origin) if active and post else 0.0
+		post.transform.origin.distance_to(MotorMotionRecord.state(block).transform.origin)
+		if active and post
+		else 0.0
 	)
 	if measure_replay and compared_post and block.records.has(SeatMotion.KEY):
 		var data: PackedByteArray = record_history.post_at(SeatMotion.KEY, block.ack)
@@ -566,11 +614,12 @@ func begin_tick() -> void:
 	var old_origin := _actor.position
 	var old_eye := _actor.eyes.global_position - support_display_offset
 	state = _working
-	state.copy_from(block.state)
+	state.copy_from(MotorMotionRecord.state(block))
 	record_history.restore(block)
 	if solver.room.contact_set:
 		solver.room.contact_set.restore(block)
-	solver.profile.jump_cost = LegacyLocomotionRecord.tuning(block).jump_cost
+	var meter := StaminaRecord.tuning(block)
+	solver.profile.jump_cost = meter.settings.jump_cost if meter else 0.0
 	last_restore_tick = block.tick
 	last_replay.clear()
 	for seq in range(first, newest + 1):
@@ -672,7 +721,7 @@ func _smooth_restore(old_origin: Vector3, old_eye: Vector3) -> void:
 	# before replay; accumulated eye compensation is not a teleport.
 	var error := last_position_error
 	if following_authority:
-		error = old_origin.distance_to(baseline.state.transform.origin)
+		error = old_origin.distance_to(MotorMotionRecord.state(baseline).transform.origin)
 	if root_motion.length() > SNAP_DISTANCE and error > SNAP_DISTANCE:
 		_hard_reset("distance")
 		_resuming = false

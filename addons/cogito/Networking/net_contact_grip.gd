@@ -201,20 +201,6 @@ func encode() -> PackedByteArray:
 	return data
 
 
-static func valid(data: PackedByteArray) -> bool:
-	if data.size() != SIZE or data[36] > FLIGHT_TICKS:
-		return false
-	var motion := Vector2(data.decode_float(42), data.decode_float(46))
-	if data[41] > 3 or not motion.is_finite() or motion.length() > Intent.MAX_ROTATION + 0.00001:
-		return false
-	if data[41] != 1 and motion != Vector2.ZERO:
-		return false
-	for pos in range(0, 32, 4):
-		if not is_finite(data.decode_float(pos)):
-			return false
-	return true
-
-
 func restore(data: PackedByteArray) -> void:
 	anchor = Vector3(data.decode_float(0), data.decode_float(4), data.decode_float(8))
 	eye_offset = Vector3(data.decode_float(12), data.decode_float(16), data.decode_float(20))

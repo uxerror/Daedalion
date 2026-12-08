@@ -162,7 +162,15 @@ func settings(patch: Dictionary) -> Dictionary:
 	for key in _manifest.settings_schema:
 		if not values.has(key):
 			_invalid("settings_schema", "an exported settings property", key)
+	return apply_settings(values, patch)
+
+
+func apply_settings(values: Dictionary, patch: Dictionary, archetype := "") -> Dictionary:
+	var context := " Archetype " + archetype + "." if not archetype.is_empty() else ""
 	for key: String in ProfileFormat.sorted_keys(patch):
+		# Archetype settings are shared by all fragments, each validates its own keys.
+		if not archetype.is_empty() and not values.has(key):
+			continue
 		if not values.has(key):
 			_result.reject(
 				"unknown_setting",
@@ -175,8 +183,12 @@ func settings(patch: Dictionary) -> Dictionary:
 				"setting_type",
 				_manifest.id,
 				key,
-				"Set %s to a finite %s value." % [key, type_string(typeof(values[key]))]
+				"Set %s to a finite %s value." % [key, type_string(typeof(values[key]))] + context
 			)
 		else:
 			values[key] = patch[key]
+	for key: String in values:
+		var message := _manifest.settings_type.setting_error(key, values[key])
+		if not message.is_empty():
+			_result.reject("setting_range", _manifest.id, key, message + context)
 	return values

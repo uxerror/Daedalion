@@ -18,9 +18,9 @@ M15 снимает сценарии импорта 1.x и переносит о�
 |---|---:|---:|---:|---:|
 | M1 | 2 | 0 | 0 | 0 |
 | M2 | 9 | 1 | 3 | 0 |
-| M3 | 14 | 0 | 3 | 0 |
-| M4 | 3 | 0 | 1 | 1 |
-| M5 | 10 | 0 | 2 | 1 |
+| M3 | 13 | 0 | 3 | 0 |
+| M4 | 9 | 1 | 1 | 1 |
+| M5 | 11 | 0 | 2 | 1 |
 | M6 | 5 | 0 | 1 | 0 |
 | M7 | 4 | 0 | 0 | 0 |
 | M8 | 1 | 0 | 0 | 0 |
@@ -34,11 +34,12 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | M16 | 3 | 0 | 4 | 0 |
 | M17 | 3 | 0 | 1 | 0 |
 
-## gdUnit · 115 наборов, 671 функций
+## gdUnit · 121 наборов, 724 функций
 
 | Путь | Функции | Подсистема | Этап | Инвариант |
 |---|---:|---|---|---|
 | `tests/census/composition_test.gd` | 1 | census | M17 | Известная композиция даёт точные счётчики узлов, обработки, физики, сигналов и участия в сохранении. |
+| `tests/core/checkpoint/owner_checkpoint_codec_test.gd` | 14 | core | M4 | Кодек сохраняет все биты checkpoint и границы записей при повторном использовании. |
 | `tests/elements/actors_test.gd` | 16 | elements | M10 | Холод, огонь, яд и электричество влияют на действия актёра с предусмотренными порогами, восстановлением и блокировками. |
 | `tests/elements/cold_poison_test.gd` | 17 | elements | M10 | Накопление, нейтрализация и спад холода и яда дают согласованные переходы состояний. |
 | `tests/elements/elements_test.gd` | 13 | elements | M10 | Нагрев, воспламенение, тушение, сушка и проведение заряда подчиняются материалу и текущей фазе. |
@@ -49,11 +50,18 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | `tests/elements/stands_test.gd` | 7 | elements | M10 | Демонстрационные стенды дают ожидаемые комбинации огня, воды, электричества, холода и яда. |
 | `tests/inventory/layout_test.gd` | 2 | inventory | M7 | Последние строка и столбец доступны, а размер контейнера для loot покрывает размещаемые предметы. |
 | `tests/levels/level_instances_test.gd` | 7 | levels | M2 | Экземпляры мира изолируют группы, физику, навигацию, состояние и спавн эффекта по контексту. |
+| `tests/modules/movement/golden_movement_test.gd` | 1 | modules | M4 | Покадровый след движения и сохранения совпадает внутри процесса, между процессами и с эталоном. |
+| `tests/modules/movement/ground_authority_test.gd` | 2 | modules | M4 | Dedicated и listen совпадают по траектории и расходу. Roll длится 60 тиков при остановленном клипе. |
+| `tests/modules/movement/ground_authority_trace_test.gd` | 2 | modules | M4 | Сетевые маршруты выдерживают допуски трасс и выполняют ровно один solve на тик. |
+| `tests/modules/movement/ground_motor_test.gd` | 17 | modules | M4 | Реальные фазы, выбор формы, контакты и переходы наземного мотора на authority и в приватном replay. |
+| `tests/modules/movement/ground_prediction_test.gd` | 9 | modules | M4 | После коррекции owner повторяет slide, stairs, roll, смену бюджета stamina и freeze/thaw разрешений. |
+| `tests/modules/movement/ground_profile_test.gd` | 10 | modules | M4 | Состав архетипа определяет активные обработчики, таймеры, записи и допуск sprint без meter. |
+| `tests/modules/movement/ground_rules_test.gd` | 6 | modules | M4 | Прежние проверки шага сохраняют точность takeoff, пороги stamina, геометрию ступени и clearance. |
+| `tests/modules/movement/legacy_ground_session_test.gd` | 8 | modules | M4 | Реальная сессия сохраняет границы отключённых ground-владельцев на authority и в owner replay. |
 | `tests/net/enet_transport_test.gd` | 1 | net | M17 | Окно ENet сохраняет полный throttle при устойчивой нагрузке ненадёжными пакетами. |
 | `tests/net/grip_metric_test.gd` | 1 | net | M12 | Измеритель хвата использует показанное тело и корректно отличает его положение от цели хвата. |
 | `tests/net/jolt_space_test.gd` | 5 | net | M5 | Приватное физическое пространство продвигается ровно один раз за тик и сохраняет контакты при коррекции. |
-| `tests/net/net_authority_movement_test.gd` | 18 | net | M3 | Authority применяет один шаг позы, сохраняет корректные контакты и согласованно отдаёт управление при смене режима. |
-| `tests/net/net_authority_trace_test.gd` | 2 | net | M4 | Сетевые маршруты выдерживают допуски трасс и выполняют ровно один solve на тик. |
+| `tests/net/net_authority_movement_test.gd` | 16 | net | M3 | Authority применяет один шаг позы, сохраняет корректные контакты и согласованно отдаёт управление при смене режима. |
 | `tests/net/net_barrel_flick_test.gd` | 4 | net | M12 | Поворот между командами сохраняет непрерывность бочки, а дубли команд не меняют фазу хвата. |
 | `tests/net/net_bodies_test.gd` | 7 | net | M5 | Движение тела, покой и возврат в интерес передаются согласованно, включая буйность и быстрый release. |
 | `tests/net/net_contact_rider_test.gd` | 6 | net | M5 | Владелец корректно едет на Contact-опоре, ограничивает набор и переигрывает тело и актёра один раз. |
@@ -78,16 +86,15 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | `tests/net/net_npc_corpse_test.gd` | 3 | net | M13 | Поза останков воспроизводится из квантованного потока, хват следует за ней, покой останавливает поток. |
 | `tests/net/net_npc_listeners_test.gd` | 1 | net | M13 | Очистка восприятия отписывает всех отслеживаемых NPC. |
 | `tests/net/net_npc_test.gd` | 10 | net | M13 | Восприятие, смерть и хват NPC авторитетны, реплика и поздний вход восстанавливают состояние тихо. |
-| `tests/net/net_owner_codec_test.gd` | 8 | net | M3 | Кодек сохраняет все биты checkpoint и границы записей при повторном использовании. |
 | `tests/net/net_owner_session_test.gd` | 10 | net | M3 | Данные владельца приватны, коррекции и смена жизни сохраняют верный источник и часы представления. |
 | `tests/net/net_persistence_lab_test.gd` | 1 | net | M15 | Перезапуск Laboratory восстанавливает состояние реальной сцены и профилей игроков. |
 | `tests/net/net_physics_actions_test.gd` | 13 | net | M12 | Спор за хват или сиденье даёт одного победителя, release и выход применяются ровно один раз. |
 | `tests/net/net_prediction_alloc_test.gd` | 2 | net | M3 | Шаг, replay и приём команд переиспользуют память в пределах бюджета без потери held-записей. |
-| `tests/net/net_prediction_boundaries_test.gd` | 14 | net | M4 | Предсказание сохраняет переходы slide-jump и лестничного марша, корректно сверяясь с опорой и импульсом. |
+| `tests/net/net_prediction_boundaries_test.gd` | 8 | net | M5 | Owner восстанавливается после импульса, смены опоры и переходов воды, лестницы и уступа. |
 | `tests/net/net_prediction_handoff_test.gd` | 9 | net | M5 | Смена eligibility, correction и возврат из suspend удерживают вертикальную траекторию и видимую камеру. |
-| `tests/net/net_prediction_ledge_roll_test.gd` | 6 | net | M5 | Уступ, движущаяся кромка и roll возобновляются из checkpoint с правильной фазы. |
+| `tests/net/net_prediction_ledge_roll_test.gd` | 4 | net | M5 | Уступ, движущаяся кромка и roll возобновляются из checkpoint с правильной фазы. |
 | `tests/net/net_prediction_support_test.gd` | 7 | net | M5 | Опоры передают правильную позу и импульс при развороте, прыжке и потере команд. |
-| `tests/net/net_prediction_test.gd` | 16 | net | M3 | Replay и коррекция движения выдерживают потерю команд, смену ввода и запрет прыжка authority. |
+| `tests/net/net_prediction_test.gd` | 15 | net | M3 | Replay и коррекция движения выдерживают потерю команд, смену ввода и запрет прыжка authority. |
 | `tests/net/net_quests_lab_test.gd` | 1 | net | M14 | Пять авторских целей Laboratory завершают нужный квест при огне клиента. |
 | `tests/net/net_quests_test.gd` | 6 | net | M14 | Личный и общий прогресс обновляется у нужных получателей один раз и восстанавливается тихо. |
 | `tests/net/net_range_pickups_test.gd` | 7 | net | M7 | Подбор предметов тира и выдача патронов применяются без повторов и привязки к возрасту комнаты. |
@@ -111,7 +118,7 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | `tests/net/offline_vehicle_test.gd` | 2 | net | M12 | Локальная траектория транспорта и подбор доступного выхода сохраняют исходное поведение. |
 | `tests/net/offline_wield_test.gd` | 4 | net | M11 | Локальное оружие, reload и смена боеприпасов продолжают работать через авторский инвентарь и колесо. |
 | `tests/net/packet_schedule_test.gd` | 3 | net | M2 | Тестовый транспорт воспроизводит независимые направления, задержки, потери, дубли и часы пакетов. |
-| `tests/net/profile_admission_test.gd` | 2 | net | M2 | Hello проверяет версию и digest до допуска. Клиент получает различия модулей только при несовместимой симуляции. |
+| `tests/net/profile_admission_test.gd` | 5 | net | M2 | Hello проверяет версию и digest до допуска. Клиент получает различия модулей только при несовместимой симуляции. |
 | `tests/npc/debug_line_test.gd` | 1 | npc | M13 | Диагностические линии истекают даже в сцене без камеры. |
 | `tests/npc/hit_reaction_test.gd` | 7 | npc | M13 | NPC корректно реагирует на известный и неизвестный источник попадания во всех нужных состояниях. |
 | `tests/npc/movement_test.gd` | 3 | npc | M13 | Дальность погони соответствует оружию, точки блуждания остаются в пределах локального радиуса. |
@@ -124,14 +131,13 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | `tests/objects/third_person_grip_test.gd` | 2 | objects | M12 | Авторские маркеры и fallback ладони дают ожидаемую позу хвата. |
 | `tests/player/actor_command_schema_test.gd` | 4 | player | M3 | Wire ID и байты протокола 29, наличие привязки, нейтральная смена владельца и однократный tap. |
 | `tests/player/command_test.gd` | 3 | player | M3 | Команда возвращается из кодека с прежним aim, held и порядком edges, неверные входы отвергаются. |
-| `tests/player/golden_movement_test.gd` | 1 | player | M4 | Покадровый след движения и сохранения совпадает внутри процесса, между процессами и с эталоном. |
-| `tests/player/movement_step_test.gd` | 12 | player | M3 | Чистый шаг сохраняет вход, точность прыжка и правила расхода на разных поверхностях. |
-| `tests/player/player_command_test.gd` | 14 | player | M3 | Команды ходьбы, прыжка, стойки и режимов доходят до живого актёра в нужном порядке. |
+| `tests/player/movement_step_test.gd` | 6 | player | M3 | Чистый шаг сохраняет вход, точность прыжка и правила расхода на разных поверхностях. |
+| `tests/player/player_command_test.gd` | 16 | player | M3 | Команды ходьбы, прыжка, стойки и режимов доходят до живого актёра в нужном порядке. |
 | `tests/player/prop_contact_test.gd` | 2 | player | M5 | Коллизии и контактные действия рядом с авторскими props Laboratory сохраняют допуски движения. |
 | `tests/player/volume_golden_test.gd` | 1 | player | M5 | Траектории лестницы и плавания совпадают с дополнительными эталонными digest. |
 | `tests/profile/chart_composer_test.gd` | 2 | profile | M3 | Переходы chart разрешены и достижимы, взаимоисключающие состояния делят ветвь, параллельные остаются активны. |
 | `tests/profile/profile_compiler_test.gd` | 12 | profile | M1 | Детерминированное замыкание зависимостей, наследование, диагностика и изоляция ленивых фабрик по ролям. |
-| `tests/profile/profile_schema_test.gd` | 6 | profile | M1 | Сетевая политика требует реализации capability по ролям. Digest учитывает схемы и параметры симуляции. |
+| `tests/profile/profile_schema_test.gd` | 7 | profile | M1 | Сетевая политика требует реализации capability по ролям. Digest учитывает схемы и параметры симуляции. |
 | `tests/quests/flag_progress_test.gd` | 1 | quests | M14 | Числовой прогресс группы интерфейса отображается по имени флага. |
 | `tests/saves/death_restart_test.gd` | 5 | saves | M15 | После смерти выбирается последнее пригодное сохранение, а ошибка копирования сохраняет текущий контекст. |
 | `tests/saves/health_save_test.gd` | 2 | saves | M9 | Атрибуты и останки восстанавливаются тихо, смерть меняет живого NPC на сохраняемое тело. |
@@ -151,13 +157,14 @@ M15 снимает сценарии импорта 1.x и переносит о�
 | `tests/unit/test_smoke.gd` | 1 | unit | M10 | Базовая сцена свойств элементов создаётся как ресурсный экземпляр. |
 | `tests/world/character_motor_test.gd` | 2 | world | M3 | Траектория ходьбы и прыжка, один commit, независимые актёры и нулевая цена выключения motor. |
 | `tests/world/game_boot_test.gd` | 6 | world | M2 | Boot собирает выбранное размещение, проверяет роли до открытия транспорта и изолирует локальную камеру и сетевой допуск по сессиям. |
-| `tests/world/minimal_actor_test.gd` | 2 | world | M3 | Актёр появляется у entry, идёт и прыгает, owner сходится с authority через MemoryPeer, dedicated не создаёт view. |
+| `tests/world/minimal_actor_test.gd` | 8 | world | M3 | Актёр появляется у entry, идёт и прыгает, owner сходится с authority через MemoryPeer, dedicated не создаёт view. |
 | `tests/world/world_context_test.gd` | 17 | world | M2 | Контексты изолируют сервисы, физику и часы по сессии и миру. Профиль определяет фабрики, обработчики фаз и устойчивые ID размещений. |
 
 ### Базовые наборы без собственных тестов
 
 | Путь | Функции | Подсистема | Этап | Инвариант |
 |---|---:|---|---|---|
+| `tests/modules/movement/ground_motor_fixture.gd` | 0 | modules | M4 | Профиль наземного мотора и изолированный физический пол. |
 | `tests/net/memory_session_suite.gd` | 0 | net | M2 | База тестов даёт изолированные ветви сессий без сокетов и завершает их без остаточных пиров. |
 | `tests/saves/slot_fixture.gd` | 0 | saves | M15 | База тестов слотов создаёт и очищает изолированные данные для проверок сохранения. |
 

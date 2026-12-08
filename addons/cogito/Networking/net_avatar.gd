@@ -12,6 +12,7 @@ const MOVING := CogitoPlayerAdvanced.MovingState
 const PREFAB := "res://addons/cogito/PackedScenes/cogito_player_advanced.tscn"
 
 ## Controller instance in this peer's level.
+var movement_layout: ResolvedProfile
 var actor: CogitoPlayerAdvanced
 ## Extra members are registered by room handle and NS1 capability. Capture reads sealed state at T.
 var checkpoint_members: Dictionary[Vector2i, Dictionary] = {}
@@ -90,6 +91,7 @@ func spawn(
 	solid_players := false
 ) -> void:
 	actor = prefab.instantiate()
+	actor.movement_layout = movement_layout
 	actor.name = "Player_" + id.sha256_text()
 	actor.position = start.origin
 	actor.get_node("Body").rotation.y = start.basis.get_euler().y

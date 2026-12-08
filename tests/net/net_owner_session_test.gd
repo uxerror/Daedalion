@@ -55,18 +55,13 @@ func test_prediction_client_uses_authoritative_poses_with_kernel_off() -> void:
 	await _ticks(36)
 	assert_object(view.prediction).is_null()
 	assert_object(view.actor.owner_prediction).is_null()
-	assert_object(view.latest_owner_baseline().state).is_null()
+	assert_object(MotorMotionRecord.state(view.latest_owner_baseline())).is_null()
 	assert_int(view.timeline.latest().tick).is_greater(spawn_tick)
 
 
 func _wire_contains(peer: int, block: OwnerCheckpointSnapshot) -> bool:
-	var header := (
-		LegacyCheckpointRecords
-		. codec()
-		. encode(block)
-		. slice(0, OwnerCheckpointCodec.HEADER_BYTES)
-		. hex_encode()
-	)
+	var wire := OwnerCheckpointFixture.codec().encode(block)
+	var header := wire.slice(0, OwnerCheckpointCodec.HEADER_BYTES).hex_encode()
 	for i in _network[1].sent.size():
 		if _network[1].destinations[i] == peer and header in _network[1].sent[i].hex_encode():
 			return true
@@ -97,7 +92,7 @@ func _privacy(listen: bool) -> void:
 	var renewed := view.latest_owner_baseline()
 	assert_int(renewed.life).is_greater(spawn.life)
 	assert_int(renewed.generation).is_greater(spawn.generation)
-	assert_object(renewed.state).is_null()
+	assert_object(MotorMotionRecord.state(renewed)).is_null()
 	assert_int(renewed.ack).is_equal(-1)
 	assert_bool(_wire_contains(2, renewed)).is_true()
 	assert_bool(_wire_contains(3, renewed)).is_false()
@@ -105,7 +100,7 @@ func _privacy(listen: bool) -> void:
 	var latest := view.latest_owner_baseline()
 	assert_int(latest.tick).is_greater(renewed.tick)
 	var enabled := OS.get_environment("COGITO_AUTHORITY_MOVEMENT") != "0"
-	assert_bool(latest.state != null).is_equal(enabled)
+	assert_bool(MotorMotionRecord.state(latest) != null).is_equal(enabled)
 	assert_bool(_wire_contains(2, latest)).is_true()
 	assert_bool(_wire_contains(3, latest)).is_false()
 	assert_int(remote.timeline.latest().tick).is_equal(latest.tick)
@@ -205,7 +200,7 @@ func test_remote_presentation_clock_through_mode_and_seat_boundaries() -> void:
 
 
 func _send(block: OwnerCheckpointSnapshot, frame: Dictionary, life: int) -> void:
-	frame.owner_state = LegacyCheckpointRecords.codec().encode(block)
+	frame.owner_state = OwnerCheckpointFixture.codec().encode(block)
 	frame.tick = block.tick
 	frame.revision = block.revision
 	frame.ack = block.ack
@@ -217,8 +212,8 @@ func test_newer_held_state_and_movement_ack_preserve_pending_action() -> void:
 	await _ticks(16)
 	var view := _owner.player_world.avatar_for(_id)
 	view.feedback.start("interact/77", view.feedback.Policy.WAIT)
-	var block := LegacyCheckpointRecords.codec().decode(
-		LegacyCheckpointRecords.codec().encode(view.latest_owner_baseline())
+	var block := OwnerCheckpointFixture.codec().decode(
+		OwnerCheckpointFixture.codec().encode(view.latest_owner_baseline())
 	)
 	var frame := view.timeline.latest().duplicate()
 	block.tick += 10

@@ -72,16 +72,11 @@ func encode() -> PackedByteArray:
 
 
 func decode(bytes: PackedByteArray) -> bool:
-	if bytes.size() != 101 or bytes[100] > 3:
+	if bytes.size() != 101:
 		return false
-	var axes := PackedVector3Array()
-	for i in range(0, 96, 12):
-		var v := Vector3(
-			bytes.decode_float(i), bytes.decode_float(i + 4), bytes.decode_float(i + 8)
-		)
-		if not v.is_finite():
-			return false
-		axes.append(v)
+	var axes := ContactMotionRecord.motion_axes(bytes)
+	if axes.is_empty():
+		return false
 	pose = Transform3D(Basis(axes[1], axes[2], axes[3]), axes[0])
 	linear = axes[4]
 	angular = axes[5]
@@ -90,7 +85,7 @@ func decode(bytes: PackedByteArray) -> bool:
 	ground = bytes.decode_u32(96)
 	sleeping = bool(bytes[100] & 1)
 	frozen = bool(bytes[100] & 2)
-	return not is_zero_approx(pose.basis.determinant())
+	return true
 
 
 func advance(

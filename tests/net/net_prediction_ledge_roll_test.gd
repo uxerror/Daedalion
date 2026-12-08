@@ -4,20 +4,6 @@ const MODE := MotorState.Mode
 const STAGE := MotorState.LedgeStage
 
 
-func _bank() -> void:
-	for branch in [_server, _client]:
-		var bank := StaticBody3D.new()
-		bank.name = "TrainingBank"
-		var hull := CollisionShape3D.new()
-		var box := BoxShape3D.new()
-		box.size = Vector3(4, 1, 5)
-		hull.shape = box
-		bank.add_child(hull)
-		bank.position = Vector3(0, 1.25, -4.3)
-		branch.player_world.active_level().add_child(bank)
-		branch.player_world.world.contact_space.bind(bank)
-
-
 func _approach() -> void:
 	_driver.walking = true
 	await _ticks(17)
@@ -52,41 +38,6 @@ func test_air_capture_and_replay_crouched_middle_after_push() -> void:
 			_assert_rest()
 			return
 	fail("No predicted rise/middle crossing")
-
-
-func test_roll_live_animation_and_mid_roll_replay_after_push(
-	first_frame: bool, _test_parameters := [[false], [true]]
-) -> void:
-	await _ticks(45)
-	_ear = AudioTest.Recorder.new(_owner)
-	_network[2].configure(1, 1, {"delay_ms": 65})
-	await _stage_volume(Vector3(0, 6, 0))
-	var clips: Array[StringName] = []
-	_owner.actor.animation_player.animation_started.connect(clips.append)
-	var started := -1
-	for i in 160:
-		var airborne := not _owner.prediction.state.on_floor
-		if first_frame and airborne and started < 0:
-			_owner.movement_audio.reset()
-		await _ticks(1)
-		assert_bool(_owner.prediction.active).is_true()
-		var s := _owner.prediction.state
-		if started < 0 and s.mode == MODE.ROLLING:
-			assert_bool(airborne and s.on_floor).is_true()
-			assert_int(s.roll_ticks).is_equal(60)
-			assert_str(_owner.actor.animation_player.current_animation).is_equal("roll")
-			assert_bool(_owner.actor.is_in_interaction_state).is_false()
-			assert_bool(_owner.actor.is_in_unpausable_state).is_true()
-			started = _owner.prediction.newest
-			await _push_in_volume(MODE.ROLLING)
-		elif started >= 0 and s.mode != MODE.ROLLING:
-			assert_int(_owner.prediction.newest - started).is_equal(60)
-			assert_int(_ear.feet.landings).is_equal(1)
-			assert_int(clips.count(&"roll")).is_equal(1)
-			assert_bool(_owner.actor.is_in_interaction_state).is_true()
-			assert_bool(_owner.actor.is_in_unpausable_state).is_false()
-			return
-	fail("No predicted roll entry/exit")
 
 
 func test_release_on_first_rise_tick_and_capture_on_grounded_jump() -> void:
@@ -169,7 +120,9 @@ func test_static_ledge_starts_moving_during_rise(
 	assert_float(delta.y).is_equal_approx(actor.climbing_speed / 60, actor.safe_margin)
 	print("PR7 CROSS moving->static ledge ", delta)
 	await _ticks(14)
-	assert_int(_owner.prediction.baseline.state.mode).is_equal(MODE.LEDGE_CLIMBING)
+	assert_int(MotorMotionRecord.state(_owner.prediction.baseline).mode).is_equal(
+		MODE.LEDGE_CLIMBING
+	)
 	assert_bool(_owner.prediction.active).is_true()
 	assert_dict(_owner.prediction.reasons).is_equal(initial_reasons)
 
@@ -211,15 +164,21 @@ func _measure(mode: int, rtt: int) -> void:
 			_driver.held = 0
 			_driver.walking = false
 		var block := prediction.queued
-		if block and block.state:
+		if block and MotorMotionRecord.state(block):
 			var post := prediction.post_at(block.ack)
 			if post:
-				errors.append(post.transform.origin.distance_to(block.state.transform.origin))
-				if block.state.mode == mode:
+				errors.append(
+					post.transform.origin.distance_to(
+						MotorMotionRecord.state(block).transform.origin
+					)
+				)
+				if MotorMotionRecord.state(block).mode == mode:
 					matched += 1
 					assert_int(post.mode).is_equal(mode)
-					assert_int(post.ledge_stage).is_equal(block.state.ledge_stage)
-					assert_int(post.roll_ticks).is_equal(block.state.roll_ticks)
+					assert_int(post.ledge_stage).is_equal(
+						MotorMotionRecord.state(block).ledge_stage
+					)
+					assert_int(post.roll_ticks).is_equal(MotorMotionRecord.state(block).roll_ticks)
 		depth = maxi(depth, prediction.last_replay.size())
 	assert_int(matched).is_greater(5)
 	assert_bool(seen).is_true()
@@ -238,23 +197,3 @@ func _measure(mode: int, rtt: int) -> void:
 	}
 	print("PR7 LANE ", MODE.keys()[mode], " ", rtt, " ", JSON.stringify(row))
 	assert_float(p95).is_less_equal(0.02)
-
-
-func test_owner_roll_clip_recovers_phase_on_next_live_tick() -> void:
-	await _ticks(45)
-	await _stage_volume(Vector3(0, 6, 0))
-	var prediction := _owner.prediction
-	for tick in 160:
-		await _ticks(1)
-		if prediction.state.mode == MODE.ROLLING and prediction.state.roll_ticks < 45:
-			var animator := _owner.actor.animation_player
-			animator.seek(0.0, true)
-			await _ticks(1)
-			var remaining := prediction.state.roll_ticks
-			var seconds := animator.get_animation(&"roll").length
-			var expected := (
-				seconds * (1.0 - float(remaining) / prediction.solver.profile.roll_duration_ticks)
-			)
-			assert_float(animator.current_animation_position).is_equal_approx(expected, 0.02)
-			return
-	fail("No owner roll during landing")

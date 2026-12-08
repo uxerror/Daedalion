@@ -294,7 +294,7 @@ func _physics_process(_delta: float) -> void:
 				private_rows[record.display_name] = meter.private_rows
 				var baseline := avatar.latest_owner_baseline()
 				if baseline:
-					owner_mode = "eligible" if baseline.state else "fallback"
+					owner_mode = "eligible" if MotorMotionRecord.state(baseline) else "fallback"
 	var count := 0
 	for child in get_children():
 		if child is CogitoPlayer:

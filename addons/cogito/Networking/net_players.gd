@@ -76,7 +76,7 @@ var _serial := 0
 var _tick := 0
 var _physics_frame := -1
 var _elapsed := 0.0
-var _reader: OwnerCheckpointCodec.Reader
+var _reader: OwnerCheckpointReader
 var _writer := StreamPeerBuffer.new()
 var _eligible := OwnerCheckpointSnapshot.new()
 var _fallback := OwnerCheckpointSnapshot.new()
@@ -439,8 +439,8 @@ func _create(
 	_avatars[id] = avatar
 	_peer_by_id[id] = _session.for_id(id).peer_id
 	var local := id == _session.local_id
-	if not _prefab:
-		_prefab = load(AVATAR.PREFAB)
+	_prefab = _prefab if _prefab else load(AVATAR.PREFAB)
+	avatar.movement_layout = _session.game_profile
 	avatar.spawn(
 		_prefab,
 		_level,
@@ -872,7 +872,7 @@ func _receive_pose(id: String, life: int, frame: Dictionary, _accepted := -1) ->
 		var started := Time.get_ticks_usec() if measure else 0
 		if avatar.actor == local_actor:
 			checkpoint = _owner_checkpoint(frame, life)
-			if not checkpoint or (avatar.actor.is_dead and checkpoint.state):
+			if not checkpoint or (avatar.actor.is_dead and MotorMotionRecord.state(checkpoint)):
 				return
 		var previous_revision := avatar.revision
 		if not avatar.receive(frame, checkpoint):

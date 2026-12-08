@@ -167,9 +167,9 @@ func capture(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot) -> boo
 	block.records[SeatMotion.KEY] = {
 		"life": seat.grant_generation, "payload": SeatMotion.new().capture(seat)
 	}
-	block.state.mode = MotorState.Mode.SITTING
-	block.state.support_key = 0
-	block.teleported = false
+	MotorMotionRecord.state(block).mode = MotorState.Mode.SITTING
+	MotorMotionRecord.state(block).support_key = 0
+	MotorMotionRecord.motion(block).teleported = false
 	return true
 
 

@@ -43,7 +43,7 @@ var _modifier_speed := 1.0
 var _committed_clearance := false
 var _chart_root: Node
 var _state := MotorState.new()
-var _tick := LegacyLocomotion.new()
+var _tick := LegacyMotorStep.new()
 var _volume := Collision.Volumes.new()
 var _next_contact := Collision.Contact.new()
 var _excluded: Array[RID] = []
@@ -67,7 +67,8 @@ func _clock(actor: CogitoPlayerAdvanced, fixed: bool) -> void:
 	if not fixed:
 		actor._motion.ladder_contact = 0
 	actor.jump_timer.paused = fixed
-	actor.sliding_timer.paused = fixed
+	if actor.sliding_timer:
+		actor.sliding_timer.paused = fixed
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
 	if stamina:
 		stamina.set_process(not fixed)
@@ -92,7 +93,8 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 	invalidate()
 	_modifier_bits = -1
 	modifier_generation = 0
-	actor.sliding_timer.stop()
+	if actor.sliding_timer:
+		actor.sliding_timer.stop()
 	actor.jump_timer.stop()
 	actor.on_ladder = false
 	actor.ladder_direction = Vector3.ZERO
@@ -128,7 +130,7 @@ func respawn(actor: CogitoPlayerAdvanced) -> void:
 	actor.was_sprinting = false
 	actor.is_sprinting_in_airborne = false
 	actor.jump_target_speed = 0
-	actor.bunny_hop_speed = profile.sprinting_speed
+	actor.bunny_hop_speed = profile.sprinting_speed if profile.bunny_hop_enabled else 0.0
 	actor.main_velocity = Vector3.ZERO
 	actor.direction = Vector3.ZERO
 	actor.input_direction = Vector2.ZERO
@@ -204,35 +206,34 @@ func observe_modifiers(actor: CogitoPlayerAdvanced) -> void:
 
 
 func capture_checkpoint(actor: CogitoPlayerAdvanced, block: OwnerCheckpointSnapshot) -> void:
-	block.state = actor.capture_movement_state(block.state)
-	block.modifier_generation = modifier_generation
+	MotorMotionRecord.capture(block, actor.capture_movement_state(MotorMotionRecord.state(block)))
+	MotorMotionRecord.motion(block).modifier_generation = modifier_generation
 	# The authored ShapeCast can still describe the previous physics frame.
-	block.state.cast_blocked = _committed_clearance
+	MotorMotionRecord.state(block).cast_blocked = _committed_clearance
 	impulses.record(block.records, 1, block.life)
 	if not scripted_displacement.is_empty():
 		block.records[SimulationCapability.DISPLACEMENT] = {
 			"life": block.life, "payload": scripted_displacement
 		}
-	block.teleported = _teleported
-	block.input_blocked = actor.network_input_blocked
+	MotorMotionRecord.motion(block).teleported = _teleported
+	MotorMotionRecord.motion(block).input_blocked = actor.network_input_blocked
 	var stamina := actor.stamina_attribute as CogitoStaminaAttribute
-	var adapter := LegacyLocomotionRecord.tuning(block)
 	if stamina:
+		var adapter := StaminaRecord.capture(block)
 		adapter.stamina_locked = stamina.is_locked
 		adapter.use_floor_slope_for_run_exhaustion = stamina.use_floor_slope_for_run_exhaustion
-		adapter.value_max = stamina.value_max
-		adapter.stamina_regen_speed = stamina.stamina_regen_speed
-		adapter.run_exhaustion_speed = stamina.run_exhaustion_speed
-		adapter.uphill_run_exhaustion_max_speed = stamina.uphill_run_exhaustion_max_speed
-		adapter.downhill_run_exhaustion_max_speed = stamina.downhill_run_exhaustion_max_speed
-		adapter.step_slope_multiplier = stamina.step_slope_multiplier
-		adapter.regenerate_after = stamina.regenerate_after
-		adapter.jump_cost = profile.jump_cost
+		adapter.settings.value_max = stamina.value_max
+		adapter.settings.stamina_regen_speed = stamina.stamina_regen_speed
+		adapter.settings.run_exhaustion_speed = stamina.run_exhaustion_speed
+		adapter.settings.uphill_run_exhaustion_max_speed = stamina.uphill_run_exhaustion_max_speed
+		adapter.settings.downhill_run_exhaustion_max_speed = (
+			stamina.downhill_run_exhaustion_max_speed
+		)
+		adapter.settings.step_slope_multiplier = stamina.step_slope_multiplier
+		adapter.settings.regenerate_after = stamina.regenerate_after
+		adapter.settings.jump_cost = profile.jump_cost
 	else:
-		adapter.stamina_locked = false
-		adapter.use_floor_slope_for_run_exhaustion = false
-		for key: String in LegacyLocomotionRecord.ADAPTER_TUNING:
-			adapter.set(key, 0.0)
+		block.module_values.erase(StaminaRecord.ID)
 
 
 func integrate_authority(actor: CogitoPlayerAdvanced, dt: float) -> void:
@@ -356,7 +357,7 @@ func _timer(timer: Timer, remaining: float, duration: float) -> void:
 		timer.wait_time = duration
 
 
-func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyLocomotion) -> void:
+func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyMotorStep) -> void:
 	# Enter/exit volume chart states before publishing their integrated values.
 	# Their authored entry callbacks initialize velocity and posture for offline play.
 	var volume_mode := s.mode in [MODE.LADDER_CLIMBING, MODE.SWIMMING]
@@ -413,12 +414,14 @@ func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyLocomotion
 	actor.was_sprinting = s.was_sprinting
 	actor.is_sprinting_in_airborne = s.is_sprinting_in_airborne
 	actor.was_standing = s.was_standing
-	actor.bunny_hop_speed = s.bunny_hop_speed
-	actor.try_crouch = s.try_crouch
-	actor.state_chart.set_expression_property("is_crouch_shapecast_colliding", s.cast_blocked)
+	if profile.bunny_hop_enabled:
+		actor.bunny_hop_speed = s.bunny_hop_speed
+	if profile.posture_enabled:
+		actor.try_crouch = s.try_crouch
+		actor.state_chart.set_expression_property("is_crouch_shapecast_colliding", s.cast_blocked)
 	if tick.finished_roll:
 		actor.state_chart.send_event(LandingRollRule.exit_event(s.was_standing))
-	if s.posture != int(actor.current_body_posture_state):
+	if profile.posture_enabled and s.posture != int(actor.current_body_posture_state):
 		actor.state_chart.send_event("crouch" if s.posture == POSTURE.CROUCHING else "stand_up")
 	if tick.landed:
 		actor.state_chart.send_event("grounded")
@@ -432,7 +435,8 @@ func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyLocomotion
 	actor.was_sliding = s.was_sliding
 	actor.slide_vector = s.slide_vector
 	_timer(actor.jump_timer, s.jump_remaining, profile.jump_cooldown)
-	_timer(actor.sliding_timer, s.slide_remaining, profile.slide_duration)
+	if actor.sliding_timer:
+		_timer(actor.sliding_timer, s.slide_remaining, profile.slide_duration)
 	actor.motor.select_hulls(
 		actor.standing_collision_shape,
 		s.standing_shape,
@@ -445,7 +449,7 @@ func _publish(actor: CogitoPlayerAdvanced, s: MotorState, tick: LegacyLocomotion
 	actor.swimming_head_shapecast.global_position = actor.head.global_position
 
 
-func _step_eye(mode: int, tick: LegacyLocomotion) -> bool:
+func _step_eye(mode: int, tick: LegacyMotorStep) -> bool:
 	return (
 		mode in [MODE.LADDER_CLIMBING, MODE.SWIMMING, MODE.LEDGE_CLIMBING, MODE.ROLLING]
 		or tick.finished_roll
@@ -453,7 +457,7 @@ func _step_eye(mode: int, tick: LegacyLocomotion) -> bool:
 	)
 
 
-func _effects(actor: CogitoPlayerAdvanced, tick: LegacyLocomotion, dt: float) -> void:
+func _effects(actor: CogitoPlayerAdvanced, tick: LegacyMotorStep, dt: float) -> void:
 	if tick.jump:
 		if actor.stamina_attribute:
 			actor.decrease_attribute("stamina", profile.jump_cost)
@@ -464,7 +468,7 @@ func _effects(actor: CogitoPlayerAdvanced, tick: LegacyLocomotion, dt: float) ->
 		actor.decrease_attribute("health", actor.player_attributes.health.value_max)
 	elif tick.damage > 0:
 		actor.decrease_attribute("health", tick.damage)
-	if tick.landing == MotorStepRule.Landing.LAND:
+	if tick.landing == LandingRollRule.Landing.LAND:
 		actor.animation_player.play("landing")
 	if tick.ground_effects:
 		actor._ground_eye(dt)

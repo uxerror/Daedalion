@@ -21,7 +21,9 @@ var _discarded := -1
 func bind_context(context: SessionContext, role: String) -> void:
 	name = "MotorEndpoint"
 	_context = context
-	_codec = OwnerCheckpointCodec.new(context._profile)
+	_codec = OwnerCheckpointCodec.new(
+		context._profile, {}, context._profile.world_defaults.get("actor_archetype", "")
+	)
 	context.world_entered.connect(_enter_world)
 	if role == "server":
 		context.peer_admitted.connect(_admit)
@@ -79,14 +81,23 @@ func _send_command(command: ActorCommand) -> void:
 
 
 func _save_post(_pose: Transform3D, _eye: Transform3D) -> void:
+	_history[_latest].post = _motion_bytes(_capture(_local))
+
+
+func _capture(motor: CharacterMotor) -> OwnerCheckpointSnapshot:
 	var block := OwnerCheckpointSnapshot.new()
-	block.state = _local.state
-	_history[_latest].post = _motion_bytes(block)
+	block.rate = _world.clock.ticks_per_second
+	MotorMotionRecord.capture(block, motor.state)
+	for ability in motor.abilities:
+		ability.capture_checkpoint(block)
+	return block
 
 
 func _motion_bytes(block: OwnerCheckpointSnapshot) -> PackedByteArray:
 	_stream.seek(0)
-	_codec.put_values(block, _stream)
+	if not _codec.put_values(block, _stream):
+		return PackedByteArray()
+	_stream.resize(_stream.get_position())
 	return _stream.data_array
 
 
@@ -114,16 +125,14 @@ func _publish(
 ) -> void:
 	if queue.consumed < 0:
 		return
-	var block := OwnerCheckpointSnapshot.new()
+	var block := _capture(motor)
 	block.binding = 1
 	block.life = 1
 	block.generation = 1
 	block.tick = _world.clock.tick
-	block.rate = _world.clock.ticks_per_second
 	block.ack = queue.consumed
 	block.last_fresh_tick = block.tick
 	block.disposition = OwnerCheckpointSnapshot.Disposition.FRESH
-	block.state = motor.state
 	_pose_batch.rpc_id(peer, _codec.encode(block))
 	queue.consumed = -1
 
@@ -135,7 +144,7 @@ func _pose_batch(data: PackedByteArray) -> void:
 	var block := _codec.decode(data)
 	if (
 		block
-		and block.state
+		and MotorMotionRecord.state(block)
 		and block.ack >= _discarded
 		and block.ack > _ack
 		and block.ack <= _latest
@@ -159,12 +168,16 @@ func reconcile() -> void:
 	if matched:
 		return
 	var old := _local.body.position
-	var post := block.state
+	var post := MotorMotionRecord.state(block).duplicate() as MotorState
+	for ability in _replay.motor.abilities:
+		ability.apply_checkpoint(block)
 	for seq in _history:
 		var row := _history[seq]
 		var command := ActorCommand.decode(row.command, _context._profile)
 		_replay.motor.replay_tick(post, command, 1.0 / block.rate, seq - 1, _local.global_transform)
-		row.post = _motion_bytes(block)
+		row.post = _motion_bytes(_capture(_replay.motor))
+	for ability in _local.abilities:
+		ability.apply_checkpoint(block)
 	_local.state.copy_from(post)
 	_local.body.transform = post.transform
 	largest_correction = maxf(largest_correction, old.distance_to(post.transform.origin))

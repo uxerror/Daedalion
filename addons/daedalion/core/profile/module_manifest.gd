@@ -34,11 +34,8 @@ const ONLINE_CLASSES := [
 ## Capability ID -> online class.
 @export var simulation: Dictionary[String, String]
 @export var wire_schemas: Dictionary[String, int]
-## Stable semantic record ID -> numeric wire ID. Versions come from wire_schemas.
-@export var checkpoint_wires: Dictionary[String, int]
-## One value-state record owner per module. Other records describe room entities.
-@export var checkpoint_record: String
-@export_file("*.gd") var checkpoint_codec: String
+## Semantic record ID -> {wire, version, kind, codec, min_bytes, max_bytes}.
+@export var checkpoint_records: Dictionary[String, Dictionary]
 @export var chart_fragments: Array[ChartFragment]
 ## Additional fragments for local_presentation.
 @export var presentation: PackedStringArray
