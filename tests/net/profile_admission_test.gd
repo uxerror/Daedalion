@@ -233,9 +233,9 @@ func test_invalid_ground_composition_fails_before_publication(
 	var valid := _stripped_profile_path(true)
 	var server := _branch(1)
 	var client := _branch(2)
-	var ready: Array[bool] = []
+	var session_ready_events: Array[bool] = []
 	var reasons: Array[String] = []
-	server.session_ready.connect(func(): ready.append(true))
+	server.session_ready.connect(func(): session_ready_events.append(true))
 	server.session_failed.connect(reasons.append)
 	var config := {"save_dir": create_temp_dir("retry_world"), "level_residency": "stream"}
 	var previous_peer := server.multiplayer.multiplayer_peer
@@ -244,7 +244,7 @@ func test_invalid_ground_composition_fails_before_publication(
 	var err := server.host(config) if listen else server.start_server(config)
 	ProjectSettings.set_setting(Framework.PROFILE_SETTING, original)
 	assert_int(err).is_equal(ERR_INVALID_DATA)
-	assert_array(ready).is_empty()
+	assert_array(session_ready_events).is_empty()
 	assert_str(" ".join(reasons)).contains("disabled_dependency").contains("movement.slide")
 	assert_object(server._session).is_null()
 	assert_object(server.player_world).is_null()
@@ -270,6 +270,6 @@ func test_invalid_ground_composition_fails_before_publication(
 	assert_int(client.join("memory", 1961)).is_equal(OK)
 	ProjectSettings.set_setting(Framework.PROFILE_SETTING, original)
 	_pump()
-	assert_array(ready).contains_exactly([true])
+	assert_array(session_ready_events).contains_exactly([true])
 	assert_str(client.local_player_id()).is_not_empty()
 	assert_int(server.players().size()).is_equal(2 if listen else 1)

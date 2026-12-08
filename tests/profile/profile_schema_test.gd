@@ -122,10 +122,10 @@ func test_inherited_patch_with_shared_simulation_consumer_and_unknown_key() -> v
 	var stock := ModuleEntry.new()
 	stock.module_id = "inventory.stock"
 	profile.modules.append(stock)
-	var owner := manifests[stock.module_id]
-	owner.settings_type = manifests[MOTOR].settings_type
-	owner.settings_schema = manifests[MOTOR].settings_schema.duplicate()
-	owner.settings_schema.camera_bob = "simulation"
+	var stock_manifest := manifests[stock.module_id]
+	stock_manifest.settings_type = manifests[MOTOR].settings_type
+	stock_manifest.settings_schema = manifests[MOTOR].settings_schema.duplicate()
+	stock_manifest.settings_schema.camera_bob = "simulation"
 	var base := ArchetypeEntry.new()
 	base.archetype_id = "base"
 	base.fragments = [MOTOR]

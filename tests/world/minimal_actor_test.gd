@@ -296,10 +296,10 @@ func test_next_replay_and_live_run_use_slope_flag(
 	var provider: StaminaAbility = ends[0]._owned[2].service("movement.stamina.budget", "server")
 	await get_tree().physics_frame
 	provider.set("use_floor_slope_for_run_exhaustion", slope)
-	var seed := provider.motor.state
-	seed.mode = MotorState.Mode.SPRINTING
-	seed.stamina = 50
-	seed.previous_y = 1
+	var initial_motor_state := provider.motor.state
+	initial_motor_state.mode = MotorState.Mode.SPRINTING
+	initial_motor_state.stamina = 50
+	initial_motor_state.previous_y = 1
 	_publish_ack(ends[0], client, 1)
 	var sprint := ActorCommand.new()
 	sprint.sequence = 2

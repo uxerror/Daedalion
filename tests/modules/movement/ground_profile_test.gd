@@ -172,23 +172,23 @@ func test_value_limit_is_applied_to_the_bound_actor_plan() -> void:
 	other.archetype_id = "other"
 	other.fragments.append("movement.motor")
 	profile.archetypes.append(other)
-	for owner: String in ["fixture.extras", "fixture.last", "combat.equipment"]:
+	for fixture_module_id: String in ["fixture.extras", "fixture.last", "combat.equipment"]:
 		var entry := ModuleEntry.new()
-		entry.module_id = owner
+		entry.module_id = fixture_module_id
 		profile.modules.append(entry)
-		if owner == "combat.equipment":
-			profile.archetypes[0].fragments.append(owner)
+		if fixture_module_id == "combat.equipment":
+			profile.archetypes[0].fragments.append(fixture_module_id)
 			continue
 		var manifest := ModuleManifest.new()
-		manifest.id = owner
-		catalog[owner] = manifest
-		var first := owner == "fixture.extras"
+		manifest.id = fixture_module_id
+		catalog[fixture_module_id] = manifest
+		var first := fixture_module_id == "fixture.extras"
 		var actor := profile.archetypes[0] if first else other
-		actor.fragments.append(owner)
+		actor.fragments.append(fixture_module_id)
 		for index in 15 if first else 1:
 			var row := template.duplicate()
 			row.wire = 40 + index if first else 60
-			manifest.checkpoint_records[owner + ".value%d" % index] = row
+			manifest.checkpoint_records[fixture_module_id + ".value%d" % index] = row
 	var resolved := ProfileCompiler.compile_catalog(profile, catalog)
 	assert_bool(resolved.is_valid()).is_true()
 	var block := OwnerCheckpointSnapshot.new()
